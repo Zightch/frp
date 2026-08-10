@@ -988,22 +988,6 @@ func performPlainTransportHello(t *testing.T, conn net.Conn, clientID [16]byte) 
 	if hello.ClientID != clientID {
 		t.Fatal("unexpected client id in transport.client_hello")
 	}
-	if hello.SupportedSecurityModes&protocol.TransportSecurityModePlain == 0 {
-		t.Fatal("expected client to support plain transport")
-	}
-
-	body, err := protocol.MarshalTransportServerHello(protocol.TransportServerHello{
-		SelectedSecurityMode: protocol.TransportSecurityModePlain,
-		CapabilityBits:       0,
-	})
-	if err != nil {
-		t.Fatalf("marshal transport.server_hello: %v", err)
-	}
-	writeFrame(t, conn, protocol.Frame{
-		Type:      protocol.TypeTransportServerHello,
-		RequestID: frame.RequestID,
-		Body:      body,
-	})
 }
 
 func readFrame(t *testing.T, conn net.Conn) protocol.Frame {

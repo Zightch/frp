@@ -35,9 +35,7 @@ const (
 	TypeEventReport          Type = 0x40
 	TypeError                Type = 0x41
 	TypeTransportClientHello Type = 0x50
-	TypeTransportServerHello Type = 0x51
 	TypeTCPWorkHello         Type = 0x52
-	TypeTCPWorkServerHello   Type = 0x53
 	TypeTCPWorkRegister      Type = 0x54
 	TypeTCPWorkReady         Type = 0x55
 )
@@ -49,11 +47,6 @@ const (
 
 const (
 	MaxDataBodyLen = 64 * 1024
-)
-
-const (
-	TransportSecurityModePlain uint8 = 1
-	TransportSecurityModeTLS   uint8 = 2
 )
 
 const (
@@ -110,8 +103,9 @@ const (
 	ErrorCodeProtocolInvalidVersion  uint16 = 1003
 	ErrorCodeProtocolInvalidFlags    uint16 = 1004
 	ErrorCodeProtocolBadBody         uint16 = 1005
-	ErrorCodeTransportTLSUnsupported uint16 = 1051
 	ErrorCodeTransportTLSUnavailable uint16 = 1052
+	ErrorCodeTransportTLSRequired    uint16 = 1053
+	ErrorCodeTransportTLSNotExpected uint16 = 1054
 	ErrorCodeAuthInvalidClient       uint16 = 1101
 	ErrorCodeAuthDeniedByIP          uint16 = 1102
 	ErrorCodeAuthGroupDisabled       uint16 = 1103
@@ -261,9 +255,7 @@ func (t Type) Known() bool {
 		TypeEventReport,
 		TypeError,
 		TypeTransportClientHello,
-		TypeTransportServerHello,
 		TypeTCPWorkHello,
-		TypeTCPWorkServerHello,
 		TypeTCPWorkRegister,
 		TypeTCPWorkReady:
 		return true
@@ -306,12 +298,8 @@ func (t Type) String() string {
 		return "error"
 	case TypeTransportClientHello:
 		return "transport.client_hello"
-	case TypeTransportServerHello:
-		return "transport.server_hello"
 	case TypeTCPWorkHello:
 		return "tcp.work.hello"
-	case TypeTCPWorkServerHello:
-		return "tcp.work.server_hello"
 	case TypeTCPWorkRegister:
 		return "tcp.work.register"
 	case TypeTCPWorkReady:
@@ -331,23 +319,12 @@ type AuthBegin struct {
 }
 
 type TransportClientHello struct {
-	ClientID               [16]byte
-	SupportedSecurityModes uint8
-	CapabilityBits         uint32
-}
-
-type TransportServerHello struct {
-	SelectedSecurityMode uint8
-	CapabilityBits       uint32
+	ClientID       [16]byte
+	CapabilityBits uint32
 }
 
 type TCPWorkHello struct {
-	SessionID              uint64
-	SupportedSecurityModes uint8
-}
-
-type TCPWorkServerHello struct {
-	SelectedSecurityMode uint8
+	SessionID uint64
 }
 
 type TCPWorkRegister struct {
@@ -515,7 +492,6 @@ func (h Host) String() string {
 func MarshalTransportClientHello(message TransportClientHello) ([]byte, error) {
 	var enc bodyEncoder
 	enc.bytes(message.ClientID[:])
-	enc.u8(message.SupportedSecurityModes)
 	enc.u32(message.CapabilityBits)
 	return enc.bytesValue(), nil
 }
@@ -528,29 +504,6 @@ func UnmarshalTransportClientHello(data []byte) (TransportClientHello, error) {
 		return message, err
 	}
 	copy(message.ClientID[:], clientID)
-	if message.SupportedSecurityModes, err = dec.u8(); err != nil {
-		return message, err
-	}
-	if message.CapabilityBits, err = dec.u32(); err != nil {
-		return message, err
-	}
-	return message, dec.done()
-}
-
-func MarshalTransportServerHello(message TransportServerHello) ([]byte, error) {
-	var enc bodyEncoder
-	enc.u8(message.SelectedSecurityMode)
-	enc.u32(message.CapabilityBits)
-	return enc.bytesValue(), nil
-}
-
-func UnmarshalTransportServerHello(data []byte) (TransportServerHello, error) {
-	var message TransportServerHello
-	dec := newBodyDecoder(data)
-	var err error
-	if message.SelectedSecurityMode, err = dec.u8(); err != nil {
-		return message, err
-	}
 	if message.CapabilityBits, err = dec.u32(); err != nil {
 		return message, err
 	}
@@ -560,7 +513,6 @@ func UnmarshalTransportServerHello(data []byte) (TransportServerHello, error) {
 func MarshalTCPWorkHello(message TCPWorkHello) ([]byte, error) {
 	var enc bodyEncoder
 	enc.u64(message.SessionID)
-	enc.u8(message.SupportedSecurityModes)
 	return enc.bytesValue(), nil
 }
 
@@ -569,25 +521,6 @@ func UnmarshalTCPWorkHello(data []byte) (TCPWorkHello, error) {
 	dec := newBodyDecoder(data)
 	var err error
 	if message.SessionID, err = dec.u64(); err != nil {
-		return message, err
-	}
-	if message.SupportedSecurityModes, err = dec.u8(); err != nil {
-		return message, err
-	}
-	return message, dec.done()
-}
-
-func MarshalTCPWorkServerHello(message TCPWorkServerHello) ([]byte, error) {
-	var enc bodyEncoder
-	enc.u8(message.SelectedSecurityMode)
-	return enc.bytesValue(), nil
-}
-
-func UnmarshalTCPWorkServerHello(data []byte) (TCPWorkServerHello, error) {
-	var message TCPWorkServerHello
-	dec := newBodyDecoder(data)
-	var err error
-	if message.SelectedSecurityMode, err = dec.u8(); err != nil {
 		return message, err
 	}
 	return message, dec.done()

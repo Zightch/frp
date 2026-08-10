@@ -11,7 +11,7 @@
 
 - WebUI 的 REST API / WebSocket 协议。
 - `frps` 对公网用户提供的 TCP/UDP/HTTP/HTTPS 转发协议。
-- TLS 证书资产、校验策略和绑定管理细节；本文只定义控制连接在长度前缀协议内如何协商 plain / TLS。
+- TLS 证书资产、校验策略和绑定管理细节；本文只定义控制连接在长度前缀协议内如何承载 hello、认证和业务帧。
 
 ## 2. 术语
 
@@ -223,9 +223,7 @@ CPU 架构：
 | `0x40` | `event.report` | `frpc -> frps` | binary |
 | `0x41` | `error` | 双向 | binary |
 | `0x50` | `transport.client_hello` | `frpc -> frps` | binary |
-| `0x51` | `transport.server_hello` | `frps -> frpc` | binary |
 | `0x52` | `tcp.work.hello` | `frpc -> frps` | binary |
-| `0x53` | `tcp.work.server_hello` | `frps -> frpc` | binary |
 | `0x54` | `tcp.work.register` | `frpc -> frps` | binary |
 | `0x55` | `tcp.work.ready` | `frps -> frpc` | binary |
 
@@ -240,8 +238,8 @@ CPU 架构：
 
 用途：
 
-- `frpc` 在认证前声明 `client_id` 和自己支持的控制连接安全模式。
-- `frps` 用 `client_id` 加载 `proxy_group` 运行态，并决定本连接继续明文还是升级 TLS。
+- `frpc` 在认证前以明文发送 `client_id`。
+- `frps` 用 `client_id` 加载 `proxy_group` 运行态，随后按该分组配置等待 TLS 或继续读取明文认证帧。
 
 头字段要求：
 
@@ -253,33 +251,15 @@ body：
 | 顺序 | 字段 | 类型 | 说明 |
 | --- | --- | --- | --- |
 | 1 | `clientId` | `bytes16` | `client_id` 的原始 16 字节，不传 32 位 hex 文本 |
-| 2 | `supportedSecurityModes` | `u8` | bitmask；`1=plain`，`2=tls` |
-| 3 | `capabilityBits` | `u32` | 首版固定为 `0` |
+| 2 | `capabilityBits` | `u32` | 当前固定为 `0` |
 
-## 6.2 `transport.server_hello`
+`transport.client_hello` 之后不再发送安全模式协商消息。`frpc` 是否启动 TLS 由本地 `--tls` 决定，`frps` 是否等待 TLS 由 `proxy_group.control_transport_security` 决定。
 
-用途：
-
-- `frps` 返回本次控制连接选定的安全模式。
-- 若选择 `tls`，双方随后在同一 TCP 连接上完成 TLS handshake，再继续发送 `auth.begin`。
-
-头字段要求：
-
-- `requestId` 必须等于触发它的 `transport.client_hello.requestId`。
-- `streamId` 必须为 `0`。
-
-body：
-
-| 顺序 | 字段 | 类型 | 说明 |
-| --- | --- | --- | --- |
-| 1 | `selectedSecurityMode` | `u8` | `1=plain`，`2=tls` |
-| 2 | `capabilityBits` | `u32` | 首版固定为 `0` |
-
-## 6.3 `auth.begin`
+## 6.2 `auth.begin`
 
 用途：
 
-- `frpc` 在 transport 协商完成后发起认证，只发送公开定位段 `clientId` 与基础环境信息。
+- `frpc` 在 transport hello 之后发起认证，只发送公开定位段 `clientId` 与基础环境信息。
 
 头字段要求：
 
@@ -297,7 +277,7 @@ body：
 | 5 | `arch` | `u8` | CPU 架构枚举 |
 | 6 | `capabilityBits` | `u32` | 首版固定为 `0`，后续能力协商使用 |
 
-## 6.4 `auth.challenge`
+## 6.3 `auth.challenge`
 
 用途：
 
@@ -316,7 +296,7 @@ body：
 | 2 | `nonce` | `bytes16` | 一次性随机数 |
 | 3 | `expiresInMs` | `u32` | challenge 有效期 |
 
-## 6.5 `auth.finish`
+## 6.4 `auth.finish`
 
 用途：
 
@@ -334,7 +314,7 @@ body：
 | 1 | `challengeId` | `u32` | 对应 `auth.challenge.challengeId` |
 | 2 | `response` | `bytes32` | `sha256(client_secret_hash + challenge_nonce)` 的原始 32 字节 |
 
-## 6.6 `server.hello`
+## 6.5 `server.hello`
 
 用途：
 
@@ -360,12 +340,11 @@ body：
 
 当前开发阶段不做 `frps/frpc` 版本兼容协商；`clientVersion` 和 `serverVersion` 只用于诊断，同仓代码按同步升级处理。
 
-## 6.7 登录时序
+## 6.6 登录时序
 
 ```text
 frpc -> transport.client_hello
-frps -> transport.server_hello
-if selectedSecurityMode == tls:
+if frpc --tls:
     TLS handshake
 frpc -> auth.begin
 frps -> auth.challenge
@@ -556,26 +535,10 @@ body：
 | 顺序 | 字段 | 类型 | 说明 |
 | --- | --- | --- | --- |
 | 1 | `sessionId` | `u64` | 对应 `server.hello.sessionId` |
-| 2 | `supportedSecurityModes` | `u8` | bitmask；`1=plain`，`2=tls` |
 
-## 9.2 `tcp.work.server_hello`
+`tcp.work.hello` 之后，客户端按 `--tls` 进入 TLS 或直接发送 `tcp.work.register`；服务端按控制会话所属分组配置执行相同选择。
 
-用途：
-
-- `frps` 返回该 `tcp work connection` 选定的安全模式。
-
-头字段要求：
-
-- `requestId` 必须等于触发它的 `tcp.work.hello.requestId`。
-- `streamId` 必须为 `0`。
-
-body：
-
-| 顺序 | 字段 | 类型 | 说明 |
-| --- | --- | --- | --- |
-| 1 | `selectedSecurityMode` | `u8` | `1=plain`，`2=tls` |
-
-## 9.3 `tcp.work.register`
+## 9.2 `tcp.work.register`
 
 用途：
 
@@ -592,7 +555,7 @@ body：
 | --- | --- | --- | --- |
 | 1 | `workSecret` | `bytes32` | 必须等于当前 `server.hello.tcpWorkSecret` |
 
-## 9.4 `tcp.work.ready`
+## 9.3 `tcp.work.ready`
 
 用途：
 
@@ -607,7 +570,7 @@ body：
 
 - 空。
 
-## 9.5 `stream.open`
+## 9.4 `stream.open`
 
 用途：
 
@@ -641,7 +604,7 @@ body：
 - 对单端口 tunnel，`remotePort = remoteStart`。
 - 对 range tunnel，`frpc` 必须按 `offset = remotePort - remoteStart` 计算 `localPort = localStart + offset`。
 
-## 9.6 `stream.opened`
+## 9.5 `stream.opened`
 
 用途：
 
@@ -660,7 +623,7 @@ body：
 | 2 | `errorCode` | `u16` | 成功时为 `0` |
 | 3 | `message` | `shortstr` | 成功时应为空 |
 
-## 9.7 TCP raw relay 语义
+## 9.6 TCP raw relay 语义
 
 - `stream.opened(status=ok)` 发出后，该 `tcp work connection` 立即从“帧模式”切换到“raw relay 模式”。
 - 切换后，这条连接上不再发送 `stream.data`、`stream.close` 或其他业务帧；双方直接双向转发原始 TCP 字节。
@@ -668,13 +631,13 @@ body：
 - 任一侧发生不可恢复读写错误、热重载冻结、session replacement、客户端重连或服务端 shutdown 时，可以直接关闭整条 busy `tcp work connection`；这就是当前 TCP 的唯一收口语义。
 - busy `tcp work connection` 结束后不得回到 idle 池；应由 `frpc` 重新补一条新的 idle work connection。
 
-## 9.8 TCP 时序
+## 9.7 TCP 时序
 
 ```text
 frpc login ok
 -> frps sends server.hello(tcpWorkPoolSize, tcpWorkSecret)
 -> frpc prewarms idle tcp work connections
--> each work conn completes tcp.work.hello / tcp.work.server_hello / tcp.work.register / tcp.work.ready
+-> each work conn completes tcp.work.hello / optional TLS / tcp.work.register / tcp.work.ready
 
 public tcp accepted on frps
 -> frps acquires one idle tcp work connection
@@ -822,6 +785,9 @@ body：
 | `1003` | `protocol_invalid_version` |
 | `1004` | `protocol_invalid_flags` |
 | `1005` | `protocol_bad_body` |
+| `1052` | `transport_tls_unavailable` |
+| `1053` | `transport_tls_required` |
+| `1054` | `transport_tls_not_expected` |
 | `1101` | `auth_invalid_client` |
 | `1102` | `auth_denied_by_ip` |
 | `1103` | `auth_group_disabled` |

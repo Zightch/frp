@@ -1452,8 +1452,7 @@ func TestServerRejectsInvalidToken(t *testing.T) {
 	var tokenID [16]byte
 	copy(tokenID[:], []byte("token-id-1234567"))
 	helloBody, err := protocol.MarshalTransportClientHello(protocol.TransportClientHello{
-		ClientID:               tokenID,
-		SupportedSecurityModes: protocol.TransportSecurityModePlain | protocol.TransportSecurityModeTLS,
+		ClientID: tokenID,
 	})
 	if err != nil {
 		t.Fatalf("marshal transport.client_hello: %v", err)
@@ -3240,8 +3239,7 @@ func performTransportHello(t *testing.T, clientConn net.Conn, tokenID [16]byte) 
 	t.Helper()
 
 	helloBody, err := protocol.MarshalTransportClientHello(protocol.TransportClientHello{
-		ClientID:               tokenID,
-		SupportedSecurityModes: protocol.TransportSecurityModePlain | protocol.TransportSecurityModeTLS,
+		ClientID: tokenID,
 	})
 	if err != nil {
 		t.Fatalf("marshal transport.client_hello: %v", err)
@@ -3252,17 +3250,6 @@ func performTransportHello(t *testing.T, clientConn net.Conn, tokenID [16]byte) 
 		Body:      helloBody,
 	})
 
-	serverHelloFrame := readMessage(t, clientConn)
-	if serverHelloFrame.Type != protocol.TypeTransportServerHello {
-		t.Fatalf("expected transport.server_hello, got %s", serverHelloFrame.Type.String())
-	}
-	serverHello, err := protocol.UnmarshalTransportServerHello(serverHelloFrame.Body)
-	if err != nil {
-		t.Fatalf("unmarshal transport.server_hello: %v", err)
-	}
-	if serverHello.SelectedSecurityMode != protocol.TransportSecurityModePlain {
-		t.Fatalf("unexpected transport security mode: %d", serverHello.SelectedSecurityMode)
-	}
 }
 
 func authenticateServerSession(t *testing.T, server *Server, tokenID [16]byte, tokenHash [32]byte) (*connWithRemoteAddr, chan struct{}, protocol.Frame) {
@@ -3334,8 +3321,7 @@ func tryAuthenticateServerSession(server *Server, tokenID [16]byte, tokenHash [3
 	}
 
 	helloBody, err := protocol.MarshalTransportClientHello(protocol.TransportClientHello{
-		ClientID:               tokenID,
-		SupportedSecurityModes: protocol.TransportSecurityModePlain | protocol.TransportSecurityModeTLS,
+		ClientID: tokenID,
 	})
 	if err != nil {
 		return fail(fmt.Errorf("marshal transport.client_hello: %w", err))
@@ -3347,21 +3333,6 @@ func tryAuthenticateServerSession(server *Server, tokenID [16]byte, tokenHash [3
 	}); err != nil {
 		return fail(fmt.Errorf("write transport.client_hello: %w", err))
 	}
-	serverHelloFrame, err := readFrame()
-	if err != nil {
-		return fail(fmt.Errorf("read transport.server_hello: %w", err))
-	}
-	if serverHelloFrame.Type != protocol.TypeTransportServerHello {
-		return fail(fmt.Errorf("expected transport.server_hello, got %s", serverHelloFrame.Type.String()))
-	}
-	serverHello, err := protocol.UnmarshalTransportServerHello(serverHelloFrame.Body)
-	if err != nil {
-		return fail(fmt.Errorf("unmarshal transport.server_hello: %w", err))
-	}
-	if serverHello.SelectedSecurityMode != protocol.TransportSecurityModePlain {
-		return fail(fmt.Errorf("unexpected transport security mode: %d", serverHello.SelectedSecurityMode))
-	}
-
 	authBeginBody, err := protocol.MarshalAuthBegin(protocol.AuthBegin{
 		ClientID:      tokenID,
 		ClientVersion: "test-client",

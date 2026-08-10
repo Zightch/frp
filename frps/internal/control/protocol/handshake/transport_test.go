@@ -11,6 +11,7 @@ import (
 	controldomainruntime "github.com/zightch/frp/frps/internal/control/domain/runtime"
 	"github.com/zightch/frp/frps/internal/proxygroups"
 	"github.com/zightch/frp/frps/pkg/protocol"
+	"github.com/zightch/frp/frps/pkg/transport"
 )
 
 type staticTLSProvider struct {
@@ -51,44 +52,16 @@ func (w *recordingFrameWriter) WriteFrame(frame protocol.Frame) error {
 	return nil
 }
 
-func TestSelectTransportSecurityModeTLSRequiredUnavailable(t *testing.T) {
-	group := controldomainruntime.GroupRuntime{
-		ControlTransportSecurity: proxygroups.ControlTransportSecurityTLSRequired,
-	}
-
-	_, err := SelectTransportSecurityMode(group, protocol.TransportSecurityModeTLS, nil)
-	if code := protocolErrorCode(t, err); code != protocol.ErrorCodeTransportTLSUnavailable {
-		t.Fatalf("unexpected error code: got %d want %d", code, protocol.ErrorCodeTransportTLSUnavailable)
-	}
+type connFrameWriter struct {
+	conn net.Conn
 }
 
-func TestSelectTransportSecurityModeTLSRequiredUnsupported(t *testing.T) {
-	group := controldomainruntime.GroupRuntime{
-		ControlTransportSecurity: proxygroups.ControlTransportSecurityTLSRequired,
-	}
-
-	_, err := SelectTransportSecurityMode(group, protocol.TransportSecurityModePlain, staticTLSProvider{
-		certificate: &tls.Certificate{},
-	})
-	if code := protocolErrorCode(t, err); code != protocol.ErrorCodeTransportTLSUnsupported {
-		t.Fatalf("unexpected error code: got %d want %d", code, protocol.ErrorCodeTransportTLSUnsupported)
-	}
-}
-
-func TestSelectTransportSecurityModeTLSRequired(t *testing.T) {
-	group := controldomainruntime.GroupRuntime{
-		ControlTransportSecurity: proxygroups.ControlTransportSecurityTLSRequired,
-	}
-
-	mode, err := SelectTransportSecurityMode(group, protocol.TransportSecurityModePlain|protocol.TransportSecurityModeTLS, staticTLSProvider{
-		certificate: &tls.Certificate{},
-	})
+func (w connFrameWriter) WriteFrame(frame protocol.Frame) error {
+	frameBytes, err := frame.MarshalBinary()
 	if err != nil {
-		t.Fatalf("select transport security mode: %v", err)
+		return err
 	}
-	if mode != protocol.TransportSecurityModeTLS {
-		t.Fatalf("unexpected selected mode: got %d want %d", mode, protocol.TransportSecurityModeTLS)
-	}
+	return transport.WriteFrame(w.conn, frameBytes, time.Second)
 }
 
 func TestNegotiateTransportTLSRequiredUnavailableWritesError(t *testing.T) {
@@ -96,7 +69,7 @@ func TestNegotiateTransportTLSRequiredUnavailableWritesError(t *testing.T) {
 
 	_, _, err := NegotiateTransport(NegotiateOptions{
 		Conn:   noopConn{},
-		Reader: staticFrameReader{frame: transportClientHelloFrame(t, protocol.TransportSecurityModeTLS)},
+		Reader: staticFrameReader{frame: transportClientHelloFrame(t)},
 		Writer: writer,
 		Repository: staticRepository{group: controldomainruntime.GroupRuntime{
 			Enabled:                  true,
@@ -111,53 +84,113 @@ func TestNegotiateTransportTLSRequiredUnavailableWritesError(t *testing.T) {
 	}
 }
 
-func TestNegotiateTransportTLSRequiredUnsupportedWritesError(t *testing.T) {
-	writer := &recordingFrameWriter{}
+func TestNegotiateTransportTLSRequiredRejectsPlainNextFrame(t *testing.T) {
+	clientConn, serverConn := net.Pipe()
+	defer clientConn.Close()
+	defer serverConn.Close()
 
-	_, _, err := NegotiateTransport(NegotiateOptions{
-		Conn:   noopConn{},
-		Reader: staticFrameReader{frame: transportClientHelloFrame(t, protocol.TransportSecurityModePlain)},
-		Writer: writer,
-		Repository: staticRepository{group: controldomainruntime.GroupRuntime{
-			Enabled:                  true,
-			ControlTransportSecurity: proxygroups.ControlTransportSecurityTLSRequired,
-		}},
-		Certificates: staticTLSProvider{certificate: &tls.Certificate{}},
-	})
-	if code := protocolErrorCode(t, err); code != protocol.ErrorCodeTransportTLSUnsupported {
-		t.Fatalf("unexpected error code: got %d want %d", code, protocol.ErrorCodeTransportTLSUnsupported)
+	done := make(chan error, 1)
+	go func() {
+		_, _, err := NegotiateTransport(NegotiateOptions{
+			Conn:         serverConn,
+			InitialFrame: ptrFrame(transportClientHelloFrame(t)),
+			Writer:       connFrameWriter{conn: serverConn},
+			Repository: staticRepository{group: controldomainruntime.GroupRuntime{
+				Enabled:                  true,
+				ControlTransportSecurity: proxygroups.ControlTransportSecurityTLSRequired,
+			}},
+			ReadTimeout:  time.Second,
+			Certificates: staticTLSProvider{certificate: &tls.Certificate{}},
+		})
+		done <- err
+	}()
+
+	writeFrame(t, clientConn, authBeginFrame(t))
+	errorFrame := readFrame(t, clientConn)
+	if body := errorBody(t, errorFrame); body.ErrorCode != protocol.ErrorCodeTransportTLSRequired {
+		t.Fatalf("unexpected error code: got %d want %d", body.ErrorCode, protocol.ErrorCodeTransportTLSRequired)
 	}
-	if code := writtenErrorCode(t, writer); code != protocol.ErrorCodeTransportTLSUnsupported {
-		t.Fatalf("unexpected written error code: got %d want %d", code, protocol.ErrorCodeTransportTLSUnsupported)
+	if code := protocolErrorCode(t, <-done); code != protocol.ErrorCodeTransportTLSRequired {
+		t.Fatalf("unexpected server error code: got %d want %d", code, protocol.ErrorCodeTransportTLSRequired)
 	}
 }
 
-func TestNegotiateTransportUsesInitialFrame(t *testing.T) {
-	writer := &recordingFrameWriter{}
-	initialFrame := transportClientHelloFrame(t, protocol.TransportSecurityModePlain)
+func TestNegotiateTransportPlainRejectsTLSClientHello(t *testing.T) {
+	clientConn, serverConn := net.Pipe()
+	defer clientConn.Close()
+	defer serverConn.Close()
 
-	conn, clientID, err := NegotiateTransport(NegotiateOptions{
-		Conn:         noopConn{},
-		InitialFrame: &initialFrame,
-		Writer:       writer,
-		Repository: staticRepository{group: controldomainruntime.GroupRuntime{
-			Enabled: true,
-		}},
-	})
+	done := make(chan error, 1)
+	go func() {
+		_, _, err := NegotiateTransport(NegotiateOptions{
+			Conn:         serverConn,
+			InitialFrame: ptrFrame(transportClientHelloFrame(t)),
+			Writer:       connFrameWriter{conn: serverConn},
+			Repository: staticRepository{group: controldomainruntime.GroupRuntime{
+				Enabled: true,
+			}},
+			ReadTimeout: time.Second,
+		})
+		done <- err
+	}()
+
+	if _, err := clientConn.Write([]byte{0x16, 0x03, 0x03, 0x00, 0x01, 0x01}); err != nil {
+		t.Fatalf("write tls client hello prefix: %v", err)
+	}
+	errorFrame := readFrame(t, clientConn)
+	if body := errorBody(t, errorFrame); body.ErrorCode != protocol.ErrorCodeTransportTLSNotExpected {
+		t.Fatalf("unexpected error code: got %d want %d", body.ErrorCode, protocol.ErrorCodeTransportTLSNotExpected)
+	}
+	if code := protocolErrorCode(t, <-done); code != protocol.ErrorCodeTransportTLSNotExpected {
+		t.Fatalf("unexpected server error code: got %d want %d", code, protocol.ErrorCodeTransportTLSNotExpected)
+	}
+}
+
+func TestNegotiateTransportPlainReturnsBufferedConn(t *testing.T) {
+	clientConn, serverConn := net.Pipe()
+	defer clientConn.Close()
+	defer serverConn.Close()
+
+	done := make(chan struct {
+		conn     net.Conn
+		clientID [16]byte
+		err      error
+	}, 1)
+	go func() {
+		conn, clientID, err := NegotiateTransport(NegotiateOptions{
+			Conn:         serverConn,
+			InitialFrame: ptrFrame(transportClientHelloFrame(t)),
+			Writer:       connFrameWriter{conn: serverConn},
+			Repository: staticRepository{group: controldomainruntime.GroupRuntime{
+				Enabled: true,
+			}},
+			ReadTimeout: time.Second,
+		})
+		done <- struct {
+			conn     net.Conn
+			clientID [16]byte
+			err      error
+		}{conn: conn, clientID: clientID, err: err}
+	}()
+
+	writeFrame(t, clientConn, authBeginFrame(t))
+	result := <-done
+	if result.err != nil {
+		t.Fatalf("negotiate transport: %v", result.err)
+	}
+	if result.clientID != [16]byte{1, 2, 3, 4} {
+		t.Fatalf("unexpected client id: %v", result.clientID)
+	}
+	frameBytes, err := transport.ReadFrame(result.conn, time.Second)
 	if err != nil {
-		t.Fatalf("negotiate transport: %v", err)
+		t.Fatalf("read buffered frame: %v", err)
 	}
-	if conn == nil {
-		t.Fatal("expected negotiated connection")
+	frame, err := protocol.ParseFrame(frameBytes)
+	if err != nil {
+		t.Fatalf("parse buffered frame: %v", err)
 	}
-	if clientID != [16]byte{1, 2, 3, 4} {
-		t.Fatalf("unexpected client id: %v", clientID)
-	}
-	if len(writer.frames) != 1 {
-		t.Fatalf("expected one written frame, got %d", len(writer.frames))
-	}
-	if writer.frames[0].Type != protocol.TypeTransportServerHello {
-		t.Fatalf("expected transport.server_hello, got %s", writer.frames[0].Type.String())
+	if frame.Type != protocol.TypeAuthBegin {
+		t.Fatalf("expected auth.begin, got %s", frame.Type.String())
 	}
 }
 
@@ -171,12 +204,11 @@ func protocolErrorCode(t *testing.T, err error) uint16 {
 	return protocolErr.Code
 }
 
-func transportClientHelloFrame(t *testing.T, supportedModes uint8) protocol.Frame {
+func transportClientHelloFrame(t *testing.T) protocol.Frame {
 	t.Helper()
 
 	body, err := protocol.MarshalTransportClientHello(protocol.TransportClientHello{
-		ClientID:               [16]byte{1, 2, 3, 4},
-		SupportedSecurityModes: supportedModes,
+		ClientID: [16]byte{1, 2, 3, 4},
 	})
 	if err != nil {
 		t.Fatalf("marshal transport.client_hello: %v", err)
@@ -188,13 +220,55 @@ func transportClientHelloFrame(t *testing.T, supportedModes uint8) protocol.Fram
 	}
 }
 
-func writtenErrorCode(t *testing.T, writer *recordingFrameWriter) uint16 {
+func authBeginFrame(t *testing.T) protocol.Frame {
 	t.Helper()
 
-	if len(writer.frames) != 1 {
-		t.Fatalf("expected one written frame, got %d", len(writer.frames))
+	body, err := protocol.MarshalAuthBegin(protocol.AuthBegin{
+		ClientID: [16]byte{1, 2, 3, 4},
+	})
+	if err != nil {
+		t.Fatalf("marshal auth.begin: %v", err)
 	}
-	frame := writer.frames[0]
+	return protocol.Frame{
+		Type:      protocol.TypeAuthBegin,
+		RequestID: 2,
+		Body:      body,
+	}
+}
+
+func ptrFrame(frame protocol.Frame) *protocol.Frame {
+	return &frame
+}
+
+func writeFrame(t *testing.T, conn net.Conn, frame protocol.Frame) {
+	t.Helper()
+
+	frameBytes, err := frame.MarshalBinary()
+	if err != nil {
+		t.Fatalf("marshal frame: %v", err)
+	}
+	if err := transport.WriteFrame(conn, frameBytes, time.Second); err != nil {
+		t.Fatalf("write frame: %v", err)
+	}
+}
+
+func readFrame(t *testing.T, conn net.Conn) protocol.Frame {
+	t.Helper()
+
+	frameBytes, err := transport.ReadFrame(conn, time.Second)
+	if err != nil {
+		t.Fatalf("read frame: %v", err)
+	}
+	frame, err := protocol.ParseFrame(frameBytes)
+	if err != nil {
+		t.Fatalf("parse frame: %v", err)
+	}
+	return frame
+}
+
+func errorBody(t *testing.T, frame protocol.Frame) protocol.ErrorBody {
+	t.Helper()
+
 	if frame.Type != protocol.TypeError {
 		t.Fatalf("expected error frame, got %s", frame.Type.String())
 	}
@@ -202,7 +276,16 @@ func writtenErrorCode(t *testing.T, writer *recordingFrameWriter) uint16 {
 	if err != nil {
 		t.Fatalf("unmarshal error body: %v", err)
 	}
-	return body.ErrorCode
+	return body
+}
+
+func writtenErrorCode(t *testing.T, writer *recordingFrameWriter) uint16 {
+	t.Helper()
+
+	if len(writer.frames) != 1 {
+		t.Fatalf("expected one written frame, got %d", len(writer.frames))
+	}
+	return errorBody(t, writer.frames[0]).ErrorCode
 }
 
 type noopConn struct{}

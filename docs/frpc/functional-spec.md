@@ -25,7 +25,7 @@
 当前命令：
 
 ```text
-frpc --server 1.2.3.4:7000 --key <key>
+frpc --server 1.2.3.4:7000 --key <key> [--tls]
 ```
 
 当前要求：
@@ -34,24 +34,32 @@ frpc --server 1.2.3.4:7000 --key <key>
 - `key` 必填
 - `server` 必须能被 `net.SplitHostPort` 解析
 - `key` 必须是 `96` 位小写 hex
+- `--tls` 表示该分组的代理连接在 hello 后进入 TLS
 
 ## 3. 登录功能
 
 当前登录过程：
 
 1. 从 `key` 里截取 `client_id` 和 `client_secret`
-2. 发送 `transport.client_hello`
-3. 接收 `transport.server_hello`
-4. 如果服务端选择 `tls`，在同一 TCP 连接上完成 TLS handshake
-5. 发送 `auth.begin`
-6. 接收 `auth.challenge`
-7. 本地计算：
+2. 明文发送 `transport.client_hello`
+3. 如果命令包含 `--tls`，在同一 TCP 连接上完成 TLS handshake
+4. 发送 `auth.begin`
+5. 接收 `auth.challenge`
+6. 本地计算：
    - `client_secret_hash = sha256(client_secret)`
    - `response = sha256(client_secret_hash + nonce)`
-8. 发送 `auth.finish`
-9. 接收 `server.hello`
-10. 接收首次 `config.push`
-11. 回 `config.ack`
+7. 发送 `auth.finish`
+8. 接收 `server.hello`
+9. 接收首次 `config.push`
+10. 回 `config.ack`
+
+服务端按 `proxy_group.control_transport_security` 决定 hello 后等待 TLS 还是继续读取明文。两端不再通过明文消息协商 TLS。
+
+模式不匹配时：
+
+- TLS 分组收到未加 `--tls` 的客户端，返回 `1053 transport_tls_required` 后关闭。
+- 明文分组收到加了 `--tls` 的客户端，返回 `1054 transport_tls_not_expected` 后关闭。
+- `frpc` 对 TLS handshake 的证书或协议错误保留原始 TLS 错误，不归类为模式不匹配。
 
 当前失败后行为：
 

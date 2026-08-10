@@ -148,8 +148,7 @@ func TestServerHelloRoundTrip(t *testing.T) {
 
 func TestTCPWorkMessagesRoundTrip(t *testing.T) {
 	helloBody, err := MarshalTCPWorkHello(TCPWorkHello{
-		SessionID:              11,
-		SupportedSecurityModes: TransportSecurityModePlain | TransportSecurityModeTLS,
+		SessionID: 11,
 	})
 	if err != nil {
 		t.Fatalf("marshal tcp.work.hello: %v", err)
@@ -158,22 +157,8 @@ func TestTCPWorkMessagesRoundTrip(t *testing.T) {
 	if err != nil {
 		t.Fatalf("unmarshal tcp.work.hello: %v", err)
 	}
-	if hello.SessionID != 11 || hello.SupportedSecurityModes != TransportSecurityModePlain|TransportSecurityModeTLS {
+	if hello.SessionID != 11 {
 		t.Fatalf("unexpected tcp.work.hello: %#v", hello)
-	}
-
-	serverHelloBody, err := MarshalTCPWorkServerHello(TCPWorkServerHello{
-		SelectedSecurityMode: TransportSecurityModeTLS,
-	})
-	if err != nil {
-		t.Fatalf("marshal tcp.work.server_hello: %v", err)
-	}
-	serverHello, err := UnmarshalTCPWorkServerHello(serverHelloBody)
-	if err != nil {
-		t.Fatalf("unmarshal tcp.work.server_hello: %v", err)
-	}
-	if serverHello.SelectedSecurityMode != TransportSecurityModeTLS {
-		t.Fatalf("unexpected tcp.work.server_hello: %#v", serverHello)
 	}
 
 	var workSecret [32]byte

@@ -41,8 +41,7 @@ func (c *Client) openTCPWorkConn(ctx context.Context, state *sessionState) (net.
 
 func (c *Client) negotiateTCPWorkConn(conn net.Conn, state *sessionState, sessionID uint64, workSecret [32]byte) (net.Conn, error) {
 	helloBody, err := protocol.MarshalTCPWorkHello(protocol.TCPWorkHello{
-		SessionID:              sessionID,
-		SupportedSecurityModes: protocol.TransportSecurityModePlain | protocol.TransportSecurityModeTLS,
+		SessionID: sessionID,
 	})
 	if err != nil {
 		return nil, err
@@ -55,27 +54,12 @@ func (c *Client) negotiateTCPWorkConn(conn net.Conn, state *sessionState, sessio
 		return nil, err
 	}
 
-	frame, err := c.readWorkFrame(conn, state)
-	if err != nil {
-		return nil, err
-	}
-	if err := expectLoginReply(frame, protocol.TypeTCPWorkServerHello, tcpWorkHelloRequestID); err != nil {
-		return nil, err
-	}
-
-	serverHello, err := protocol.UnmarshalTCPWorkServerHello(frame.Body)
-	if err != nil {
-		return nil, err
-	}
-	switch serverHello.SelectedSecurityMode {
-	case protocol.TransportSecurityModePlain:
-	case protocol.TransportSecurityModeTLS:
+	if c.config.TLS {
+		var err error
 		conn, err = c.upgradeConnToTLS(conn)
 		if err != nil {
 			return nil, err
 		}
-	default:
-		return nil, fmt.Errorf("unsupported tcp work transport security mode %d", serverHello.SelectedSecurityMode)
 	}
 
 	registerBody, err := protocol.MarshalTCPWorkRegister(protocol.TCPWorkRegister{
@@ -92,7 +76,7 @@ func (c *Client) negotiateTCPWorkConn(conn net.Conn, state *sessionState, sessio
 		return nil, err
 	}
 
-	frame, err = c.readWorkFrame(conn, state)
+	frame, err := c.readWorkFrame(conn, state)
 	if err != nil {
 		return nil, err
 	}

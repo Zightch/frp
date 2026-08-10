@@ -120,12 +120,12 @@ max(3 * heartbeat_interval, minimum_read_timeout)
 
 ## 当前登录握手
 
-当前 `frpc` 登录口（默认端口 `7000`）已经固定为“两段握手”：
+`frpc` 登录监听口是代理端口，由 `control_listen_addr` 配置，默认端口为 `7000`。连接先发送携带 `client_id` 的明文 hello，服务端解析分组后，双方按各自已经确定的配置直接进入 TLS 或明文阶段，不进行 TLS 模式协商：
 
 ```text
-frpc -> transport.client_hello
-frps -> transport.server_hello
-if selected_security_mode == tls:
+frpc -> transport.client_hello(client_id)
+frps -> resolve proxy_group
+if frpc --tls and group tls_required:
     TLS handshake
 frpc -> auth.begin
 frps -> auth.challenge

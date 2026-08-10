@@ -33,7 +33,7 @@ flowchart LR
 
 - `frps` 同进程内同时运行管理面 HTTP 服务和 `frpc` 控制连接服务。
 - `frps` 的公网隧道监听器由控制会话在收到 `config.ack` 后启动。
-- `frpc` 只通过 `--server` 和 `--key` 启动，不保存复杂隧道配置。
+- `frpc` 通过 `--server`、`--key` 和可选的 `--tls` 启动，不保存复杂隧道配置。
 - 当前 TCP 数据面已经从 `control connection` 摘离：
   - `control connection` 只负责登录、心跳、配置同步、UDP 和少量控制消息
   - `tcp work connection` 负责 TCP 建链和后续 raw relay
@@ -91,7 +91,7 @@ flowchart TB
 
 ```mermaid
 flowchart TB
-    Main[cmd/frpc/main.go] --> Flags[--server / --key]
+    Main[cmd/frpc/main.go] --> Flags[--server / --key / --tls]
     Main --> Config[internal/config Config.Validate]
     Config --> Key[ParseKey client_id + client_secret]
     Main --> Client[internal/client Client.Run]
@@ -126,7 +126,7 @@ flowchart TB
 
 主要职责：
 
-- `cmd/frpc/main.go`：只接收 `--server` 和 `--key`，日志级别通过 `FRPC_LOG_LEVEL` 控制。
+- `cmd/frpc/main.go`：接收 `--server`、`--key` 和可选的 `--tls`，日志级别通过 `FRPC_LOG_LEVEL` 控制。
 - `internal/config`：校验 server 地址，按固定长度解析 `key` 为 `client_id` 和 `client_secret`。
 - `internal/client.Client`：连接 `frps`、登录、固定 `5s` 断线重连、启动读循环和心跳循环。
 - `sessionState`：保存配置快照、活跃本地 TCP/UDP 运行态、心跳间隔、已确认配置版本和写锁。
@@ -149,8 +149,7 @@ sequenceDiagram
     S->>R: LoadGroupRuntimeByClientID(client_id)
     R->>D: SELECT proxy_groups
     R->>D: SELECT tunnels
-    S->>C: transport.server_hello(selected_security_mode)
-    opt selected_security_mode == tls
+    opt frpc --tls 且分组 tls_required
         C->>S: TLS handshake
     end
     C->>S: auth.begin(client_id, client metadata)

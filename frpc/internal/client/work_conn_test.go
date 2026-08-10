@@ -155,19 +155,6 @@ func TestClientOpenTCPWorkConn(t *testing.T) {
 				return
 			}
 
-			serverHelloBody, err := protocol.MarshalTCPWorkServerHello(protocol.TCPWorkServerHello{
-				SelectedSecurityMode: protocol.TransportSecurityModePlain,
-			})
-			if err != nil {
-				t.Errorf("marshal tcp.work.server_hello: %v", err)
-				return
-			}
-			writeFrame(t, serverConn, protocol.Frame{
-				Type:      protocol.TypeTCPWorkServerHello,
-				RequestID: frame.RequestID,
-				Body:      serverHelloBody,
-			})
-
 			frame = readFrame(t, serverConn)
 			if frame.Type != protocol.TypeTCPWorkRegister || frame.RequestID != tcpWorkRegisterRequestID {
 				t.Errorf("unexpected tcp.work.register frame: %#v", frame)

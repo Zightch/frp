@@ -16,6 +16,7 @@ const (
 type Config struct {
 	Server string
 	Key    string
+	TLS    bool
 }
 
 type Credentials struct {

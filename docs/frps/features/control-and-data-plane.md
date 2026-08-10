@@ -2,7 +2,7 @@
 
 ## 启动门闩
 
-当前 `frps` 在真正开放管理面和 `7000` 控制端口前，会先完成两件事：
+当前 `frps` 在真正开放管理面和代理端口前，会先完成两件事。代理端口由 `control_listen_addr` 配置，默认端口是 `7000`：
 
 1. 证书资产运行时准备
 2. 首轮“未监听启用 tunnel”运行态扫描
@@ -11,18 +11,18 @@
 
 - 管理 API 状态
 - 隧道 `status`
-- `7000` 控制端口可见性
+- 代理端口可见性
 
 都已经晚于首轮扫描完成。
 
 ## frpc 登录
 
-当前 `7000` 控制连接已经固定为“两段握手”：
+代理连接先用明文 hello 携带 `client_id`，`frps` 据此解析 `proxy_group`。hello 不协商 TLS；客户端是否进入 TLS 由 `frpc --tls` 显式指定，服务端是否等待 TLS 由分组的 `control_transport_security` 决定：
 
 ```text
-frpc -> transport.client_hello
-frps -> transport.server_hello
-if selected_security_mode == tls:
+frpc -> transport.client_hello(client_id)
+frps -> resolve proxy_group
+if frpc --tls and group tls_required:
     TLS handshake
 frpc -> auth.begin
 frps -> auth.challenge

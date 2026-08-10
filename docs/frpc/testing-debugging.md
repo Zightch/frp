@@ -71,10 +71,11 @@ python test/e2e_udp_range.py
 
 优先排查：
 
-- `server:7000` 是否可达
+- 代理端口是否可达（由服务端 `control_listen_addr` 配置，默认 `7000`）
 - key 是否正确
 - `proxy_group` 是否启用
 - 同 `proxy_group` 是否已有在线客户端
+- 客户端 `--tls` 是否与分组的 `control_transport_security` 一致
 
 当前固定语义：
 
@@ -120,6 +121,8 @@ Test-NetConnection 127.0.0.1 -Port 8080
 $env:FRPC_LOG_LEVEL="debug"
 .\frpc.exe --server 127.0.0.1:7000 --key <key>
 ```
+
+调试 `tls_required` 分组时，在上述命令末尾添加 `--tls`。如果证书校验失败，应按原始 TLS/x509 错误排查，不要将其视为分组未启用 TLS。
 
 ## 5. 常见故障
 

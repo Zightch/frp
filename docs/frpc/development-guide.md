@@ -43,6 +43,8 @@ go build -o ./frpc.exe ./cmd/frpc
 .\frpc.exe --server 127.0.0.1:7000 --key <key>
 ```
 
+这里的 `7000` 是 `frps control_listen_addr` 对应的代理端口，部署时可以修改。连接 `tls_required` 分组时必须显式添加 `--tls`。
+
 日志级别：
 
 ```powershell

@@ -19,11 +19,13 @@ func main() {
 	var (
 		server      string
 		key         string
+		tlsEnabled  bool
 		showVersion bool
 	)
 
 	flag.StringVar(&server, "server", "", "frps control server address, for example 1.2.3.4:7000")
 	flag.StringVar(&key, "key", "", "proxy group login key, composed as client_id + client_secret")
+	flag.BoolVar(&tlsEnabled, "tls", false, "enable TLS after transport hello for this proxy group")
 	flag.BoolVar(&showVersion, "version", false, "print version and exit")
 	flag.Parse()
 
@@ -35,6 +37,7 @@ func main() {
 	cfg := config.Config{
 		Server: server,
 		Key:    key,
+		TLS:    tlsEnabled,
 	}
 	if err := cfg.Validate(); err != nil {
 		fmt.Fprintf(os.Stderr, "validate config: %v\n", err)

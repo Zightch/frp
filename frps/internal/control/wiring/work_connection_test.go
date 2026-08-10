@@ -141,8 +141,7 @@ func TestServerRejectsTCPWorkConnectionWhenSessionMissing(t *testing.T) {
 	}()
 
 	workHelloBody, err := protocol.MarshalTCPWorkHello(protocol.TCPWorkHello{
-		SessionID:              999,
-		SupportedSecurityModes: protocol.TransportSecurityModePlain,
+		SessionID: 999,
 	})
 	if err != nil {
 		t.Fatalf("marshal tcp.work.hello: %v", err)
@@ -433,7 +432,7 @@ func TestServerDoesNotExposeTCPWorkConnBeforeReadyWriteCompletes(t *testing.T) {
 	serverConn := &writeNotifyConn{
 		Conn:             serverRaw,
 		remote:           &net.TCPAddr{IP: net.ParseIP("127.0.0.1"), Port: 20012},
-		targetWriteCount: 2,
+		targetWriteCount: 1,
 		writeStarted:     make(chan struct{}),
 	}
 	defer clientConn.Close()
@@ -447,8 +446,7 @@ func TestServerDoesNotExposeTCPWorkConnBeforeReadyWriteCompletes(t *testing.T) {
 	}()
 
 	workHelloBody, err := protocol.MarshalTCPWorkHello(protocol.TCPWorkHello{
-		SessionID:              hello.SessionID,
-		SupportedSecurityModes: protocol.TransportSecurityModePlain | protocol.TransportSecurityModeTLS,
+		SessionID: hello.SessionID,
 	})
 	if err != nil {
 		t.Fatalf("marshal tcp.work.hello: %v", err)
@@ -458,18 +456,6 @@ func TestServerDoesNotExposeTCPWorkConnBeforeReadyWriteCompletes(t *testing.T) {
 		RequestID: 1,
 		Body:      workHelloBody,
 	})
-
-	serverHelloFrame := readMessage(t, clientConn)
-	if serverHelloFrame.Type != protocol.TypeTCPWorkServerHello || serverHelloFrame.RequestID != 1 {
-		t.Fatalf("unexpected tcp.work.server_hello frame: %#v", serverHelloFrame)
-	}
-	serverHello, err := protocol.UnmarshalTCPWorkServerHello(serverHelloFrame.Body)
-	if err != nil {
-		t.Fatalf("unmarshal tcp.work.server_hello: %v", err)
-	}
-	if serverHello.SelectedSecurityMode != protocol.TransportSecurityModePlain {
-		t.Fatalf("unexpected tcp work transport mode: %d", serverHello.SelectedSecurityMode)
-	}
 
 	registerBody, err := protocol.MarshalTCPWorkRegister(protocol.TCPWorkRegister{
 		WorkSecret: hello.TCPWorkSecret,
@@ -631,8 +617,7 @@ func openTCPWorkConnForTest(t *testing.T, server *Server, hello protocol.ServerH
 	}()
 
 	workHelloBody, err := protocol.MarshalTCPWorkHello(protocol.TCPWorkHello{
-		SessionID:              hello.SessionID,
-		SupportedSecurityModes: protocol.TransportSecurityModePlain | protocol.TransportSecurityModeTLS,
+		SessionID: hello.SessionID,
 	})
 	if err != nil {
 		t.Fatalf("marshal tcp.work.hello: %v", err)
@@ -642,18 +627,6 @@ func openTCPWorkConnForTest(t *testing.T, server *Server, hello protocol.ServerH
 		RequestID: 1,
 		Body:      workHelloBody,
 	})
-
-	serverHelloFrame := readMessage(t, clientConn)
-	if serverHelloFrame.Type != protocol.TypeTCPWorkServerHello || serverHelloFrame.RequestID != 1 {
-		t.Fatalf("unexpected tcp.work.server_hello frame: %#v", serverHelloFrame)
-	}
-	serverHello, err := protocol.UnmarshalTCPWorkServerHello(serverHelloFrame.Body)
-	if err != nil {
-		t.Fatalf("unmarshal tcp.work.server_hello: %v", err)
-	}
-	if serverHello.SelectedSecurityMode != protocol.TransportSecurityModePlain {
-		t.Fatalf("unexpected tcp work transport mode: %d", serverHello.SelectedSecurityMode)
-	}
 
 	registerBody, err := protocol.MarshalTCPWorkRegister(protocol.TCPWorkRegister{
 		WorkSecret: hello.TCPWorkSecret,

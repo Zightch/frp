@@ -70,30 +70,18 @@ func (s *Server) negotiateTCPWork(conn net.Conn, initialFrame protocol.Frame) (*
 	}
 	session := runtime.session
 	group := session.CurrentGroup()
-	selectedMode, err := controlhandshake.SelectTransportSecurityMode(group, hello.SupportedSecurityModes, s.controlTLS)
-	if err != nil {
-		return nil, nil, s.replyProtocolErrorWithSession(conn, session, initialFrame, err)
-	}
-
-	serverHelloBody, err := protocol.MarshalTCPWorkServerHello(protocol.TCPWorkServerHello{
-		SelectedSecurityMode: selectedMode,
+	conn, err = controlhandshake.PrepareGroupTransport(controlhandshake.PrepareGroupTransportOptions{
+		Conn:         conn,
+		Group:        group,
+		Writer:       s.frameWriter(conn, session),
+		RequestID:    initialFrame.RequestID,
+		StreamID:     initialFrame.StreamID,
+		ReadTimeout:  s.options.ReadTimeout,
+		Clock:        s.clock,
+		Certificates: s.controlTLS,
 	})
 	if err != nil {
 		return nil, nil, err
-	}
-	if err := s.writeFrameWithSession(conn, session, protocol.Frame{
-		Type:      protocol.TypeTCPWorkServerHello,
-		RequestID: initialFrame.RequestID,
-		Body:      serverHelloBody,
-	}); err != nil {
-		return nil, nil, err
-	}
-
-	if selectedMode == protocol.TransportSecurityModeTLS {
-		conn, err = controlhandshake.UpgradeControlConnToTLS(conn, s.clock, s.options.ReadTimeout, s.controlTLS)
-		if err != nil {
-			return nil, nil, err
-		}
 	}
 
 	registerFrame, err := s.readFrameWithSessionTimeout(conn, session, s.options.ReadTimeout)

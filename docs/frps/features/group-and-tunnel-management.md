@@ -151,8 +151,10 @@
 
 `control_transport_security` 的变更只影响新建控制连接：
 
-- `plain`：hello 协商后继续明文登录
-- `tls_required`：hello 协商后必须先完成 TLS 握手，再进入登录会话
+- `plain`：收到明文 hello 并解析分组后，继续读取明文登录帧
+- `tls_required`：收到明文 hello 并解析分组后，必须先收到 TLS ClientHello 并完成 TLS 握手，再进入登录会话
+
+hello 不携带 TLS 选项，也不存在服务端模式选择。`frpc` 必须用 `--tls` 显式匹配 `tls_required` 分组；两侧配置不一致时直接断连。
 
 在线热重载当前固定为：
 

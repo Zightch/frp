@@ -17,14 +17,14 @@
 - CLI 参数：
   - `--server`
   - `--key`
+  - `--tls`
   - `--version`
 - 固定长度 `key` 解析：
   - `client_id`：`32` 位小写 hex
   - `client_secret`：`64` 位小写 hex
 - 登录握手：
   - `transport.client_hello`
-  - `transport.server_hello`
-  - 按服务端选择在同一 TCP 连接上升级 TLS
+  - 按 `--tls` 在同一 TCP 连接上升级 TLS
   - `auth.begin`
   - `auth.challenge`
   - `auth.finish`
@@ -87,7 +87,7 @@ frpc/
 ## 5. 当前运行方式
 
 ```text
-frpc --server 1.2.3.4:7000 --key <key>
+frpc --server 1.2.3.4:7000 --key <key> [--tls]
 ```
 
 日志级别通过环境变量控制：

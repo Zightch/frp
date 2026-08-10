@@ -13,7 +13,7 @@ import (
 )
 
 func (c *Client) login(conn net.Conn, credentials appconfig.Credentials) (net.Conn, *sessionState, error) {
-	conn, err := c.negotiateTransport(conn, credentials.ClientID)
+	conn, err := c.sendTransportHello(conn, credentials.ClientID)
 	if err != nil {
 		return nil, nil, err
 	}
@@ -98,10 +98,9 @@ func (c *Client) login(conn net.Conn, credentials appconfig.Credentials) (net.Co
 	return conn, state, nil
 }
 
-func (c *Client) negotiateTransport(conn net.Conn, clientID [16]byte) (net.Conn, error) {
+func (c *Client) sendTransportHello(conn net.Conn, clientID [16]byte) (net.Conn, error) {
 	helloBody, err := protocol.MarshalTransportClientHello(protocol.TransportClientHello{
-		ClientID:               clientID,
-		SupportedSecurityModes: protocol.TransportSecurityModePlain | protocol.TransportSecurityModeTLS,
+		ClientID: clientID,
 	})
 	if err != nil {
 		return nil, err
@@ -114,26 +113,10 @@ func (c *Client) negotiateTransport(conn net.Conn, clientID [16]byte) (net.Conn,
 		return nil, err
 	}
 
-	frame, err := c.readLoginFrame(conn)
-	if err != nil {
-		return nil, err
-	}
-	if err := expectLoginReply(frame, protocol.TypeTransportServerHello, 1); err != nil {
-		return nil, err
-	}
-
-	serverHello, err := protocol.UnmarshalTransportServerHello(frame.Body)
-	if err != nil {
-		return nil, err
-	}
-	switch serverHello.SelectedSecurityMode {
-	case protocol.TransportSecurityModePlain:
-		return conn, nil
-	case protocol.TransportSecurityModeTLS:
+	if c.config.TLS {
 		return c.upgradeConnToTLS(conn)
-	default:
-		return nil, fmt.Errorf("unsupported transport security mode %d", serverHello.SelectedSecurityMode)
 	}
+	return conn, nil
 }
 
 func (c *Client) upgradeConnToTLS(conn net.Conn) (net.Conn, error) {
@@ -146,15 +129,19 @@ func (c *Client) upgradeConnToTLS(conn net.Conn) (net.Conn, error) {
 	if err != nil {
 		return nil, err
 	}
-	tlsConn := tls.Client(conn, config)
-	if err := conn.SetDeadline(time.Now().Add(c.readTimeout)); err != nil {
+	diagnosticConn := newTLSDiagnosticConn(conn)
+	tlsConn := tls.Client(diagnosticConn, config)
+	if err := diagnosticConn.SetDeadline(time.Now().Add(c.readTimeout)); err != nil {
 		return nil, err
 	}
 	if err := tlsConn.Handshake(); err != nil {
-		_ = conn.SetDeadline(time.Time{})
+		_ = diagnosticConn.SetDeadline(time.Time{})
+		if diagnosticErr := c.tlsDiagnosticError(diagnosticConn); diagnosticErr != nil {
+			return nil, diagnosticErr
+		}
 		return nil, err
 	}
-	if err := conn.SetDeadline(time.Time{}); err != nil {
+	if err := diagnosticConn.SetDeadline(time.Time{}); err != nil {
 		return nil, err
 	}
 	return tlsConn, nil

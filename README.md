@@ -118,10 +118,16 @@ make
 http://127.0.0.1:7080
 ```
 
-客户端：
+客户端连接代理端口。代理端口由服务端 `control_listen_addr` 配置，默认是 `7000`：
 
 ```powershell
 .\build\frp-<PLATFORM>-<ARCH>\frpc.exe --server <frps-host>:7000 --key <proxy-group-key>
+```
+
+如果该代理分组配置为 `tls_required`，客户端必须显式添加 `--tls`：
+
+```powershell
+.\build\frp-<PLATFORM>-<ARCH>\frpc.exe --server <frps-host>:7000 --key <proxy-group-key> --tls
 ```
 
 其中 `<proxy-group-key>` 来自 WebUI 创建或重置分组时的一次性展示。

@@ -1517,8 +1517,7 @@ func (c *scriptedControlClient) performTransportHello(t *testing.T, tokenID [16]
 	t.Helper()
 
 	helloBody, err := protocol.MarshalTransportClientHello(protocol.TransportClientHello{
-		ClientID:               tokenID,
-		SupportedSecurityModes: protocol.TransportSecurityModePlain | protocol.TransportSecurityModeTLS,
+		ClientID: tokenID,
 	})
 	if err != nil {
 		t.Fatalf("marshal transport.client_hello: %v", err)
@@ -1529,17 +1528,6 @@ func (c *scriptedControlClient) performTransportHello(t *testing.T, tokenID [16]
 		Body:      helloBody,
 	})
 
-	serverHelloFrame := c.readMessage(t)
-	if serverHelloFrame.Type != protocol.TypeTransportServerHello {
-		t.Fatalf("expected transport.server_hello, got %s", serverHelloFrame.Type.String())
-	}
-	serverHello, err := protocol.UnmarshalTransportServerHello(serverHelloFrame.Body)
-	if err != nil {
-		t.Fatalf("unmarshal transport.server_hello: %v", err)
-	}
-	if serverHello.SelectedSecurityMode != protocol.TransportSecurityModePlain {
-		t.Fatalf("unexpected transport security mode: %d", serverHello.SelectedSecurityMode)
-	}
 }
 
 func (c *scriptedControlClient) writeHeartbeatPing(t *testing.T, requestID uint32) {
