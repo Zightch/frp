@@ -171,8 +171,7 @@ create-archive:
 else
 create-archive:
 	@echo Packaging $(ARCHIVE)
-	@powershell -NoProfile -Command "if (Test-Path '$(ARCHIVE)') { Remove-Item -LiteralPath '$(ARCHIVE)' -Force }"
-	@tar -czf "$(ARCHIVE)" -C build "$(TARGET_NAME)"
+	@cd /D frps && go run ../scripts/package-tar.go -source ../$(OUT_DIR) -output ../$(ARCHIVE)
 endif
 
 clean:
@@ -225,8 +224,7 @@ create-archive:
 else
 create-archive:
 	@echo "Packaging $(ARCHIVE)"
-	@rm -f "$(ARCHIVE)"
-	@tar -czf "$(ARCHIVE)" -C build "$(TARGET_NAME)"
+	@cd frps && go run ../scripts/package-tar.go -source ../$(OUT_DIR) -output ../$(ARCHIVE)
 endif
 
 clean:

@@ -100,6 +100,7 @@ make package
 
 - `make` / `make all` 只构建，产物输出到 `build/frp-<PLATFORM>-<ARCH>/`
 - `make package` 会额外生成归档，Windows 为 `.zip`，其他平台为 `.tar.gz`
+- `.tar.gz` 内的目录、`frpc`、`frps` 权限固定为 `755`，其他普通文件固定为 `644`，不受构建主机权限影响
 - `PLATFORM` 不传时默认当前本机平台
 - `ARCH` 不传时按平台默认值，Windows/Linux 为 `amd64`，Termux 为 `arm64`
 
