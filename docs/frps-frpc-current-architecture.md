@@ -159,15 +159,16 @@ sequenceDiagram
     C->>C: response = sha256(client_secret_hash + nonce)
     C->>S: auth.finish(challenge_id, response)
     S->>S: consumeChallenge
-    S->>S: reserveGroupSlot(group_id, session_id)
-    alt slot available
+    S->>S: claimGroupSlot(group_id, session_id, client_id)
+    alt slot available or same client reconnect
+        S->>S: replace stale session when client_id matches
         S->>C: server.hello(session_id, heartbeat interval, tcp work config)
         S->>C: config.push(config_version, tunnels)
         C->>C: replace runtime snapshot
         C->>S: config.ack(config_version)
         C->>S: prewarm tcp work pool
         S->>S: ensureTunnelListeners
-    else slot occupied
+    else occupied by another client_id
         S->>C: error(1107, retryable=false, current online frpc ip:port)
     end
 ```
@@ -178,7 +179,7 @@ sequenceDiagram
 - `transport.client_hello` 必须在 `auth.begin` 前到达，服务端会用 hello 中的 `client_id` 决定本连接是否需要升级到 TLS。
 - `frpc` 使用 `key` 中的 `client_secret` 计算响应，`frps` 使用数据库中的 `client_secret_hash` 验证响应。
 - `sha256(client_secret_hash + nonce)` 这条跨端共享纯规则固定收口到 `frps/pkg/protocol.ChallengeResponse`。
-- `frps` 内存中的 `groupSlots` 固定表示每个 `proxy_group` 只有一个已登录客户端槽位；后登录客户端不会接管当前在线者，而是直接收到 `1107 auth_client_limit_reached`。
+- `frps` 内存中的 `groupSlots` 固定表示每个 `proxy_group` 只有一个已登录客户端槽位；相同 `client_id` 认证后的重连会原子接管残留 session，不同 `client_id` 才收到 `1107 auth_client_limit_reached`。
 - 该拒绝错误当前会尽量携带当前在线 `frpc` 的 `ip:port`，便于直接定位占用者。
 - 当前配置快照在首次登录和后续在线热重载阶段都会加载并下发；管理面命中运行态字段且 `proxy_group` 在线时，会复用现有 `config.push / config.ack` 主动推进整组热重载。
 - 数据库当前只承担持久化配置层；`LoadGroupRuntime` 会在登录时把 `proxy_groups` / `tunnels` 投影成 `GroupRuntime` / `ConfigSnapshot`，之后 `frps` / `frpc` 只消费内存快照。

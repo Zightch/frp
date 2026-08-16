@@ -31,11 +31,16 @@ func (s *Server) authenticate(conn net.Conn, expectedClientID [16]byte, logger *
 	}
 	group := result.Group
 	sessionID := s.nextSessionID.Add(1)
+	workSecret, err := randomTCPWorkSecret()
+	if err != nil {
+		return nil, nil, fmt.Errorf("generate tcp work secret: %w", err)
+	}
 	remoteEndpoint := connectionRemoteEndpoint(conn)
-	if !s.supervisor.ReserveGroupSlotWithRemoteEndpoint(group.ID, sessionID, remoteEndpoint) {
+	claim := s.supervisor.ClaimAuthenticatedGroupSlot(group.ID, sessionID, result.Begin.ClientID, remoteEndpoint)
+	if !claim.Accepted {
 		message := "other frpc already online"
-		if occupiedEndpoint := s.supervisor.GroupSlotRemoteEndpoint(group.ID); occupiedEndpoint != "" {
-			message = fmt.Sprintf("other frpc already online ip=%s", occupiedEndpoint)
+		if claim.OccupiedEndpoint != "" {
+			message = fmt.Sprintf("other frpc already online ip=%s", claim.OccupiedEndpoint)
 		}
 		return nil, nil, controlprotocolerrors.ReplyError(
 			s.frameWriter(conn, nil),
@@ -53,11 +58,6 @@ func (s *Server) authenticate(conn net.Conn, expectedClientID [16]byte, logger *
 		controlruntime.RuntimeSnapshotForGroup(group),
 		controlruntime.SessionReadTimeout(s.options.HeartbeatInterval, s.options.ReadTimeout),
 	)
-	workSecret, err := randomTCPWorkSecret()
-	if err != nil {
-		s.supervisor.ReleaseGroupSlot(group.ID, sessionID)
-		return nil, nil, fmt.Errorf("generate tcp work secret: %w", err)
-	}
 	session.SetTCPWorkConfig(defaultTCPWorkPoolSize, workSecret)
 	session.SetSharedRateLimitStore(s.sharedRate)
 	initial := controlsession.NewState(group.ID, session.ID)

@@ -34,30 +34,41 @@ type ActiveRuntime struct {
 	Runtime Runtime
 }
 
+type groupSlot struct {
+	sessionID      uint64
+	clientID       [16]byte
+	remoteEndpoint string
+}
+
+// GroupSlotClaim describes the authenticated result of claiming a group slot.
+type GroupSlotClaim struct {
+	Accepted          bool
+	ReplacedSessionID uint64
+	OccupiedEndpoint  string
+}
+
 // Supervisor owns session agents, runtime handles, group slots, and cancellation.
 type Supervisor struct {
 	executor controlsession.Executor
 
-	mu                 sync.RWMutex
-	byGroup            map[int64]*controlsession.Agent
-	bySession          map[uint64]*controlsession.Agent
-	runtimeByGroup     map[int64]Runtime
-	runtimeBySession   map[uint64]Runtime
-	groupSlots         map[int64]uint64
-	groupSlotEndpoints map[int64]string
-	cancelByID         map[uint64]context.CancelFunc
+	mu               sync.RWMutex
+	byGroup          map[int64]*controlsession.Agent
+	bySession        map[uint64]*controlsession.Agent
+	runtimeByGroup   map[int64]Runtime
+	runtimeBySession map[uint64]Runtime
+	groupSlots       map[int64]groupSlot
+	cancelByID       map[uint64]context.CancelFunc
 }
 
 func New(executor controlsession.Executor) *Supervisor {
 	return &Supervisor{
-		executor:           executor,
-		byGroup:            make(map[int64]*controlsession.Agent),
-		bySession:          make(map[uint64]*controlsession.Agent),
-		runtimeByGroup:     make(map[int64]Runtime),
-		runtimeBySession:   make(map[uint64]Runtime),
-		groupSlots:         make(map[int64]uint64),
-		groupSlotEndpoints: make(map[int64]string),
-		cancelByID:         make(map[uint64]context.CancelFunc),
+		executor:         executor,
+		byGroup:          make(map[int64]*controlsession.Agent),
+		bySession:        make(map[uint64]*controlsession.Agent),
+		runtimeByGroup:   make(map[int64]Runtime),
+		runtimeBySession: make(map[uint64]Runtime),
+		groupSlots:       make(map[int64]groupSlot),
+		cancelByID:       make(map[uint64]context.CancelFunc),
 	}
 }
 
@@ -80,36 +91,34 @@ func (s *Supervisor) AttachSession(parent context.Context, initial controlsessio
 	ctx, cancel := context.WithCancel(parent)
 
 	s.mu.Lock()
-	slotSessionID, slotReserved := s.groupSlots[initial.GroupID]
+	slot, slotReserved := s.groupSlots[initial.GroupID]
 	switch {
 	case !slotReserved:
-		s.groupSlots[initial.GroupID] = initial.SessionID
-		if remoteEndpoint := runtimeRemoteEndpoint(runtime); remoteEndpoint != "" {
-			s.groupSlotEndpoints[initial.GroupID] = remoteEndpoint
-		}
-	case slotSessionID != initial.SessionID:
+		slot = groupSlot{sessionID: initial.SessionID, remoteEndpoint: runtimeRemoteEndpoint(runtime)}
+		s.groupSlots[initial.GroupID] = slot
+	case slot.sessionID != initial.SessionID:
 		s.mu.Unlock()
 		cancel()
 		return nil
 	}
-	if s.groupSlotEndpoints[initial.GroupID] == "" {
+	if slot.remoteEndpoint == "" {
 		if remoteEndpoint := runtimeRemoteEndpoint(runtime); remoteEndpoint != "" {
-			s.groupSlotEndpoints[initial.GroupID] = remoteEndpoint
+			slot.remoteEndpoint = remoteEndpoint
+			s.groupSlots[initial.GroupID] = slot
 		}
 	}
-	if existing := s.byGroup[initial.GroupID]; existing != nil {
-		if !slotReserved && s.groupSlots[initial.GroupID] == initial.SessionID {
+	replacedAgent := s.byGroup[initial.GroupID]
+	if replacedAgent != nil && !slotReserved {
+		if s.groupSlots[initial.GroupID].sessionID == initial.SessionID {
 			delete(s.groupSlots, initial.GroupID)
-			delete(s.groupSlotEndpoints, initial.GroupID)
 		}
 		s.mu.Unlock()
 		cancel()
 		return nil
 	}
 	if existing := s.bySession[initial.SessionID]; existing != nil {
-		if !slotReserved && s.groupSlots[initial.GroupID] == initial.SessionID {
+		if !slotReserved && s.groupSlots[initial.GroupID].sessionID == initial.SessionID {
 			delete(s.groupSlots, initial.GroupID)
-			delete(s.groupSlotEndpoints, initial.GroupID)
 		}
 		s.mu.Unlock()
 		cancel()
@@ -123,6 +132,9 @@ func (s *Supervisor) AttachSession(parent context.Context, initial controlsessio
 	}
 	s.cancelByID[initial.SessionID] = cancel
 	s.mu.Unlock()
+	if replacedAgent != nil {
+		_ = replacedAgent.Enqueue(controlsession.SessionTakeoverRequested{ReplacementSessionID: initial.SessionID})
+	}
 
 	observer(initial)
 
@@ -133,9 +145,8 @@ func (s *Supervisor) AttachSession(parent context.Context, initial controlsessio
 		if s.byGroup[initial.GroupID] == agent {
 			delete(s.byGroup, initial.GroupID)
 			delete(s.runtimeByGroup, initial.GroupID)
-			if s.groupSlots[initial.GroupID] == initial.SessionID {
+			if s.groupSlots[initial.GroupID].sessionID == initial.SessionID {
 				delete(s.groupSlots, initial.GroupID)
-				delete(s.groupSlotEndpoints, initial.GroupID)
 			}
 		}
 		if s.bySession[initial.SessionID] == agent {
@@ -220,9 +231,8 @@ func (s *Supervisor) DetachRuntime(sessionID uint64) {
 				delete(s.runtimeByGroup, groupID)
 			}
 		}
-		if s.groupSlots[groupID] == sessionID {
+		if s.groupSlots[groupID].sessionID == sessionID {
 			delete(s.groupSlots, groupID)
-			delete(s.groupSlotEndpoints, groupID)
 		}
 	}
 	s.mu.Unlock()
@@ -292,11 +302,33 @@ func (s *Supervisor) ReserveGroupSlotWithRemoteEndpoint(groupID int64, sessionID
 	if _, ok := s.groupSlots[groupID]; ok {
 		return false
 	}
-	s.groupSlots[groupID] = sessionID
-	if remoteEndpoint != "" {
-		s.groupSlotEndpoints[groupID] = remoteEndpoint
-	}
+	s.groupSlots[groupID] = groupSlot{sessionID: sessionID, remoteEndpoint: remoteEndpoint}
 	return true
+}
+
+// ClaimAuthenticatedGroupSlot atomically accepts a free slot or replaces a stale
+// session authenticated with the same client identity.
+func (s *Supervisor) ClaimAuthenticatedGroupSlot(groupID int64, sessionID uint64, clientID [16]byte, remoteEndpoint string) GroupSlotClaim {
+	if s == nil || groupID <= 0 || sessionID == 0 {
+		return GroupSlotClaim{}
+	}
+
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	occupied, ok := s.groupSlots[groupID]
+	if ok && occupied.clientID != clientID {
+		return GroupSlotClaim{OccupiedEndpoint: occupied.remoteEndpoint}
+	}
+	s.groupSlots[groupID] = groupSlot{
+		sessionID:      sessionID,
+		clientID:       clientID,
+		remoteEndpoint: remoteEndpoint,
+	}
+	claim := GroupSlotClaim{Accepted: true}
+	if ok {
+		claim.ReplacedSessionID = occupied.sessionID
+	}
+	return claim
 }
 
 func (s *Supervisor) ReleaseGroupSlot(groupID int64, sessionID uint64) {
@@ -305,9 +337,8 @@ func (s *Supervisor) ReleaseGroupSlot(groupID int64, sessionID uint64) {
 	}
 
 	s.mu.Lock()
-	if s.groupSlots[groupID] == sessionID {
+	if s.groupSlots[groupID].sessionID == sessionID {
 		delete(s.groupSlots, groupID)
-		delete(s.groupSlotEndpoints, groupID)
 	}
 	s.mu.Unlock()
 }
@@ -318,7 +349,7 @@ func (s *Supervisor) GroupSlotRemoteEndpoint(groupID int64) string {
 	}
 
 	s.mu.RLock()
-	remoteEndpoint := s.groupSlotEndpoints[groupID]
+	remoteEndpoint := s.groupSlots[groupID].remoteEndpoint
 	s.mu.RUnlock()
 	return remoteEndpoint
 }
@@ -335,8 +366,8 @@ func (s *Supervisor) Snapshot(exclude controlruntime.SessionStateProjectionTarge
 
 	s.mu.RLock()
 	groupSlots := make(map[int64]uint64, len(s.groupSlots))
-	for groupID, sessionID := range s.groupSlots {
-		groupSlots[groupID] = sessionID
+	for groupID, slot := range s.groupSlots {
+		groupSlots[groupID] = slot.sessionID
 	}
 	entries := make([]struct {
 		runtime Runtime

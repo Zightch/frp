@@ -804,7 +804,8 @@ body：
 
 `1107 auth_client_limit_reached` 当前固定语义：
 
-- 发生在同一 `proxy_group` 已有其他 `frpc` 在线时。
+- 发生在同一 `proxy_group` 已有不同 `client_id` 的 `frpc` 在线时。
+- 相同 `client_id` 完成认证后的重连会原子接管旧 session，不返回 `1107`。
 - 服务端返回 `error(retryable=false)` 后立即关闭连接。
 - 错误消息应尽量带当前在线 `frpc` 的 `ip:port`，便于诊断。
 

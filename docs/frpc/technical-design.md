@@ -95,7 +95,8 @@ if --tls:
 - 服务端按 `proxy_group.control_transport_security` 等待 TLS 或继续明文
 - 模式错配使用 `1053/1054` 专用错误帧并立即关闭；TLS 证书和协议错误保留原始错误
 - 登录成功后立刻应用首次配置
-- 同 `proxy_group` 如果已有在线 `frpc`，`frps` 会在 `auth.finish` 后返回 `1107 auth_client_limit_reached`
+- 相同 `client_id` 重连时，`frps` 会在 `auth.finish` 后接管尚未清理的旧 session
+- 同 `proxy_group` 如果已有不同 `client_id` 的在线 `frpc`，`frps` 会返回 `1107 auth_client_limit_reached`
 - 该错误当前固定 `retryable=false`，并在消息里携带当前在线 `frpc` 的 `ip:port`
 - `frpc` 收到这类非重试远端错误后直接退出，不进入重连
 

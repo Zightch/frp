@@ -1483,7 +1483,7 @@ func TestServerRejectsInvalidToken(t *testing.T) {
 	}
 }
 
-func TestServerRejectsSecondClientForSameGroup(t *testing.T) {
+func TestServerSameClientReconnectReplacesStaleSession(t *testing.T) {
 	var tokenID [16]byte
 	copy(tokenID[:], []byte("token-id-1234567"))
 
@@ -1592,48 +1592,39 @@ func TestServerRejectsSecondClientForSameGroup(t *testing.T) {
 		Body:      authFinishBody,
 	})
 
-	errorFrame := readMessage(t, secondClientConn)
-	if errorFrame.Type != protocol.TypeError || errorFrame.RequestID != 3 {
-		t.Fatalf("unexpected login conflict frame: %#v", errorFrame)
+	helloFrame := readMessage(t, secondClientConn)
+	if helloFrame.Type != protocol.TypeServerHello || helloFrame.RequestID != 3 {
+		t.Fatalf("unexpected reconnect login frame: %#v", helloFrame)
 	}
-	errorBody, err := protocol.UnmarshalErrorBody(errorFrame.Body)
+	hello, err := protocol.UnmarshalServerHello(helloFrame.Body)
 	if err != nil {
-		t.Fatalf("unmarshal error frame: %v", err)
+		t.Fatalf("unmarshal server hello: %v", err)
 	}
-	if errorBody.ErrorCode != protocol.ErrorCodeAuthClientLimitReached {
-		t.Fatalf("unexpected error code: %d", errorBody.ErrorCode)
-	}
-	if errorBody.Retryable {
-		t.Fatalf("expected non-retryable login conflict, got %#v", errorBody)
-	}
-	if !strings.Contains(errorBody.Message, "127.0.0.1") {
-		t.Fatalf("expected current online frpc ip in message, got %q", errorBody.Message)
+	configFrame := readMessage(t, secondClientConn)
+	if configFrame.Type != protocol.TypeConfigPush {
+		t.Fatalf("expected replacement config.push, got %#v", configFrame)
 	}
 
-	assertSessionHeartbeatStillWorks(t, firstConn)
+	select {
+	case <-firstDone:
+	case <-time.After(2 * time.Second):
+		t.Fatal("stale first session did not exit after authenticated reconnect")
+	}
+	state := server.ObserveState()
+	if got := state.GroupSlots[1]; got != hello.SessionID {
+		t.Fatalf("expected replacement session to own group slot: got=%d want=%d", got, hello.SessionID)
+	}
+	assertSessionHeartbeatStillWorks(t, secondClientConn)
 
 	_ = secondClientConn.Close()
 	select {
 	case <-secondDone:
 	case <-time.After(2 * time.Second):
-		t.Fatal("rejected second server connection did not exit")
+		t.Fatal("replacement server connection did not exit")
 	}
 
 	_ = firstConn.Close()
-	select {
-	case <-firstDone:
-	case <-time.After(2 * time.Second):
-		t.Fatal("first server connection did not exit")
-	}
 	waitForInactiveGroupSession(t, server, 1)
-
-	thirdConn, thirdDone, _ := authenticateServerSessionEventually(t, server, tokenID, tokenHash)
-	_ = thirdConn.Close()
-	select {
-	case <-thirdDone:
-	case <-time.After(2 * time.Second):
-		t.Fatal("third server connection did not exit")
-	}
 }
 
 func TestServerHandlesUDPControlFramesWithoutEndingSession(t *testing.T) {

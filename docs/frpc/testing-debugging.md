@@ -79,7 +79,8 @@ python test/e2e_udp_range.py
 
 当前固定语义：
 
-- 如果同 `proxy_group` 已有在线 `frpc`，后登录客户端会被 `frps` 直接拒绝
+- 相同 `client_id` 重连会接管服务端尚未清理的旧 session
+- 如果同 `proxy_group` 已有不同 `client_id` 的在线 `frpc`，后登录客户端会被 `frps` 直接拒绝
 - 错误消息会带当前在线 `frpc` 的 `ip:port`
 - 该场景下 `frpc` 直接退出，不进入重连
 

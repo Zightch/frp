@@ -142,6 +142,33 @@ func TestSupervisorReserveGroupSlotWithRemoteEndpoint(t *testing.T) {
 	}
 }
 
+func TestSupervisorAuthenticatedReconnectReplacesOnlySameClient(t *testing.T) {
+	s := New(controlsession.NoopExecutor{})
+	defer s.Shutdown()
+
+	firstClientID := [16]byte{1}
+	secondClientID := [16]byte{2}
+	first := s.ClaimAuthenticatedGroupSlot(1, 11, firstClientID, "203.0.113.10:7000")
+	if !first.Accepted || first.ReplacedSessionID != 0 {
+		t.Fatalf("unexpected first claim: %#v", first)
+	}
+	reconnect := s.ClaimAuthenticatedGroupSlot(1, 12, firstClientID, "203.0.113.10:7001")
+	if !reconnect.Accepted || reconnect.ReplacedSessionID != 11 {
+		t.Fatalf("unexpected reconnect claim: %#v", reconnect)
+	}
+
+	// Delayed cleanup from the replaced session must not clear the new slot.
+	s.ReleaseGroupSlot(1, 11)
+	if got := s.Snapshot(nil).GroupSlots[1]; got != 12 {
+		t.Fatalf("stale release removed replacement slot: %#v", s.Snapshot(nil).GroupSlots)
+	}
+
+	conflict := s.ClaimAuthenticatedGroupSlot(1, 13, secondClientID, "203.0.113.11:7000")
+	if conflict.Accepted || conflict.OccupiedEndpoint != "203.0.113.10:7001" {
+		t.Fatalf("unexpected different-client claim: %#v", conflict)
+	}
+}
+
 type testRuntime struct {
 	groupID      int64
 	conn         net.Conn

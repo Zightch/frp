@@ -111,6 +111,13 @@ func (s *Supervisor) ReserveGroupSlotWithRemoteEndpoint(groupID int64, sessionID
 	return s.registry.ReserveGroupSlotWithRemoteEndpoint(groupID, sessionID, remoteEndpoint)
 }
 
+func (s *Supervisor) ClaimAuthenticatedGroupSlot(groupID int64, sessionID uint64, clientID [16]byte, remoteEndpoint string) controlsupervisor.GroupSlotClaim {
+	if s == nil || s.registry == nil {
+		return controlsupervisor.GroupSlotClaim{}
+	}
+	return s.registry.ClaimAuthenticatedGroupSlot(groupID, sessionID, clientID, remoteEndpoint)
+}
+
 func (s *Supervisor) ReleaseGroupSlot(groupID int64, sessionID uint64) {
 	if s == nil || s.registry == nil {
 		return

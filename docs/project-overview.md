@@ -5,7 +5,7 @@
 本仓库当前实现的是一个“服务端托管配置”的最小正向代理平台。
 
 - `frps`：服务端，负责管理认证、管理 API、WebUI、`frpc` 控制面和公网 TCP/UDP 入口。
-- `frpc`：轻量客户端，只接收 `--server` 和 `--key` 两个启动参数，从 `frps` 领取配置并执行本地转发；默认不承载任何非必要的权威功能。
+- `frpc`：轻量客户端，只接收 `--server`、`--key` 和显式代理链路 TLS 开关 `--tls`，从 `frps` 领取配置并执行本地转发；默认不承载任何非必要的权威功能。
 
 当前主线只覆盖正向代理，不包含反向代理。
 
@@ -17,7 +17,7 @@
 - `proxy_group` 登录 `key` 固定为 `32` 位小写 hex `client_id` 加 `64` 位小写 hex `client_secret`。
 - `frpc` 登录采用 challenge/response：`sha256(client_secret_hash + nonce)`。
 - 一个 `proxy_group` 固定只允许 `1` 个在线 `frpc`。
-- 同 `proxy_group` 后登录的 `frpc` 不再接管当前在线者；服务端会返回 `1107 auth_client_limit_reached`，并在错误消息里携带当前在线 `frpc` 的 `ip:port`；客户端直接退出，不进入重连。
+- 相同 `client_id` 的 `frpc` 重连会接管尚未完成掉线清理的旧 session；同 `proxy_group` 中不同 `client_id` 的后登录者会收到 `1107 auth_client_limit_reached` 并直接退出。
 - 登录成功后由 `frps` 下发首次 `config.push`，`frpc` 回 `config.ack`。
 - `server.hello` 当前会同时下发 `tcp work pool` 参数和会话级 `work secret`。
 - `frpc` 登录成功后会预热固定数量的 idle `tcp work connection`。

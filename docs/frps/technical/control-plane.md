@@ -145,10 +145,11 @@ frps -> start listeners
 5. 读取 `auth.begin`，并校验其中 `client_id` 与 hello 一致
 6. 签发 challenge
 7. 常量时间校验 challenge 响应
-8. 预留单 `proxy_group` 单客户端槽位
-9. 如果槽位已被占用，则返回 `1107 auth_client_limit_reached`，错误消息尽量携带当前在线 `frpc` 的 `ip:port`，并立即结束登录
-10. 如果槽位可用，则返回 `server.hello`
-11. 下发首次 `config.push`
+8. 以 `group_id + client_id + session_id` 认领单 `proxy_group` 单客户端槽位
+9. 如果槽位属于相同 `client_id`，则原子切换到新 session 并关闭旧 session
+10. 如果槽位属于不同 `client_id`，则返回 `1107 auth_client_limit_reached`，错误消息尽量携带当前在线 `frpc` 的 `ip:port`，并立即结束登录
+11. 槽位认领成功后返回 `server.hello`
+12. 下发首次 `config.push`
 
 ## 首轮扫描门闩
 
