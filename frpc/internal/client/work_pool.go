@@ -2,9 +2,9 @@ package client
 
 import (
 	"context"
-	"fmt"
 	"net"
 	"sync/atomic"
+	"time"
 
 	"github.com/zightch/frp/frps/pkg/protocol"
 )
@@ -17,25 +17,19 @@ func (c *Client) workPoolLoop(ctx context.Context, state *sessionState) error {
 	}
 
 	wakeCh := make(chan struct{}, 1)
-	errCh := make(chan error, 1)
 	var opening atomic.Int32
 
 	for {
-		c.fillTCPWorkPool(ctx, state, wakeCh, errCh, &opening)
+		c.fillTCPWorkPool(ctx, state, wakeCh, &opening)
 		select {
 		case <-ctx.Done():
 			return nil
-		case err := <-errCh:
-			if ctx.Err() != nil {
-				return nil
-			}
-			return fmt.Errorf("tcp work pool failed: %v", err)
 		case <-wakeCh:
 		}
 	}
 }
 
-func (c *Client) fillTCPWorkPool(ctx context.Context, state *sessionState, wakeCh chan struct{}, errCh chan error, opening *atomic.Int32) {
+func (c *Client) fillTCPWorkPool(ctx context.Context, state *sessionState, wakeCh chan struct{}, opening *atomic.Int32) {
 	if state == nil || opening == nil {
 		return
 	}
@@ -62,11 +56,11 @@ func (c *Client) fillTCPWorkPool(ctx context.Context, state *sessionState, wakeC
 
 	for i := 0; i < missing; i++ {
 		opening.Add(1)
-		go c.openAndServeTCPWorkConn(ctx, state, wakeCh, errCh, opening)
+		go c.openAndServeTCPWorkConn(ctx, state, wakeCh, opening)
 	}
 }
 
-func (c *Client) openAndServeTCPWorkConn(ctx context.Context, state *sessionState, wakeCh chan struct{}, errCh chan error, opening *atomic.Int32) {
+func (c *Client) openAndServeTCPWorkConn(ctx context.Context, state *sessionState, wakeCh chan struct{}, opening *atomic.Int32) {
 	defer func() {
 		if opening != nil {
 			opening.Add(-1)
@@ -76,25 +70,30 @@ func (c *Client) openAndServeTCPWorkConn(ctx context.Context, state *sessionStat
 
 	conn, err := c.openTCPWorkConn(ctx, state)
 	if err != nil {
-		c.reportTCPWorkOpenError(ctx, errCh, err)
+		c.retryTCPWorkPool(ctx, wakeCh)
 		return
 	}
 	if err := state.registerTCPWorkConn(conn); err != nil {
 		_ = conn.Close()
-		c.reportTCPWorkOpenError(ctx, errCh, err)
+		c.retryTCPWorkPool(ctx, wakeCh)
 		return
 	}
 	go c.serveTCPWorkConn(ctx, state, conn, wakeCh)
 }
 
-func (c *Client) reportTCPWorkOpenError(ctx context.Context, errCh chan error, err error) {
-	if ctx.Err() != nil || err == nil {
+func (c *Client) retryTCPWorkPool(ctx context.Context, wakeCh chan struct{}) {
+	if ctx.Err() != nil {
 		return
 	}
-	select {
-	case errCh <- err:
-	default:
-	}
+	go func() {
+		timer := time.NewTimer(250 * time.Millisecond)
+		defer timer.Stop()
+		select {
+		case <-ctx.Done():
+		case <-timer.C:
+			c.notifyWake(wakeCh)
+		}
+	}()
 }
 
 func (c *Client) serveTCPWorkConn(ctx context.Context, state *sessionState, conn net.Conn, wakeCh chan struct{}) {
