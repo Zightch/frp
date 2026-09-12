@@ -32,3 +32,4 @@
 - [2026-04-27](2026-04-27.md)：`control v2` 执行设计稿、`session/supervisor/server/bind/repo` 骨架，以及切回 `control.Server` 主会话链路
 - [2026-05-01](2026-05-01.md)：限速策略最小闭环、`frps` 权威执行和 TCP/UDP 单端口真实数据面
 - [2026-05-04](2026-05-04.md)：TCP 数据面彻底摘离 `control connection`、旧协议残面删除、回归入口与正式文档同步
+- [2026-09-12](2026-09-12.md)：证书资产运行态、显式控制面 TLS、陈旧 session 替换、TCP work pool 恢复、移动端 WebUI 与 `effective_ip=any` 双栈监听
