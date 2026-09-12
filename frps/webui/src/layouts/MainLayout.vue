@@ -32,7 +32,7 @@ function handleMenuSelect() {
       <span class="header-title">frps</span>
 
       <!-- Mobile menu toggle -->
-      <el-button v-if="isMobile" text class="menu-toggle" @click="drawerVisible = true">
+      <el-button v-if="isMobile" text class="menu-toggle" title="打开导航" aria-label="打开导航" @click="drawerVisible = true">
         <el-icon><Menu /></el-icon>
       </el-button>
 
@@ -110,17 +110,23 @@ function handleMenuSelect() {
 <style scoped>
 .main-layout {
   min-height: 100vh;
+  height: 100dvh;
   min-width: var(--min-content-width);
+  overflow: hidden;
 }
 
 .main-layout-mobile {
   min-width: auto;
+  height: 100dvh;
 }
 
 .main-header {
   display: flex;
   align-items: center;
   justify-content: space-between;
+  flex-shrink: 0;
+  padding-left: max(var(--spacing-lg), env(safe-area-inset-left));
+  padding-right: max(var(--spacing-lg), env(safe-area-inset-right));
 }
 
 .header-title {
@@ -136,6 +142,7 @@ function handleMenuSelect() {
 .main-body {
   flex: 1;
   min-height: 0;
+  overflow: hidden;
 }
 
 .main-aside {
@@ -148,7 +155,10 @@ function handleMenuSelect() {
 }
 
 .main-content-mobile {
-  padding: var(--spacing-base);
+  padding: var(--spacing-md) max(var(--spacing-md), env(safe-area-inset-right))
+    var(--spacing-xl) max(var(--spacing-md), env(safe-area-inset-left));
+  overflow-x: hidden;
+  overflow-y: auto;
 }
 
 /* Mobile Drawer Styles */
@@ -163,5 +173,27 @@ function handleMenuSelect() {
   justify-content: flex-start;
   gap: var(--spacing-xs);
   color: var(--el-text-color-regular);
+}
+
+.main-layout-mobile .main-header {
+  padding-top: env(safe-area-inset-top);
+}
+
+.main-layout-mobile .header-title {
+  font-size: 17px;
+}
+
+.main-layout-mobile .menu-toggle {
+  min-width: 44px;
+  min-height: 44px;
+}
+
+.main-layout-mobile .main-content-mobile :deep(.el-button),
+.main-layout-mobile .main-content-mobile :deep(.el-button--small) {
+  min-height: 40px;
+}
+
+.main-layout-mobile .main-content-mobile :deep(.el-button.is-circle) {
+  min-width: 40px;
 }
 </style>

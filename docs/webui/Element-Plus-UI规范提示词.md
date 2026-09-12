@@ -63,7 +63,7 @@ position: fixed / absolute（最后手段，必须有注释说明为何必须用
 
 ### 移动端适配
 
-1. **断点**：768px（与 Element Plus 默认 xs/sm 断点一致）
+1. **断点**：992px（与 Element Plus 默认 `md` 断点一致；桌面双栏主面板从该宽度开始成立）
 2. **移动端侧边栏**：PC 用 `el-aside` 常驻，移动端切换为 `el-drawer direction="ltr"`
 3. **移动端选择器/弹窗**：使用 `el-drawer direction="btt"`（从底部弹出），不用居中 `el-dialog`
 4. **响应式栅格**：`el-col :xs="24" :sm="12" :md="8" :lg="6"`
@@ -72,7 +72,7 @@ position: fixed / absolute（最后手段，必须有注释说明为何必须用
 ```typescript
 // 标准移动端检测 composable
 import { ref, onMounted, onUnmounted } from 'vue'
-export function useMobile(breakpoint = 768) {
+export function useMobile(breakpoint = 992) {
   const isMobile = ref(false)
   const check = () => { isMobile.value = window.innerWidth < breakpoint }
   onMounted(() => { check(); window.addEventListener('resize', check) })
@@ -270,7 +270,7 @@ src/
 - [ ] 是否手写了 toast/confirm？→ 改用 ElMessage / ElMessageBox
 - [ ] 弹窗是否用了 el-drawer（移动端底部弹出）？
 - [ ] 间距是否合理（紧凑但可读）？
-- [ ] 移动端是否适配（768px 断点）？
+- [ ] 移动端是否适配（992px 断点）？
 
 ---
 

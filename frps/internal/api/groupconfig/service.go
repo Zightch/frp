@@ -29,10 +29,11 @@ func (s *Service) ListLocalIPs() ([]LocalIPView, error) {
 	}
 
 	snapshot := s.network.Current()
-	items := make([]LocalIPView, 0, len(snapshot.AvailableIPs)+2)
+	items := make([]LocalIPView, 0, len(snapshot.AvailableIPs)+3)
 	items = append(items,
-		LocalIPView{Addr: "0.0.0.0", Family: "ipv4", Standard: "0.0.0.0"},
-		LocalIPView{Addr: "::", Family: "ipv6", Standard: "::"},
+		LocalIPView{Addr: system.Any, Family: "any", Standard: system.Any},
+		LocalIPView{Addr: system.AnyIPv4, Family: "ipv4", Standard: system.AnyIPv4},
+		LocalIPView{Addr: system.AnyIPv6, Family: "ipv6", Standard: system.AnyIPv6},
 	)
 
 	for _, ip := range snapshot.AvailableIPs {

@@ -193,6 +193,7 @@
 |---------|----------|------|
 | `0.0.0.0` | 作为独立行展示 | 表示监听所有 IPv4 地址 |
 | `::` | 作为独立行展示 | 表示监听所有 IPv6 地址 |
+| `any` | 展开为两条监听声明 | 表示同时监听所有 IPv4 和 IPv6 地址 |
 | 具体 IP | 按实际监听情况展示 | 仅显示占用状态 |
 
 ---
@@ -286,7 +287,7 @@ GET /api/v1/system/port-usage?ip=<可选过滤>
 - 仅展示端口占用状态，不提供修改能力
 - 数据在页面加载时获取，不自动刷新
 - 悬停浮窗仅展示占用信息，不做跳转
-- 特殊 IP（0.0.0.0、::）的端口占用记入所有具体 IP 行
+- 特殊 IP（`any`、0.0.0.0、::）的端口占用记入所有对应地址族的具体 IP 行；`any` 同时覆盖 IPv4 与 IPv6
 
 ---
 
@@ -396,9 +397,11 @@ GET /api/v1/system/port-usage?ip=<可选过滤>
 
 - `tcp + Any4(0.0.0.0)`
 - `tcp + Any6(::)`
+- `tcp + Any(any)`，运行时展开为 `Any4 + Any6`
 - `tcp + Specific(ip)`（若 `ip` 为具体地址）
 - `udp + Any4(0.0.0.0)`
 - `udp + Any6(::)`
+- `udp + Any(any)`，运行时展开为 `Any4 + Any6`
 - `udp + Specific(ip)`（若 `ip` 为具体地址）
 - 对 `Specific(ip)` 不适用的项记为 `N/A`，不计入分母
 
@@ -406,6 +409,7 @@ GET /api/v1/system/port-usage?ip=<可选过滤>
 
 - `Any4` 与 `Any4 / Any6 / Specific4` 冲突
 - `Any6` 与 `Any6 / Any4 / Specific6` 冲突
+- `Any` 与 `Any4 / Any6 / Specific4 / Specific6 / Any` 均冲突
 - `Specific4` 仅与 `Any4` 或同 IP 的 `Specific4` 冲突
 - `Specific6` 仅与 `Any6` 或同 IP 的 `Specific6` 冲突
 - 且仅当协议相同、端口相同（或范围覆盖该端口）才计为冲突
@@ -436,7 +440,7 @@ availability_ratio = available_candidates / total_candidates
   - `blocked_candidates`
 - 冲突明细（最多显示前 5 条，支持“展开全部”）：
   - `protocol`（tcp/udp）
-  - `candidate_effective_ip`（Any4/Any6/具体 IP）
+  - `candidate_effective_ip`（Any/Any4/Any6/具体 IP）
   - `conflict_target`（隧道名或系统进程）
   - `conflict_reason`（例如：`与 Any4 冲突`、`与同 IP Specific4 冲突`）
 

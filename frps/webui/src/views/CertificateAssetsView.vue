@@ -14,6 +14,7 @@ import {
   type CertificateAssetDownloadOptions
 } from '@/api'
 import { useMobile } from '@/composables/useMobile'
+import CertificateAssetsMobile from './certificate-assets/CertificateAssetsMobile.vue'
 
 defineOptions({
   name: 'CertificateAssetsView'
@@ -233,13 +234,13 @@ const modalLayerComponent = computed(() => (isMobile.value ? 'el-drawer' : 'el-d
 
 const modalLayerProps = computed(() => (
   isMobile.value
-    ? { direction: 'btt', size: '88%' }
+    ? { direction: 'btt', size: '92%' }
     : { width: '500px' }
 ))
 
 const detailDrawerDirection = computed(() => (isMobile.value ? 'btt' : 'rtl'))
 
-const detailDrawerSize = computed(() => (isMobile.value ? '88%' : '500px'))
+const detailDrawerSize = computed(() => (isMobile.value ? '92%' : '500px'))
 
 function getActiveImportForm(): FormInstance | undefined {
   return importActiveTab.value === 'upload'
@@ -265,6 +266,22 @@ function getActiveGenerateForm(): FormInstance | undefined {
 function clearGenerateValidation() {
   generateCaFormRef.value?.clearValidate()
   generateCertFormRef.value?.clearValidate()
+}
+
+function handleMobileDetail(asset: CertificateAsset) {
+  openDetailDrawer(asset)
+}
+
+function handleMobileEdit(asset: CertificateAsset) {
+  openEditDialog(asset)
+}
+
+function handleMobileDownload(asset: CertificateAsset) {
+  void openDownloadDialog(asset)
+}
+
+function handleMobileDelete(asset: CertificateAsset) {
+  void handleDelete(asset)
 }
 
 function handleGenerateCaKeyAlgorithmChange() {
@@ -769,99 +786,120 @@ async function handleDelete(asset: CertificateAsset) {
     </el-result>
 
     <template v-else-if="authenticated">
-      <div class="page-header">
-        <el-row justify="space-between" align="middle">
-          <h1>证书资产</h1>
-          <el-button @click="loadData" :loading="loading">刷新</el-button>
-        </el-row>
-      </div>
-
-      <el-main class="content-main">
-        <el-card class="filter-card">
-          <el-row :gutter="16" align="middle">
-            <el-col :xs="24" :sm="12" :md="6">
-              <el-select v-model="filterAssetType" placeholder="资产类型" size="small" clearable>
-                <el-option label="全部" value="all" />
-                <el-option label="证书" value="certificate" />
-                <el-option label="CA" value="ca" />
-              </el-select>
-            </el-col>
-            <el-col :xs="24" :sm="12" :md="6">
-              <el-select v-model="filterSource" placeholder="来源" size="small" clearable>
-                <el-option label="全部" value="all" />
-                <el-option label="上传" value="upload" />
-                <el-option label="生成" value="generated" />
-              </el-select>
-            </el-col>
-            <el-col
-              :xs="24"
-              :sm="24"
-              :md="12"
-              :class="['filter-actions', { 'filter-actions-mobile': isMobile }]"
-            >
-              <el-button type="primary" size="small" @click="openImportDialog">导入</el-button>
-              <el-button type="primary" size="small" @click="openGenerateDialog">生成</el-button>
-            </el-col>
+      <template v-if="!isMobile">
+        <div class="page-header">
+          <el-row justify="space-between" align="middle">
+            <h1>证书资产</h1>
+            <el-button @click="loadData" :loading="loading">刷新</el-button>
           </el-row>
-        </el-card>
+        </div>
 
-        <el-card class="table-card">
-          <el-empty v-if="filteredAssets.length === 0 && !loading" description="暂无证书资产">
-            <template #image>
-              <el-icon :size="64"><Key /></el-icon>
-            </template>
-          </el-empty>
-          <el-table v-else :data="filteredAssets" stripe v-loading="loading">
-            <el-table-column prop="name" label="名称" min-width="150" />
-            <el-table-column label="备注" min-width="160">
-              <template #default="{ row }">
-                {{ row.remark || '-' }}
+        <el-main class="content-main">
+          <el-card class="filter-card">
+            <el-row :gutter="16" align="middle">
+              <el-col :xs="24" :sm="12" :md="6">
+                <el-select v-model="filterAssetType" placeholder="资产类型" size="small" clearable>
+                  <el-option label="全部" value="all" />
+                  <el-option label="证书" value="certificate" />
+                  <el-option label="CA" value="ca" />
+                </el-select>
+              </el-col>
+              <el-col :xs="24" :sm="12" :md="6">
+                <el-select v-model="filterSource" placeholder="来源" size="small" clearable>
+                  <el-option label="全部" value="all" />
+                  <el-option label="上传" value="upload" />
+                  <el-option label="生成" value="generated" />
+                </el-select>
+              </el-col>
+              <el-col :xs="24" :sm="24" :md="12" class="filter-actions">
+                <el-button type="primary" size="small" @click="openImportDialog">导入</el-button>
+                <el-button type="primary" size="small" @click="openGenerateDialog">生成</el-button>
+              </el-col>
+            </el-row>
+          </el-card>
+
+          <el-card class="table-card">
+            <el-empty v-if="filteredAssets.length === 0 && !loading" description="暂无证书资产">
+              <template #image>
+                <el-icon :size="64"><Key /></el-icon>
               </template>
-            </el-table-column>
-            <el-table-column label="类型" width="80" align="center">
-              <template #default="{ row }">
-                <el-tag size="small" :type="row.asset_type === 'ca' ? 'warning' : ''">
-                  {{ formatAssetType(row.asset_type) }}
-                </el-tag>
-              </template>
-            </el-table-column>
-            <el-table-column label="来源" width="80" align="center">
-              <template #default="{ row }">
-                <el-tag size="small" type="info">{{ formatSource(row.source) }}</el-tag>
-              </template>
-            </el-table-column>
-            <el-table-column label="颁发者" min-width="150">
-              <template #default="{ row }">
-                {{ getIssuerDisplayName(row) }}
-              </template>
-            </el-table-column>
-            <el-table-column label="有效期" width="120">
-              <template #default="{ row }">
-                {{ formatDate(row.not_after) }}
-              </template>
-            </el-table-column>
-            <el-table-column label="状态" width="100" align="center">
-              <template #default="{ row }">
-                <el-tag size="small" :type="getStatusType(row)">
-                  {{ getStatusText(row) }}
-                </el-tag>
-              </template>
-            </el-table-column>
-            <el-table-column label="操作" width="190" align="center" fixed="right">
-              <template #default="{ row }">
-                <el-button link type="primary" size="small" @click="openDetailDrawer(row)">查看</el-button>
-                <el-button link type="primary" size="small" @click="openEditDialog(row)">编辑</el-button>
-                <el-button link type="danger" size="small" @click="handleDelete(row)">删除</el-button>
-              </template>
-            </el-table-column>
-          </el-table>
-        </el-card>
-      </el-main>
+            </el-empty>
+            <el-table v-else :data="filteredAssets" stripe v-loading="loading">
+              <el-table-column prop="name" label="名称" min-width="150" />
+              <el-table-column label="备注" min-width="160">
+                <template #default="{ row }">
+                  {{ row.remark || '-' }}
+                </template>
+              </el-table-column>
+              <el-table-column label="类型" width="80" align="center">
+                <template #default="{ row }">
+                  <el-tag size="small" :type="row.asset_type === 'ca' ? 'warning' : ''">
+                    {{ formatAssetType(row.asset_type) }}
+                  </el-tag>
+                </template>
+              </el-table-column>
+              <el-table-column label="来源" width="80" align="center">
+                <template #default="{ row }">
+                  <el-tag size="small" type="info">{{ formatSource(row.source) }}</el-tag>
+                </template>
+              </el-table-column>
+              <el-table-column label="颁发者" min-width="150">
+                <template #default="{ row }">
+                  {{ getIssuerDisplayName(row) }}
+                </template>
+              </el-table-column>
+              <el-table-column label="有效期" width="120">
+                <template #default="{ row }">
+                  {{ formatDate(row.not_after) }}
+                </template>
+              </el-table-column>
+              <el-table-column label="状态" width="100" align="center">
+                <template #default="{ row }">
+                  <el-tag size="small" :type="getStatusType(row)">
+                    {{ getStatusText(row) }}
+                  </el-tag>
+                </template>
+              </el-table-column>
+              <el-table-column label="操作" width="190" align="center" fixed="right">
+                <template #default="{ row }">
+                  <el-button link type="primary" size="small" @click="openDetailDrawer(row)">查看</el-button>
+                  <el-button link type="primary" size="small" @click="openEditDialog(row)">编辑</el-button>
+                  <el-button link type="danger" size="small" @click="handleDelete(row)">删除</el-button>
+                </template>
+              </el-table-column>
+            </el-table>
+          </el-card>
+        </el-main>
+      </template>
+
+      <CertificateAssetsMobile
+        v-else
+        :assets="filteredAssets"
+        :loading="loading"
+        :filter-asset-type="filterAssetType"
+        :filter-source="filterSource"
+        :format-asset-type="formatAssetType"
+        :format-source="formatSource"
+        :format-date="formatDate"
+        :get-issuer-display-name="getIssuerDisplayName"
+        :get-status-type="getStatusType"
+        :get-status-text="getStatusText"
+        @refresh="loadData"
+        @update:asset-type="filterAssetType = $event"
+        @update:source="filterSource = $event"
+        @import="openImportDialog"
+        @generate="openGenerateDialog"
+        @detail="handleMobileDetail($event)"
+        @edit="handleMobileEdit($event)"
+        @download="handleMobileDownload($event)"
+        @delete="handleMobileDelete($event)"
+      />
     </template>
 
     <!-- Import dialog -->
     <component
       :is="modalLayerComponent"
+      :class="{ 'mobile-modal-drawer': isMobile }"
       v-model="importDialogVisible"
       title="导入证书/CA"
       :close-on-click-modal="false"
@@ -870,10 +908,12 @@ async function handleDelete(asset: CertificateAsset) {
       <el-tabs v-model="importActiveTab" @tab-change="handleImportTabChange">
         <el-tab-pane label="上传文件" name="upload">
           <el-form
+            :class="{ 'mobile-form': isMobile }"
             ref="importUploadFormRef"
             :model="importForm"
             :rules="importFormRules"
-            label-width="80px"
+            :label-width="isMobile ? 'auto' : '80px'"
+            :label-position="isMobile ? 'top' : 'right'"
           >
             <el-form-item label="名称" prop="name">
               <el-input v-model="importForm.name" placeholder="请输入名称" />
@@ -921,10 +961,12 @@ async function handleDelete(asset: CertificateAsset) {
         </el-tab-pane>
         <el-tab-pane label="粘贴 PEM" name="paste">
           <el-form
+            :class="{ 'mobile-form': isMobile }"
             ref="importPasteFormRef"
             :model="importForm"
             :rules="importFormRules"
-            label-width="80px"
+            :label-width="isMobile ? 'auto' : '80px'"
+            :label-position="isMobile ? 'top' : 'right'"
           >
             <el-form-item label="名称" prop="name">
               <el-input v-model="importForm.name" placeholder="请输入名称" />
@@ -960,16 +1002,19 @@ async function handleDelete(asset: CertificateAsset) {
     <!-- Edit dialog -->
     <component
       :is="modalLayerComponent"
+      :class="{ 'mobile-modal-drawer': isMobile }"
       v-model="editDialogVisible"
       title="编辑资产"
       :close-on-click-modal="false"
       v-bind="modalLayerProps"
     >
       <el-form
+        :class="{ 'mobile-form': isMobile }"
         ref="editFormRef"
         :model="editForm"
         :rules="editFormRules"
-        label-width="80px"
+        :label-width="isMobile ? 'auto' : '80px'"
+        :label-position="isMobile ? 'top' : 'right'"
       >
         <el-form-item label="名称" prop="name">
           <el-input v-model="editForm.name" placeholder="请输入名称" />
@@ -988,6 +1033,7 @@ async function handleDelete(asset: CertificateAsset) {
     <!-- Generate dialog -->
     <component
       :is="modalLayerComponent"
+      :class="{ 'mobile-modal-drawer': isMobile }"
       v-model="generateDialogVisible"
       title="生成证书/CA"
       :close-on-click-modal="false"
@@ -996,10 +1042,12 @@ async function handleDelete(asset: CertificateAsset) {
       <el-tabs v-model="generateActiveTab" @tab-change="handleGenerateTabChange">
         <el-tab-pane label="生成 CA" name="ca">
           <el-form
+            :class="{ 'mobile-form': isMobile }"
             ref="generateCaFormRef"
             :model="generateCaForm"
             :rules="generateCaFormRules"
-            label-width="100px"
+            :label-width="isMobile ? 'auto' : '100px'"
+            :label-position="isMobile ? 'top' : 'right'"
           >
             <el-form-item label="名称" prop="name">
               <el-input v-model="generateCaForm.name" placeholder="请输入名称" />
@@ -1078,10 +1126,12 @@ async function handleDelete(asset: CertificateAsset) {
         </el-tab-pane>
         <el-tab-pane label="生成证书" name="certificate">
           <el-form
+            :class="{ 'mobile-form': isMobile }"
             ref="generateCertFormRef"
             :model="generateCertForm"
             :rules="generateCertFormRules"
-            label-width="100px"
+            :label-width="isMobile ? 'auto' : '100px'"
+            :label-position="isMobile ? 'top' : 'right'"
           >
             <el-form-item label="名称" prop="name">
               <el-input v-model="generateCertForm.name" placeholder="请输入名称" />
@@ -1164,6 +1214,7 @@ async function handleDelete(asset: CertificateAsset) {
     <!-- Detail drawer -->
     <el-drawer
       v-model="detailDrawerVisible"
+      :class="{ 'mobile-modal-drawer': isMobile }"
       title="资产详情"
       :direction="detailDrawerDirection"
       :size="detailDrawerSize"
@@ -1239,12 +1290,18 @@ async function handleDelete(asset: CertificateAsset) {
     <!-- Download dialog -->
     <component
       :is="modalLayerComponent"
+      :class="{ 'mobile-modal-drawer': isMobile }"
       v-model="downloadDialogVisible"
       title="下载证书"
       :close-on-click-modal="false"
       v-bind="modalLayerProps"
     >
-      <el-form v-loading="downloadLoading" label-width="80px">
+      <el-form
+        v-loading="downloadLoading"
+        :class="{ 'mobile-form': isMobile }"
+        :label-width="isMobile ? 'auto' : '80px'"
+        :label-position="isMobile ? 'top' : 'right'"
+      >
         <el-form-item label="下载模式">
           <el-radio-group v-model="downloadMode" @change="handleDownloadModeChange">
             <el-radio
@@ -1331,10 +1388,6 @@ async function handleDelete(asset: CertificateAsset) {
   justify-content: flex-end;
 }
 
-.filter-actions-mobile {
-  justify-content: flex-start;
-}
-
 .table-card {
   flex: 1;
   overflow: hidden;
@@ -1363,5 +1416,30 @@ async function handleDelete(asset: CertificateAsset) {
   margin-top: var(--spacing-xl);
   padding-top: var(--spacing-base);
   border-top: 1px solid var(--el-border-color-lighter);
+}
+
+.mobile-modal-drawer :deep(.el-tabs__nav-wrap) {
+  overflow-x: auto;
+}
+
+.mobile-modal-drawer :deep(.el-descriptions__cell) {
+  overflow-wrap: anywhere;
+  word-break: break-word;
+}
+
+.mobile-modal-drawer .drawer-footer {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: var(--spacing-sm);
+}
+
+.mobile-modal-drawer .drawer-footer .el-button {
+  min-width: 0;
+  min-height: 44px;
+  margin: 0;
+}
+
+.mobile-modal-drawer .drawer-footer .el-button:last-child {
+  grid-column: 1 / -1;
 }
 </style>

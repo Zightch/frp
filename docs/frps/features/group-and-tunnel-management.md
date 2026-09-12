@@ -18,7 +18,8 @@
 当前业务规则：
 
 - `proxy_group` 名全局唯一
-- `effective_ip` 只能是本机当前可用 IPv4、IPv6，或 `0.0.0.0`、`::`
+- `effective_ip` 只能是本机当前可用 IPv4、IPv6，或特殊值 `any`、`0.0.0.0`、`::`
+- `effective_ip=any` 表示每个启用隧道同时监听 IPv4 `0.0.0.0` 和 IPv6 `::`
 - `effective_ip` 是 `proxy_group` 级公网绑定地址
 - `control_transport_security = plain | tls_required`
 - `proxy_group` 切到 `tls_required` 前，必须先绑定 `frpc_tls`

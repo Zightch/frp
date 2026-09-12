@@ -10,6 +10,11 @@ func TestListenSpaceOverlapsMatrix(t *testing.T) {
 		want  bool
 	}{
 		{name: "any4-any4", left: "0.0.0.0", right: "0.0.0.0", want: true},
+		{name: "any-any", left: "any", right: "any", want: true},
+		{name: "any-any4", left: "any", right: "0.0.0.0", want: true},
+		{name: "any-any6", left: "any", right: "::", want: true},
+		{name: "any-specific4", left: "any", right: "127.0.0.1", want: true},
+		{name: "any-specific6", left: "any", right: "::1", want: true},
 		{name: "any4-any6", left: "0.0.0.0", right: "::", want: true},
 		{name: "any4-specific4", left: "0.0.0.0", right: "127.0.0.1", want: true},
 		{name: "any4-specific6", left: "0.0.0.0", right: "::1", want: false},

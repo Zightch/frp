@@ -76,3 +76,42 @@ func TestMemoryManagerPrepareStartStop(t *testing.T) {
 		t.Fatalf("expected stop success, got %v", err)
 	}
 }
+
+func TestExpandBindingsAnyCreatesBothFamilies(t *testing.T) {
+	keys := ExpandBindings("any", []session.DesiredTunnelRuntime{{
+		TunnelID:    3,
+		Protocol:    "tcp",
+		Enabled:     true,
+		RemoteStart: 8080,
+		RemoteEnd:   8080,
+	}})
+	if len(keys) != 2 {
+		t.Fatalf("expected two family keys, got %#v", keys)
+	}
+	if keys[0].EffectiveIP != "0.0.0.0" || keys[1].EffectiveIP != "::" {
+		t.Fatalf("unexpected any expansion: %#v", keys)
+	}
+}
+
+func TestListenerNetworkSelectsAddressFamily(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		protocol string
+		ip       string
+		want     string
+	}{
+		{protocol: "tcp", ip: "0.0.0.0", want: "tcp4"},
+		{protocol: "tcp", ip: "::", want: "tcp6"},
+		{protocol: "udp", ip: "192.0.2.10", want: "udp4"},
+		{protocol: "udp", ip: "2001:db8::10", want: "udp6"},
+	}
+	for _, test := range tests {
+		test := test
+		t.Run(test.protocol+"/"+test.ip, func(t *testing.T) {
+			if got := listenerNetwork(test.protocol, test.ip); got != test.want {
+				t.Fatalf("unexpected listener network: got %q want %q", got, test.want)
+			}
+		})
+	}
+}

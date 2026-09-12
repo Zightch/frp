@@ -7,6 +7,7 @@ import type {
   RatePolicyPayload,
   RatePolicyUnit
 } from '@/api'
+import { useMobile } from '@/composables/useMobile'
 
 defineOptions({
   name: 'RatePolicyFormDialog'
@@ -23,6 +24,8 @@ const emit = defineEmits<{
   (event: 'update:modelValue', value: boolean): void
   (event: 'submit', payload: RatePolicyPayload): void
 }>()
+
+const { isMobile } = useMobile()
 
 const formRef = ref<FormInstance>()
 const form = ref<{
@@ -99,10 +102,12 @@ async function handleSubmit() {
 </script>
 
 <template>
-  <el-dialog
+  <component
+    :is="isMobile ? 'el-drawer' : 'el-dialog'"
     :model-value="modelValue"
     :title="mode === 'create' ? '新建策略' : '编辑策略'"
-    width="400px"
+    v-bind="isMobile ? { direction: 'btt', size: '94%' } : { width: '400px' }"
+    :class="{ 'mobile-modal-drawer': isMobile }"
     :close-on-click-modal="false"
     @update:model-value="emit('update:modelValue', $event)"
   >
@@ -110,8 +115,9 @@ async function handleSubmit() {
       ref="formRef"
       :model="form"
       :rules="rules"
-      label-width="80px"
-      class="policy-form"
+      :label-width="isMobile ? 'auto' : '80px'"
+      :label-position="isMobile ? 'top' : 'right'"
+      :class="['policy-form', { 'mobile-form': isMobile }]"
     >
       <el-form-item label="名称" prop="name">
         <el-input v-model="form.name" placeholder="请输入策略名称" />
@@ -129,58 +135,52 @@ async function handleSubmit() {
 
       <el-divider content-position="left">下行速率</el-divider>
       <el-form-item prop="downlink_value">
-        <el-row :gutter="8">
-          <el-col :span="16">
-            <el-input-number
-              v-model="form.downlink_value"
-              :min="1"
-              :max="form.downlink_unit === 'K' ? 999999 : form.downlink_unit === 'M' ? 999 : 99"
-              :controls="false"
-              class="full-width"
-              placeholder="速率"
-            />
-          </el-col>
-          <el-col :span="8">
-            <el-select v-model="form.downlink_unit" class="full-width">
-              <el-option label="K" value="K" />
-              <el-option label="M" value="M" />
-              <el-option label="G" value="G" />
-            </el-select>
-          </el-col>
-        </el-row>
+        <div class="rate-input-group">
+          <el-input-number
+            v-model="form.downlink_value"
+            :min="1"
+            :max="form.downlink_unit === 'K' ? 999999 : form.downlink_unit === 'M' ? 999 : 99"
+            :controls="false"
+            class="rate-value-input"
+            placeholder="速率"
+          />
+          <el-select v-model="form.downlink_unit" class="rate-unit-select">
+            <el-option label="kbps" value="K" />
+            <el-option label="Mbps" value="M" />
+            <el-option label="Gbps" value="G" />
+          </el-select>
+        </div>
       </el-form-item>
 
       <el-divider content-position="left">上行速率</el-divider>
       <el-form-item prop="uplink_value">
-        <el-row :gutter="8">
-          <el-col :span="16">
-            <el-input-number
-              v-model="form.uplink_value"
-              :min="1"
-              :max="form.uplink_unit === 'K' ? 999999 : form.uplink_unit === 'M' ? 999 : 99"
-              :controls="false"
-              class="full-width"
-              placeholder="速率"
-            />
-          </el-col>
-          <el-col :span="8">
-            <el-select v-model="form.uplink_unit" class="full-width">
-              <el-option label="K" value="K" />
-              <el-option label="M" value="M" />
-              <el-option label="G" value="G" />
-            </el-select>
-          </el-col>
-        </el-row>
+        <div class="rate-input-group">
+          <el-input-number
+            v-model="form.uplink_value"
+            :min="1"
+            :max="form.uplink_unit === 'K' ? 999999 : form.uplink_unit === 'M' ? 999 : 99"
+            :controls="false"
+            class="rate-value-input"
+            placeholder="速率"
+          />
+          <el-select v-model="form.uplink_unit" class="rate-unit-select">
+            <el-option label="kbps" value="K" />
+            <el-option label="Mbps" value="M" />
+            <el-option label="Gbps" value="G" />
+          </el-select>
+        </div>
       </el-form-item>
     </el-form>
 
     <template #footer>
-      <el-button @click="emit('update:modelValue', false)">取消</el-button>
-      <el-button type="primary" :loading="submitting" @click="handleSubmit">
-        {{ mode === 'create' ? '创建' : '保存' }}
-      </el-button>
+      <div :class="{ 'policy-form-footer-mobile': isMobile }">
+        <el-button @click="emit('update:modelValue', false)">取消</el-button>
+        <el-button type="primary" :loading="submitting" @click="handleSubmit">
+          {{ mode === 'create' ? '创建' : '保存' }}
+        </el-button>
+      </div>
     </template>
-  </el-dialog>
+  </component>
 </template>
 
 <style scoped>
@@ -190,5 +190,31 @@ async function handleSubmit() {
 
 .full-width {
   width: 100%;
+}
+
+.rate-input-group {
+  display: grid;
+  width: 100%;
+  min-width: 0;
+  grid-template-columns: minmax(0, 2fr) minmax(0, 1fr);
+  gap: var(--spacing-sm);
+}
+
+.rate-value-input,
+.rate-unit-select {
+  width: 100%;
+  min-width: 0;
+}
+
+.policy-form-footer-mobile {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: var(--spacing-sm);
+}
+
+.policy-form-footer-mobile .el-button {
+  width: 100%;
+  min-height: 44px;
+  margin-left: 0;
 }
 </style>

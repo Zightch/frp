@@ -877,7 +877,7 @@ func TestProxyGroupEffectiveIPCRUDValidation(t *testing.T) {
 		"/api/v1/proxy-groups/"+jsonNumberString(groupID),
 		map[string]any{
 			"name":         "group-a-renamed",
-			"effective_ip": "0.0.0.0",
+			"effective_ip": "any",
 			"enabled":      false,
 		},
 		http.StatusOK,
@@ -887,7 +887,7 @@ func TestProxyGroupEffectiveIPCRUDValidation(t *testing.T) {
 	if !ok {
 		t.Fatalf("unexpected update payload: %#v", updated.JSON)
 	}
-	if updatedItem["effective_ip"] != "0.0.0.0" {
+	if updatedItem["effective_ip"] != "any" {
 		t.Fatalf("unexpected update effective_ip: %#v", updatedItem)
 	}
 	if updatedItem["enabled"] != false {
@@ -914,7 +914,7 @@ func TestProxyGroupEffectiveIPCRUDValidation(t *testing.T) {
 	if !ok {
 		t.Fatalf("unexpected list item payload: %#v", items[0])
 	}
-	if listItem["effective_ip"] != "0.0.0.0" {
+	if listItem["effective_ip"] != "any" {
 		t.Fatalf("unexpected list effective_ip: %#v", listItem)
 	}
 	if listItem["status"] != proxyGroupStatusDisabled {
@@ -941,7 +941,7 @@ func TestProxyGroupEffectiveIPCRUDValidation(t *testing.T) {
 	if !strings.HasPrefix(resetKey, resetItem["client_id"].(string)) {
 		t.Fatalf("expected rotated key to start with client_id: %#v", reset.JSON)
 	}
-	if resetItem["effective_ip"] != "0.0.0.0" {
+	if resetItem["effective_ip"] != "any" {
 		t.Fatalf("unexpected credential rotation effective_ip: %#v", resetItem)
 	}
 	if resetItem["status"] != proxyGroupStatusDisabled {
@@ -2742,17 +2742,21 @@ func TestLocalIPsEndpoint(t *testing.T) {
 		t.Fatalf("unexpected local-ips payload: %#v", result.JSON)
 	}
 
-	if len(ipItems) != 5 {
-		t.Fatalf("expected 5 items (2 special + 3 local), got %d: %#v", len(ipItems), ipItems)
+	if len(ipItems) != 6 {
+		t.Fatalf("expected 6 items (any + 2 special + 3 local), got %d: %#v", len(ipItems), ipItems)
 	}
 
 	first, ok := ipItems[0].(map[string]any)
-	if !ok || first["addr"] != "0.0.0.0" || first["family"] != "ipv4" {
-		t.Fatalf("expected first item to be 0.0.0.0 ipv4, got: %#v", first)
+	if !ok || first["addr"] != "any" || first["family"] != "any" {
+		t.Fatalf("expected first item to be any dual-stack, got: %#v", first)
 	}
 	second, ok := ipItems[1].(map[string]any)
-	if !ok || second["addr"] != "::" || second["family"] != "ipv6" {
-		t.Fatalf("expected second item to be :: ipv6, got: %#v", second)
+	if !ok || second["addr"] != "0.0.0.0" || second["family"] != "ipv4" {
+		t.Fatalf("expected second item to be 0.0.0.0 ipv4, got: %#v", second)
+	}
+	third, ok := ipItems[2].(map[string]any)
+	if !ok || third["addr"] != "::" || third["family"] != "ipv6" {
+		t.Fatalf("expected third item to be :: ipv6, got: %#v", third)
 	}
 
 	performRequest(

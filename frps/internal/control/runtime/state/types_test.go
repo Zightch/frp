@@ -6,6 +6,7 @@ import (
 	"time"
 
 	controlbind "github.com/zightch/frp/frps/internal/control/bind"
+	controlsession "github.com/zightch/frp/frps/internal/control/session"
 	"github.com/zightch/frp/frps/pkg/protocol"
 )
 
@@ -75,6 +76,43 @@ func TestConcreteSessionStateTracksRuntimeAndFreezeDrainsState(t *testing.T) {
 	_, frozenState := session.ObserveState()
 	if !frozenState.Frozen || frozenState.ListenersStarted || frozenState.ActiveStreamCount != 0 || frozenState.ActiveUDPSessionCount != 0 {
 		t.Fatalf("unexpected frozen runtime state: %#v", frozenState)
+	}
+}
+
+func TestProjectedSessionStateExpandsAnyBindings(t *testing.T) {
+	group := GroupRuntime{
+		ID:      1,
+		Enabled: true,
+		Snapshot: ConfigSnapshot{
+			Version: 7,
+			Tunnels: []protocol.TunnelEntry{{
+				TunnelID:    10,
+				Protocol:    protocol.ProtocolTCP,
+				TunnelFlags: protocol.TunnelFlagEnabled,
+				RemoteStart: 2000,
+				RemoteEnd:   2000,
+			}},
+		},
+		EffectiveIP: "any",
+	}
+	session := NewConcreteSessionState(9, group, group.Snapshot, time.Second)
+	tunnel := group.Snapshot.Tunnels[0]
+
+	tcp4 := fakeListener{addr: fakeAddr("0.0.0.0:2000")}
+	tcp6 := fakeListener{addr: fakeAddr("[::]:2000")}
+	if _, attached := session.AttachTunnelListeners(7, tunnel.TunnelID, []net.Listener{tcp4, tcp6}, nil); !attached {
+		t.Fatal("expected dual-stack listener attachment")
+	}
+
+	state := session.ProjectedSessionState(nil)
+	if len(state.Bindings) != 2 {
+		t.Fatalf("expected two projected bindings, got %#v", state.Bindings)
+	}
+	if _, ok := state.Bindings[controlsession.BindingKey{Protocol: "tcp", EffectiveIP: "0.0.0.0", Port: 2000}]; !ok {
+		t.Fatal("missing projected IPv4 binding")
+	}
+	if _, ok := state.Bindings[controlsession.BindingKey{Protocol: "tcp", EffectiveIP: "::", Port: 2000}]; !ok {
+		t.Fatal("missing projected IPv6 binding")
 	}
 }
 

@@ -3,6 +3,7 @@ package listener
 import (
 	controlbind "github.com/zightch/frp/frps/internal/control/bind"
 	controldomainruntime "github.com/zightch/frp/frps/internal/control/domain/runtime"
+	"github.com/zightch/frp/frps/internal/system"
 	"github.com/zightch/frp/frps/pkg/protocol"
 )
 
@@ -38,6 +39,22 @@ func (c TunnelListenerOperationContext) RemotePortCount() int {
 }
 
 func (c TunnelListenerOperationContext) ListenerBind(remotePort uint16) controlbind.ListenerBind {
+	return c.listenerBind(remotePort, c.BindIP)
+}
+
+// ListenerBinds expands a dual-stack effective IP into explicit IPv4 and IPv6
+// listener binds. This keeps the runtime listener model unchanged while making
+// the socket families deterministic across operating systems.
+func (c TunnelListenerOperationContext) ListenerBinds(remotePort uint16) []controlbind.ListenerBind {
+	listenIPs := system.ExpandListenIPs(c.BindIP)
+	binds := make([]controlbind.ListenerBind, 0, len(listenIPs))
+	for _, listenIP := range listenIPs {
+		binds = append(binds, c.listenerBind(remotePort, listenIP))
+	}
+	return binds
+}
+
+func (c TunnelListenerOperationContext) listenerBind(remotePort uint16, bindIP string) controlbind.ListenerBind {
 	return controlbind.ListenerBind{
 		GroupID:       c.GroupID,
 		TunnelID:      c.Tunnel.TunnelID,
@@ -45,7 +62,7 @@ func (c TunnelListenerOperationContext) ListenerBind(remotePort uint16) controlb
 		Kind:          c.Kind,
 		Key: controlbind.ListenKey{
 			Protocol: controldomainruntime.ProtocolName(c.Tunnel.Protocol),
-			IP:       c.BindIP,
+			IP:       bindIP,
 			Port:     remotePort,
 		},
 	}

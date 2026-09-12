@@ -53,6 +53,8 @@
 - `POST /api/v1/proxy-groups/{id}/key`
 - `GET /api/v1/local-ips`
 
+`GET /api/v1/local-ips` 返回特殊监听选项 `any`、`0.0.0.0`、`::`，以及当前本机 IPv4/IPv6 地址。`any` 是持久化值，表示同时监听 `0.0.0.0` 与 `::`。
+
 ## 隧道接口
 
 - `GET /api/v1/tunnels`

@@ -274,7 +274,7 @@ async function handleUnbind(usageType: CertificateUsageType) {
     v-loading="checking"
     element-loading-text="检查认证状态..."
     direction="vertical"
-    class="entry-certificates-view"
+    :class="['entry-certificates-view', { 'entry-certificates-view-mobile': isMobile }]"
   >
     <el-result v-if="error" icon="error" :title="error">
       <template #extra>
@@ -283,77 +283,80 @@ async function handleUnbind(usageType: CertificateUsageType) {
     </el-result>
 
     <template v-else-if="authenticated">
-      <div class="usage-list">
+      <el-space direction="vertical" fill size="small" class="usage-list">
         <!-- WebUI HTTPS -->
         <el-card class="usage-card">
-          <el-row :gutter="16" align="middle">
-            <el-col :span="isMobile ? 24 : 4">
-              <span class="usage-title">WebUI HTTPS</span>
-            </el-col>
-            <el-col :span="isMobile ? 12 : 4">
-              <el-tag size="small" :type="usageStatusTagType(webuiHttpsUsage.status)">
-                {{ formatUsageStatus(webuiHttpsUsage.status) }}
-              </el-tag>
-            </el-col>
-            <el-col :span="isMobile ? 12 : 10">
-              <span class="usage-current">
-                当前证书: {{ webuiHttpsUsage.asset_name || '-' }}
-              </span>
-            </el-col>
-            <el-col :span="isMobile ? 24 : 6" :class="['usage-actions', { 'usage-actions-mobile': isMobile }]">
-              <template v-if="webuiHttpsUsage.asset_id">
-                <el-button size="small" @click="openBindingDialog('webui_https')">更换</el-button>
-                <el-button size="small" @click="handleUnbind('webui_https')">解绑</el-button>
-              </template>
-              <el-button v-else size="small" type="primary" @click="openBindingDialog('webui_https')">
-                绑定
-              </el-button>
-            </el-col>
-          </el-row>
+            <el-row :gutter="16" align="middle">
+              <el-col :span="isMobile ? 24 : 4">
+                <span class="usage-title">WebUI HTTPS</span>
+              </el-col>
+              <el-col :span="isMobile ? 12 : 4">
+                <el-tag size="small" :type="usageStatusTagType(webuiHttpsUsage.status)">
+                  {{ formatUsageStatus(webuiHttpsUsage.status) }}
+                </el-tag>
+              </el-col>
+              <el-col :span="isMobile ? 12 : 10">
+                <span class="usage-current">
+                  当前证书: {{ webuiHttpsUsage.asset_name || '-' }}
+                </span>
+              </el-col>
+              <el-col :span="isMobile ? 24 : 6" :class="['usage-actions', { 'usage-actions-mobile': isMobile }]">
+                <template v-if="webuiHttpsUsage.asset_id">
+                  <el-button size="small" @click="openBindingDialog('webui_https')">更换</el-button>
+                  <el-button size="small" @click="handleUnbind('webui_https')">解绑</el-button>
+                </template>
+                <el-button v-else size="small" type="primary" @click="openBindingDialog('webui_https')">
+                  绑定
+                </el-button>
+              </el-col>
+            </el-row>
         </el-card>
 
         <!-- frpc TLS -->
         <el-card class="usage-card">
-          <el-row :gutter="16" align="middle">
-            <el-col :span="isMobile ? 24 : 4">
-              <span class="usage-title">frpc TLS</span>
-            </el-col>
-            <el-col :span="isMobile ? 12 : 4">
-              <el-tag size="small" :type="usageStatusTagType(frpcTLSUsage.status)">
-                {{ formatUsageStatus(frpcTLSUsage.status) }}
-              </el-tag>
-            </el-col>
-            <el-col :span="isMobile ? 12 : 10">
-              <span class="usage-current">
-                当前证书: {{ frpcTLSUsage.asset_name || '-' }}
-              </span>
-            </el-col>
-            <el-col :span="isMobile ? 24 : 6" :class="['usage-actions', { 'usage-actions-mobile': isMobile }]">
-              <template v-if="frpcTLSUsage.asset_id">
-                <el-button size="small" @click="openBindingDialog('frpc_tls')">更换</el-button>
-                <el-button size="small" @click="handleUnbind('frpc_tls')">解绑</el-button>
-              </template>
-              <el-button v-else size="small" type="primary" @click="openBindingDialog('frpc_tls')">
-                绑定
-              </el-button>
-            </el-col>
-          </el-row>
+            <el-row :gutter="16" align="middle">
+              <el-col :span="isMobile ? 24 : 4">
+                <span class="usage-title">frpc TLS</span>
+              </el-col>
+              <el-col :span="isMobile ? 12 : 4">
+                <el-tag size="small" :type="usageStatusTagType(frpcTLSUsage.status)">
+                  {{ formatUsageStatus(frpcTLSUsage.status) }}
+                </el-tag>
+              </el-col>
+              <el-col :span="isMobile ? 12 : 10">
+                <span class="usage-current">
+                  当前证书: {{ frpcTLSUsage.asset_name || '-' }}
+                </span>
+              </el-col>
+              <el-col :span="isMobile ? 24 : 6" :class="['usage-actions', { 'usage-actions-mobile': isMobile }]">
+                <template v-if="frpcTLSUsage.asset_id">
+                  <el-button size="small" @click="openBindingDialog('frpc_tls')">更换</el-button>
+                  <el-button size="small" @click="handleUnbind('frpc_tls')">解绑</el-button>
+                </template>
+                <el-button v-else size="small" type="primary" @click="openBindingDialog('frpc_tls')">
+                  绑定
+                </el-button>
+              </el-col>
+            </el-row>
         </el-card>
-      </div>
+      </el-space>
 
       <!-- Binding dialog -->
       <component
         :is="modalLayerComponent"
+        :class="{ 'mobile-modal-drawer': isMobile }"
         v-model="bindingDialogVisible"
         title="绑定入口证书"
         :close-on-click-modal="false"
         v-bind="modalLayerProps"
       >
         <el-form
+          :class="{ 'mobile-form': isMobile }"
           ref="bindingFormRef"
           :model="bindingForm"
           :rules="bindingFormRules"
-          label-width="80px"
+          :label-width="isMobile ? 'auto' : '80px'"
+          :label-position="isMobile ? 'top' : 'right'"
         >
           <el-form-item label="使用点">
             <el-input :model-value="formatUsageType(bindingForm.usage_type)" readonly />
@@ -402,13 +405,12 @@ async function handleUnbind(usageType: CertificateUsageType) {
 }
 
 .usage-list {
-  display: flex;
-  flex-direction: column;
-  gap: var(--spacing-md);
+  width: 100%;
+  flex: 0 0 auto;
 }
 
 .usage-card {
-  flex-shrink: 0;
+  width: 100%;
 }
 
 .usage-title {
@@ -438,4 +440,5 @@ async function handleUnbind(usageType: CertificateUsageType) {
 .binding-alert {
   margin-top: var(--spacing-md);
 }
+
 </style>

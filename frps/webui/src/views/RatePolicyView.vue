@@ -15,6 +15,7 @@ import {
 import { useMobile } from '@/composables/useMobile'
 import RatePolicyBindingEditor from './rate-policy/RatePolicyBindingEditor.vue'
 import RatePolicyFormDialog from './rate-policy/RatePolicyFormDialog.vue'
+import RatePolicyMobile from './rate-policy/RatePolicyMobile.vue'
 
 defineOptions({
   name: 'RatePolicyView'
@@ -163,7 +164,12 @@ async function loadBoundTunnels(policyId: number) {
 }
 
 function formatRate(value: number, unit: RatePolicyUnit): string {
-  return `${value} ${unit}bps`
+  const unitLabel: Record<RatePolicyUnit, string> = {
+    K: 'kbps',
+    M: 'Mbps',
+    G: 'Gbps'
+  }
+  return `${value} ${unitLabel[unit]}`
 }
 
 function formatMode(mode: RatePolicyMode): string {
@@ -334,7 +340,7 @@ async function handleUnbindTunnel(tunnel: TunnelBinding) {
       </template>
     </el-result>
 
-    <template v-else-if="authenticated">
+    <template v-else-if="authenticated && !isMobile">
       <div class="page-header">
         <el-row justify="space-between" align="middle">
           <h1>限速策略</h1>
@@ -381,7 +387,7 @@ async function handleUnbindTunnel(tunnel: TunnelBinding) {
             <el-space
               wrap
               alignment="center"
-              :class="['policy-actions', { 'policy-actions-mobile': isMobile }]"
+              class="policy-actions"
             >
               <el-button size="small" @click="openEditPolicyDialog">编辑</el-button>
               <el-button size="small" type="danger" @click="handleDeletePolicy(selectedPolicy)">删除</el-button>
@@ -436,7 +442,7 @@ async function handleUnbindTunnel(tunnel: TunnelBinding) {
             </el-card>
           </el-col>
 
-          <el-col :xs="24" :md="17" :lg="18" :class="['list-col', { 'list-col-mobile': isMobile }]">
+          <el-col :xs="24" :md="17" :lg="18" class="list-col">
             <el-card class="list-card">
               <template #header>
                 <el-row justify="space-between" align="middle">
@@ -477,6 +483,28 @@ async function handleUnbindTunnel(tunnel: TunnelBinding) {
       </el-main>
     </template>
 
+    <RatePolicyMobile
+      v-else-if="authenticated"
+      :filtered-policies="filteredPolicies"
+      :selected-policy-id="selectedPolicyId"
+      :selected-policy="selectedPolicy"
+      :mode-filter="modeFilter"
+      :bound-tunnels="boundTunnels"
+      :loading="loading"
+      :bindings-loading="bindingsLoading"
+      :format-rate="formatRate"
+      :format-mode="formatMode"
+      :mode-tag-type="modeTagType"
+      @refresh="loadData"
+      @update:mode-filter="modeFilter = $event"
+      @select-policy="handlePolicyRowClick"
+      @create-policy="openCreatePolicyDialog"
+      @edit-policy="openEditPolicyDialog"
+      @delete-policy="handleDeletePolicy"
+      @bind="bindDialogVisible = true"
+      @unbind="handleUnbindTunnel"
+    />
+
     <RatePolicyFormDialog
       v-model="policyDialogVisible"
       :mode="policyDialogMode"
@@ -502,24 +530,19 @@ async function handleUnbindTunnel(tunnel: TunnelBinding) {
 .rate-policy-view {
   height: 100%;
 }
-
 .page-header {
   padding: 0;
 }
-
 .selected-policy-card {
   margin-top: var(--spacing-base);
 }
-
 .selected-policy-card :deep(.el-card__body) {
   padding: var(--spacing-md) var(--spacing-lg);
 }
-
 .policy-info-bar {
   width: 100%;
   row-gap: var(--spacing-sm);
 }
-
 .policy-info-item {
   display: inline-flex;
   align-items: center;
@@ -527,96 +550,63 @@ async function handleUnbindTunnel(tunnel: TunnelBinding) {
   min-height: 32px;
   padding-right: var(--spacing-lg);
 }
-
 .policy-info-item + .policy-info-item {
   border-left: 1px solid var(--el-border-color-light);
   padding-left: var(--spacing-lg);
 }
-
 .policy-info-label,
 .tunnel-list-subtitle {
   color: var(--el-text-color-secondary);
 }
-
 .policy-info-value {
   display: inline-flex;
   align-items: center;
 }
-
 .policy-actions {
   width: 100%;
   justify-content: flex-end;
 }
-
-.policy-actions-mobile {
-  justify-content: flex-start;
-}
-
 .content-main {
   padding: var(--spacing-base) 0 0 0;
   flex: 1;
   overflow: hidden;
 }
-
 .content-row,
 .list-col {
   height: 100%;
 }
-
 .list-col {
   display: flex;
 }
-
-.list-col-mobile {
-  height: auto;
-  margin-top: var(--spacing-base);
-}
-
 .list-card {
   width: 100%;
   display: flex;
   flex-direction: column;
 }
-
 .list-card :deep(.el-card__body) {
   flex: 1;
   min-height: 0;
   display: flex;
   flex-direction: column;
 }
-
 .list-title {
   font-weight: 600;
   color: var(--el-text-color-primary);
 }
-
 .filter-group {
   margin-bottom: var(--spacing-sm);
 }
-
 .policy-table {
   flex: 1;
   min-height: 0;
 }
-
 .tunnel-count {
   font-weight: 500;
 }
-
 :deep(.selectable-row) {
   cursor: pointer;
 }
-
 :deep(.selected-row) {
   background-color: var(--el-color-primary-light-9);
-}
-
-.policy-info-bar-mobile .policy-info-item {
-  padding-right: 0;
-}
-
-.policy-info-bar-mobile .policy-info-item + .policy-info-item {
-  padding-left: 0;
-  border-left: none;
 }
 </style>

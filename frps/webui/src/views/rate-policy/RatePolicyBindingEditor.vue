@@ -1,9 +1,9 @@
 <script setup lang="ts">
-import { ArrowRight } from '@element-plus/icons-vue'
 import { ElMessage, ElMessageBox } from 'element-plus'
-import type { TableInstance } from 'element-plus'
-import { computed, nextTick, ref, watch } from 'vue'
+import { computed, ref, watch } from 'vue'
 import type { TunnelBinding } from '@/api'
+import BindingEditorDesktop from './binding/BindingEditorDesktop.vue'
+import BindingEditorMobile from './binding/BindingEditorMobile.vue'
 
 defineOptions({
   name: 'RatePolicyBindingEditor'
@@ -45,8 +45,6 @@ const bindRightSelected = ref<number[]>([])
 const bindCart = ref<TunnelBinding[]>([])
 const originalBoundIds = ref(new Set<number>())
 const originalOtherPolicyMap = ref(new Map<number, PolicyRef>())
-const leftTableRef = ref<TableInstance>()
-const rightTableRef = ref<TableInstance>()
 
 const cartTunnelIds = computed(() => new Set(bindCart.value.map(tunnel => tunnel.id)))
 
@@ -79,8 +77,8 @@ const currentGroupTunnels = computed(() => {
 const shellProps = computed(() => props.isMobile
   ? {
       direction: 'btt',
-      size: '92%',
-      class: 'bind-drawer'
+      size: '96%',
+      class: 'bind-drawer mobile-modal-drawer'
     }
   : {
       width: '1200px',
@@ -157,17 +155,17 @@ function canSelectTunnel(tunnel: TunnelBinding): boolean {
   return !tunnel.rate_policy_id || tunnel.rate_policy_id === props.policyId
 }
 
-async function handleAddToCart() {
+function handleMobileAddToCart() {
   if (bindLeftSelected.value.length === 0) {
     return
   }
 
-  const toAdd = currentGroupTunnels.value.filter(tunnel =>
-    bindLeftSelected.value.includes(tunnel.id) && !cartTunnelIds.value.has(tunnel.id)
+  const toAdd = props.bindableTunnels.filter(tunnel =>
+    bindLeftSelected.value.includes(tunnel.id) &&
+    canSelectTunnel(tunnel) &&
+    !cartTunnelIds.value.has(tunnel.id)
   )
-
   bindCart.value.push(...toAdd)
-  await nextTick()
   clearLeftSelection()
 }
 
@@ -176,6 +174,17 @@ function handleMigrateTunnel(tunnel: TunnelBinding) {
     return
   }
   bindCart.value.push(tunnel)
+  bindLeftSelected.value = bindLeftSelected.value.filter(id => id !== tunnel.id)
+}
+
+function toggleMobileTunnelSelection(tunnelId: number, selected: boolean) {
+  if (selected) {
+    if (!bindLeftSelected.value.includes(tunnelId)) {
+      bindLeftSelected.value = [...bindLeftSelected.value, tunnelId]
+    }
+    return
+  }
+  bindLeftSelected.value = bindLeftSelected.value.filter(id => id !== tunnelId)
 }
 
 function handleRemoveFromCart(tunnelId: number) {
@@ -183,37 +192,25 @@ function handleRemoveFromCart(tunnelId: number) {
   bindRightSelected.value = bindRightSelected.value.filter(id => id !== tunnelId)
 }
 
+function handleDesktopAdd() {
+  const toAdd = currentGroupTunnels.value.filter(tunnel =>
+    bindLeftSelected.value.includes(tunnel.id) && !cartTunnelIds.value.has(tunnel.id)
+  )
+  bindCart.value.push(...toAdd)
+  bindLeftSelected.value = []
+}
+
+function clearDesktopRightSelection() {
+  bindRightSelected.value = []
+}
+
 function handleRemoveSelectedFromCart() {
   bindCart.value = bindCart.value.filter(tunnel => !bindRightSelected.value.includes(tunnel.id))
-  clearRightSelection()
+  clearDesktopRightSelection()
 }
 
 function clearLeftSelection() {
   bindLeftSelected.value = []
-  leftTableRef.value?.clearSelection()
-}
-
-function clearRightSelection() {
-  bindRightSelected.value = []
-  rightTableRef.value?.clearSelection()
-}
-
-async function handleSelectAllLeft() {
-  await nextTick()
-  leftTableRef.value?.clearSelection()
-  for (const tunnel of currentGroupTunnels.value) {
-    if (canSelectTunnel(tunnel) && !cartTunnelIds.value.has(tunnel.id)) {
-      leftTableRef.value?.toggleRowSelection(tunnel, true)
-    }
-  }
-}
-
-async function handleSelectAllRight() {
-  await nextTick()
-  rightTableRef.value?.clearSelection()
-  for (const tunnel of bindCart.value) {
-    rightTableRef.value?.toggleRowSelection(tunnel, true)
-  }
 }
 
 function handleSubmit() {
@@ -273,129 +270,47 @@ function handleSubmit() {
     :close-on-click-modal="false"
     v-bind="shellProps"
   >
-    <div :class="['bind-container', { 'bind-container-mobile': isMobile }]">
-      <div :class="['bind-left', { 'bind-left-mobile': isMobile }]">
-        <el-tabs
-          v-model="bindTabActive"
-          :tab-position="isMobile ? 'top' : 'left'"
-          class="group-tabs"
-        >
-          <el-tab-pane
-            v-for="group in bindableGroups"
-            :key="group.id"
-            :label="group.name"
-            :name="group.name"
-          >
-            <template #label>
-              <span class="group-tab-label">{{ group.name }}</span>
-            </template>
-          </el-tab-pane>
-        </el-tabs>
+    <BindingEditorMobile
+      v-if="isMobile"
+      :groups="bindableGroups"
+      :selected-group="bindTabActive"
+      :selected-ids="bindLeftSelected"
+      :current-group-tunnels="currentGroupTunnels"
+      :cart="bindCart"
+      :can-select="canSelectTunnel"
+      :previous-policy-name="getPreviousPolicyName"
+      :cart-operation="getCartOperation"
+      @update:selected-group="bindTabActive = $event"
+      @toggle="toggleMobileTunnelSelection"
+      @migrate="handleMigrateTunnel"
+      @add="handleMobileAddToCart"
+      @clear="clearLeftSelection"
+      @remove="handleRemoveFromCart"
+    />
 
-        <div class="tunnel-pool">
-          <el-table
-            ref="leftTableRef"
-            :data="currentGroupTunnels"
-            height="100%"
-            @selection-change="(rows: TunnelBinding[]) => bindLeftSelected = rows.map(row => row.id)"
-          >
-            <el-table-column
-              type="selection"
-              width="40"
-              :selectable="(row: TunnelBinding) => canSelectTunnel(row)"
-            />
-            <el-table-column prop="name" label="隧道名称" min-width="120" />
-            <el-table-column prop="protocol" label="类型" width="80" align="center">
-              <template #default="{ row }">
-                <el-tag size="small">{{ row.protocol.toUpperCase() }}</el-tag>
-              </template>
-            </el-table-column>
-            <el-table-column label="迁移前策略" min-width="110">
-              <template #default="{ row }">
-                {{ getPreviousPolicyName(row.id) }}
-              </template>
-            </el-table-column>
-            <el-table-column label="操作" width="70" align="center">
-              <template #default="{ row }">
-                <el-button
-                  v-if="getOriginalOtherPolicy(row.id)"
-                  link
-                  type="primary"
-                  size="small"
-                  @click="handleMigrateTunnel(row)"
-                >
-                  迁移
-                </el-button>
-              </template>
-            </el-table-column>
-          </el-table>
+    <BindingEditorDesktop
+      v-else
+      :groups="bindableGroups"
+      :selected-group="bindTabActive"
+      :tunnels="currentGroupTunnels"
+      :cart="bindCart"
+      :left-selected="bindLeftSelected"
+      :right-selected="bindRightSelected"
+      :can-select="canSelectTunnel"
+      :previous-policy-name="getPreviousPolicyName"
+      :cart-operation="getCartOperation"
+      @update:selected-group="bindTabActive = $event"
+      @update:left-selected="bindLeftSelected = $event"
+      @update:right-selected="bindRightSelected = $event"
+      @migrate="handleMigrateTunnel"
+      @add="handleDesktopAdd"
+      @remove="handleRemoveFromCart"
+      @remove-selected="handleRemoveSelectedFromCart"
+    />
 
-          <el-space wrap size="small" class="action-row">
-            <el-button size="small" @click="handleSelectAllLeft">全选</el-button>
-            <el-button size="small" @click="clearLeftSelection">清空</el-button>
-          </el-space>
-        </div>
-      </div>
-
-      <div :class="['bind-middle', { 'bind-middle-mobile': isMobile }]">
-        <el-button
-          type="primary"
-          :icon="ArrowRight"
-          :disabled="bindLeftSelected.length === 0"
-          @click="handleAddToCart"
-        >
-          添加
-        </el-button>
-      </div>
-
-      <div class="bind-right">
-        <div class="cart-header">
-          <span class="cart-title">当前策略目标集合 ({{ bindCart.length }})</span>
-        </div>
-
-        <el-table
-          ref="rightTableRef"
-          :data="bindCart"
-          height="100%"
-          @selection-change="(rows: TunnelBinding[]) => bindRightSelected = rows.map(row => row.id)"
-        >
-          <el-table-column type="selection" width="40" />
-          <el-table-column prop="name" label="隧道名称" min-width="140" />
-          <el-table-column prop="protocol" label="类型" width="80" align="center">
-            <template #default="{ row }">
-              <el-tag size="small">{{ row.protocol.toUpperCase() }}</el-tag>
-            </template>
-          </el-table-column>
-          <el-table-column label="当前操作" min-width="110">
-            <template #default="{ row }">
-              {{ getCartOperation(row) }}
-            </template>
-          </el-table-column>
-          <el-table-column label="操作" width="70" align="center">
-            <template #default="{ row }">
-              <el-button link type="danger" size="small" @click="handleRemoveFromCart(row.id)">移除</el-button>
-            </template>
-          </el-table-column>
-        </el-table>
-
-        <el-space wrap size="small" class="action-row">
-          <el-button size="small" @click="handleSelectAllRight">全选</el-button>
-          <el-button size="small" @click="clearRightSelection">清空</el-button>
-          <el-button
-            size="small"
-            type="danger"
-            :disabled="bindRightSelected.length === 0"
-            @click="handleRemoveSelectedFromCart"
-          >
-            移除
-          </el-button>
-        </el-space>
-      </div>
-    </div>
-
-    <div class="bind-footer">
+    <div :class="['bind-footer', { 'bind-footer-mobile': isMobile }]">
       <span class="selected-count">最终目标 {{ bindCart.length }} 条</span>
-      <el-space wrap size="small">
+      <el-space wrap size="small" class="footer-actions">
         <el-button @click="visible = false">取消</el-button>
         <el-button type="primary" :loading="submitting" @click="handleSubmit">确认提交</el-button>
       </el-space>
@@ -404,120 +319,8 @@ function handleSubmit() {
 </template>
 
 <style scoped>
-.bind-dialog :deep(.el-dialog__body),
-.bind-drawer :deep(.el-drawer__body) {
+.bind-dialog :deep(.el-dialog__body) {
   padding: var(--spacing-md);
-}
-
-.bind-container {
-  display: flex;
-  gap: var(--spacing-md);
-  height: 560px;
-}
-
-.bind-container-mobile {
-  flex-direction: column;
-  height: auto;
-  min-height: 60vh;
-}
-
-.bind-left {
-  display: flex;
-  flex: 0 0 560px;
-  gap: var(--spacing-sm);
-  min-width: 0;
-}
-
-.bind-left-mobile {
-  flex: 0 0 auto;
-  flex-direction: column;
-}
-
-.group-tabs {
-  flex: 0 0 112px;
-}
-
-.group-tabs :deep(.el-tabs__header) {
-  margin-right: 0;
-}
-
-.group-tabs :deep(.el-tabs__content) {
-  display: none;
-}
-
-.group-tabs :deep(.el-tabs__nav-wrap) {
-  height: 100%;
-}
-
-.group-tabs :deep(.el-tabs__nav-scroll) {
-  height: 100%;
-  overflow-y: auto;
-}
-
-.group-tabs :deep(.el-tabs__nav) {
-  flex-direction: column;
-  height: auto;
-}
-
-.group-tabs :deep(.el-tabs__item) {
-  display: flex;
-  justify-content: flex-end;
-  align-items: center;
-  height: auto;
-  min-height: 40px;
-  line-height: 18px;
-}
-
-.bind-left-mobile .group-tabs {
-  flex: 0 0 auto;
-}
-
-.bind-left-mobile .group-tabs :deep(.el-tabs__nav) {
-  flex-direction: row;
-}
-
-.group-tab-label {
-  display: block;
-  max-width: 96px;
-  text-align: right;
-  white-space: normal;
-  overflow-wrap: anywhere;
-}
-
-.tunnel-pool,
-.bind-right {
-  flex: 1;
-  display: flex;
-  flex-direction: column;
-  min-width: 0;
-}
-
-.bind-container :deep(.cell) {
-  overflow-wrap: anywhere;
-}
-
-.bind-middle {
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  flex: 0 0 50px;
-}
-
-.bind-middle-mobile {
-  flex: 0 0 auto;
-}
-
-.cart-header {
-  padding-bottom: var(--spacing-sm);
-}
-
-.cart-title {
-  font-weight: 600;
-  color: var(--el-text-color-primary);
-}
-
-.action-row {
-  padding-top: var(--spacing-sm);
 }
 
 .bind-footer {
@@ -530,5 +333,31 @@ function handleSubmit() {
 
 .selected-count {
   color: var(--el-text-color-secondary);
+}
+
+.bind-footer-mobile {
+  flex: 0 0 auto;
+  align-items: stretch;
+  padding: var(--spacing-md) 0 max(var(--spacing-xs), env(safe-area-inset-bottom));
+  border-top: 1px solid var(--el-border-color-lighter);
+  background: var(--el-bg-color-overlay);
+}
+
+.bind-footer-mobile .selected-count {
+  display: none;
+}
+
+.bind-footer-mobile .footer-actions {
+  width: 100%;
+}
+
+.bind-footer-mobile .footer-actions :deep(.el-space__item) {
+  flex: 1;
+}
+
+.bind-footer-mobile .footer-actions :deep(.el-button) {
+  width: 100%;
+  min-height: 44px;
+  margin-left: 0;
 }
 </style>

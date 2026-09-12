@@ -35,6 +35,8 @@
 - `control_transport_security`
 - `updated_at`
 
+`effective_ip` 为非空字符串。除具体本机地址及 `0.0.0.0`、`::` 外，特殊值 `any` 表示双栈监听；运行时会将其展开为一个 IPv4 wildcard listener 和一个 IPv6 wildcard listener，不依赖单个 IPv6 socket 的 dual-stack 默认行为。
+
 当前正式 schema 中已经不再保留 `rate_limit` 字段；已确认的后续限速业务设计见 [../design/rate-policy.md](../design/rate-policy.md)。
 
 ## `tunnels`

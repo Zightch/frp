@@ -48,7 +48,6 @@ async function handleInit() {
     <template #header>
       <span class="card-title">初始化管理密钥</span>
     </template>
-    <p class="init-description">首次使用需设置管理密钥，此操作仅可执行一次</p>
     <el-form @submit.prevent="handleInit" class="init-form">
       <el-form-item>
         <el-input
@@ -83,13 +82,6 @@ async function handleInit() {
   font-size: 20px;
   font-weight: 600;
   color: var(--el-text-color-primary);
-}
-
-.init-description {
-  color: var(--el-text-color-secondary);
-  margin: 0 0 var(--spacing-base) 0;
-  font-size: 14px;
-  line-height: 22px;
 }
 
 .init-form {

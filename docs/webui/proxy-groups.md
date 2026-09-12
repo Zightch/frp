@@ -142,7 +142,8 @@
 - 名称必填。
 - `effective_ip` 必选。
 - `control_transport_security` 必选。
-- 下拉选项只来自服务端当前本机 IPv4、服务端当前本机 IPv6，以及特殊值 `0.0.0.0`、`::`。
+- 下拉选项只来自服务端当前本机 IPv4、服务端当前本机 IPv6，以及特殊值 `any`、`0.0.0.0`、`::`。
+- `any` 显示为 `any (IPv4 + IPv6)`，提交值保持为 `any`；服务端会同时监听 `0.0.0.0` 和 `::`。
 - 编辑已有分组时，如果数据库中的 `effective_ip` 当前已失效，表单会以“已失效”选项回显原值。
 - 当前若还没有绑定 `frpc_tls`，表单会展示提示；真正保存校验以后端为准。
 
@@ -179,12 +180,25 @@
 - 提供复制按钮
 - 明确提示“此 Key 仅显示一次，关闭后将无法再次查看”
 
-## 8. 组件选用
+## 8. 移动端布局
+
+移动端通过 `useMobile` 与桌面模板分流，不把双表格压缩到手机宽度：
+
+- 顶部使用分组 `el-select`，分组状态在选项中显示。
+- 当前分组使用字段：值摘要，保留状态、Client ID、生效 IP 和 frpc TLS。
+- 隧道列表使用 `el-card` 卡片，显示名称、协议、远端到本地映射、TLS 和状态。
+- 分组编辑、Key 展示和隧道编辑在移动端使用底部 `el-drawer`；隧道表单使用纵向标签。
+- 删除和重置仍使用 `ElMessageBox.confirm`，业务校验和 API 与桌面端共用。
+- `GroupConfigView.vue` 是唯一业务状态源；`group-config/` 下的移动页面、分组选择、分组摘要和隧道卡片组件只负责展示与事件转发。
+
+## 9. 组件选用
 
 | 场景 | Element Plus 组件 |
 |------|-------------------|
 | 分组列表 / 隧道列表 | `el-table` |
-| 分组操作弹窗 | `el-dialog` |
+| 分组列表选择 | `el-select` |
+| 移动端分组操作弹层 | `el-drawer`（底部） |
+| 桌面端分组操作弹窗 | `el-dialog` |
 | 隧道操作抽屉 | `el-drawer` |
 | 表单 | `el-form` + `el-form-item` |
 | 输入框 | `el-input` |
@@ -195,7 +209,7 @@
 | 消息提示 | `ElMessage` |
 | 确认弹窗 | `ElMessageBox.confirm` |
 
-## 9. API 对齐
+## 10. API 对齐
 
 前端仍与后端 `frps/internal/api/management.go` 对齐：
 

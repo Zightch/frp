@@ -392,9 +392,9 @@ interface RatePolicy {
   name: string
   mode: 'independent' | 'shared'  // 独享 / 共享
   downlink_value: number          // 下行速率数值
-  downlink_unit: 'K' | 'M' | 'G'  // 下行速率单位
+  downlink_unit: 'K' | 'M' | 'G'  // API 值；界面显示 kbps / Mbps / Gbps
   uplink_value: number            // 上行速率数值
-  uplink_unit: 'K' | 'M' | 'G'    // 上行速率单位
+  uplink_unit: 'K' | 'M' | 'G'    // API 值；界面显示 kbps / Mbps / Gbps
   tunnel_count: number            // 绑定隧道数量
   created_at: string
   updated_at: string
@@ -486,16 +486,13 @@ interface TunnelBinding {
 
 ## 11. 移动端适配
 
-- 双栏在小屏幕下垂直堆叠。
-- 策略列表在上，绑定隧道列表在下。
-- 筛选按钮组保持水平排列，但字号适当缩小。
-- 策略信息栏改为垂直布局，操作按钮左对齐。
-- 绑定隧道对话框改为全屏弹窗：
-  - 宽度 `95%`，高度 `90vh`。
-  - 分组标签页改为顶部水平排列，可横向滚动。
-  - 隧道池和已选列表改为上下布局。
-  - 添加按钮保持水平居中。
-  - 底部操作栏固定在弹窗底部。
+- 移动端断点统一为 `<992px`，与 Element Plus `md` 栅格断点一致；低于该宽度时不渲染桌面双栏表格。
+- 移动端使用独立单列展示：策略列表为可点击卡片，当前策略摘要和绑定隧道列表分段展示。
+- 筛选使用横向分段按钮；策略和隧道的核心字段保持字段：值表达。
+- 绑定编辑使用底部 `el-drawer`，流程为分组选择 → 候选隧道勾选/迁移 → 目标集合 → 确认提交。
+- 目标集合使用卡片列表，可逐项移除；底部操作区保留取消和确认提交，触控高度不低于 44px。
+- 策略新建/编辑使用底部 `el-drawer` 和纵向表单；桌面端仍使用居中 `el-dialog`。
+- `RatePolicyView.vue` 持有策略与绑定状态；`rate-policy/` 下的移动列表、摘要、绑定列表和 `binding/` 展示组件不调用 API，不复制业务状态。
 
 ## 12. 与分组配置页面的差异
 

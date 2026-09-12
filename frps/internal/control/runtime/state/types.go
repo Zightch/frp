@@ -13,6 +13,7 @@ import (
 	controldomainruntime "github.com/zightch/frp/frps/internal/control/domain/runtime"
 	controlconfigsync "github.com/zightch/frp/frps/internal/control/protocol/configsync"
 	controlsession "github.com/zightch/frp/frps/internal/control/session"
+	"github.com/zightch/frp/frps/internal/system"
 	"github.com/zightch/frp/frps/pkg/protocol"
 	"github.com/zightch/frp/frps/pkg/testsupport"
 	"github.com/zightch/frp/frps/pkg/transport"
@@ -195,14 +196,16 @@ func projectSessionBindings(snapshot controlsession.DesiredRuntimeSnapshot, acti
 		}
 
 		for port := tunnel.RemoteStart; port <= tunnel.RemoteEnd; port++ {
-			key := controlsession.BindingKey{
-				Protocol:    tunnel.Protocol,
-				EffectiveIP: snapshot.EffectiveIP,
-				Port:        port,
-			}
-			bindings[key] = controlsession.BindingState{
-				Key:   key,
-				Phase: phase,
+			for _, listenIP := range system.ExpandListenIPs(snapshot.EffectiveIP) {
+				key := controlsession.BindingKey{
+					Protocol:    tunnel.Protocol,
+					EffectiveIP: listenIP,
+					Port:        port,
+				}
+				bindings[key] = controlsession.BindingState{
+					Key:   key,
+					Phase: phase,
+				}
 			}
 			if port == tunnel.RemoteEnd {
 				break

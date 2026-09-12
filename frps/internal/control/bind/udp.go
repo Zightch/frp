@@ -13,8 +13,12 @@ type UDPListener interface {
 	WriteToUDP([]byte, *net.UDPAddr) (int, error)
 }
 
-func (netListenerFactory) ListenUDP(_ context.Context, _ ListenerBind, addr *net.UDPAddr) (UDPListener, error) {
-	return net.ListenUDP("udp", addr)
+func (netListenerFactory) ListenUDP(_ context.Context, bind ListenerBind, addr *net.UDPAddr) (UDPListener, error) {
+	network := listenerNetwork("udp", bind.Key.IP)
+	if bind.Key.IP == "" && addr != nil {
+		network = listenerNetwork("udp", addr.IP.String())
+	}
+	return net.ListenUDP(network, addr)
 }
 
 func (f *ScriptedListenerFactory) ListenUDP(_ context.Context, bind ListenerBind, addr *net.UDPAddr) (UDPListener, error) {

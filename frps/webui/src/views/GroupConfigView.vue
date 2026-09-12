@@ -19,6 +19,7 @@ import {
   type LocalIP
 } from '@/api'
 import { useMobile } from '@/composables/useMobile'
+import GroupConfigMobile from './group-config/GroupConfigMobile.vue'
 
 defineOptions({
   name: 'GroupConfigView'
@@ -259,7 +260,9 @@ function effectiveIPOptions(): { value: string; label: string; disabled: boolean
   }
 
   for (const ip of localIPs.value) {
-    const familyTag = ip.family === 'ipv6' ? 'IPv6' : 'IPv4'
+    const familyTag = ip.family === 'any'
+      ? 'IPv4 + IPv6'
+      : ip.family === 'ipv6' ? 'IPv6' : 'IPv4'
     options.push({ value: ip.addr, label: `${ip.addr} (${familyTag})`, disabled: false })
   }
 
@@ -891,6 +894,41 @@ function copyKey(value: string) {
     ElMessage.error('Key 复制失败')
   })
 }
+
+function handleMobileRotateKey(...args: unknown[]) {
+  const group = args[0] as ProxyGroup | undefined
+  if (group) {
+    return handleRotateKey(group)
+  }
+}
+
+function handleMobileEditGroup(...args: unknown[]) {
+  const group = args[0] as ProxyGroup | undefined
+  if (group) {
+    openEditGroupDialog(group)
+  }
+}
+
+function handleMobileDeleteGroup(...args: unknown[]) {
+  const group = args[0] as ProxyGroup | undefined
+  if (group) {
+    return handleDeleteGroup(group)
+  }
+}
+
+function handleMobileEditTunnel(...args: unknown[]) {
+  const tunnel = args[0] as Tunnel | undefined
+  if (tunnel) {
+    openEditTunnelDrawer(tunnel)
+  }
+}
+
+function handleMobileDeleteTunnel(...args: unknown[]) {
+  const tunnel = args[0] as Tunnel | undefined
+  if (tunnel) {
+    return handleDeleteTunnel(tunnel)
+  }
+}
 </script>
 
 <template>
@@ -906,7 +944,7 @@ function copyKey(value: string) {
       </template>
     </el-result>
 
-    <template v-else-if="authenticated">
+    <template v-else-if="authenticated && !isMobile">
       <div class="page-header">
         <el-row justify="space-between" align="middle">
           <h1>分组配置</h1>
@@ -924,7 +962,7 @@ function copyKey(value: string) {
               wrap
               alignment="center"
               size="small"
-              :class="['group-info-bar', { 'group-info-bar-mobile': isMobile }]"
+              class="group-info-bar"
             >
               <span class="group-info-item">
                 <span class="group-info-label">分组</span>
@@ -974,7 +1012,7 @@ function copyKey(value: string) {
             <el-space
               wrap
               alignment="center"
-              :class="['group-actions', { 'group-actions-mobile': isMobile }]"
+              class="group-actions"
             >
               <el-button size="small" @click="handleRotateKey(selectedGroup)">重置密钥</el-button>
               <el-button size="small" @click="openEditGroupDialog(selectedGroup)">编辑</el-button>
@@ -986,7 +1024,7 @@ function copyKey(value: string) {
 
       <el-main class="content-main">
         <el-row :gutter="16" class="content-row">
-          <el-col :xs="24" :md="7" :lg="6" :class="['list-col', { 'list-col-mobile': isMobile }]">
+          <el-col :xs="24" :md="7" :lg="6" class="list-col">
             <el-card class="list-card">
               <template #header>
                 <el-row justify="space-between" align="middle">
@@ -1032,11 +1070,7 @@ function copyKey(value: string) {
             :xs="24"
             :md="17"
             :lg="18"
-            :class="[
-              'list-col',
-              'tunnel-list-col',
-              { 'list-col-mobile': isMobile, 'tunnel-list-col-mobile': isMobile }
-            ]"
+            class="list-col tunnel-list-col"
           >
             <el-card class="list-card">
               <template #header>
@@ -1116,12 +1150,34 @@ function copyKey(value: string) {
       </el-main>
     </template>
 
+    <GroupConfigMobile
+      v-else-if="authenticated"
+      :groups="groups"
+      :selected-group-id="selectedGroupId"
+      :selected-group="selectedGroup"
+      :filtered-tunnels="filteredTunnels"
+      :loading="loading"
+      :format-remote-port="formatRemotePort"
+      :format-local-addr="formatLocalAddr"
+      :supports-t-l-s-for-tunnel="supportsTunnelTLS"
+      @refresh="loadData"
+      @select-group="selectedGroupId = $event"
+      @create-group="openCreateGroupDialog"
+      @rotate-key="handleMobileRotateKey"
+      @edit-group="handleMobileEditGroup"
+      @delete-group="handleMobileDeleteGroup"
+      @create-tunnel="openCreateTunnelDrawer"
+      @edit-tunnel="handleMobileEditTunnel"
+      @delete-tunnel="handleMobileDeleteTunnel"
+    />
     <!-- Group create/edit dialog -->
-    <el-dialog
+    <component
+      :is="isMobile ? 'el-drawer' : 'el-dialog'"
       v-model="groupDialogVisible"
       :title="groupDialogMode === 'create' ? '新建分组' : '编辑分组'"
-      width="400px"
+      v-bind="isMobile ? { direction: 'btt', size: '88%' } : { width: '400px' }"
       :close-on-click-modal="false"
+      :class="{ 'mobile-modal-drawer': isMobile }"
     >
       <el-alert
         v-if="groupDialogMode === 'edit' && editingGroupStatus === '异常' && editingGroupStatusReason"
@@ -1137,8 +1193,9 @@ function copyKey(value: string) {
         ref="groupFormRef"
         :model="groupForm"
         :rules="groupFormRules"
-        label-width="108px"
-        class="group-form"
+        :label-width="isMobile ? 'auto' : '108px'"
+        :label-position="isMobile ? 'top' : 'right'"
+        :class="['group-form', { 'mobile-form': isMobile }]"
       >
         <el-form-item label="名称" prop="name">
           <el-input v-model="groupForm.name" placeholder="请输入分组名称" />
@@ -1189,14 +1246,16 @@ function copyKey(value: string) {
           {{ groupDialogMode === 'create' ? '创建' : '保存' }}
         </el-button>
       </template>
-    </el-dialog>
+    </component>
 
     <!-- New login key display dialog -->
-    <el-dialog
+    <component
+      :is="isMobile ? 'el-drawer' : 'el-dialog'"
       v-model="newKeyVisible"
       title="客户端登录 Key 已生成"
-      width="500px"
+      v-bind="isMobile ? { direction: 'btt', size: '62%' } : { width: '500px' }"
       :close-on-click-modal="false"
+      :class="{ 'mobile-modal-drawer': isMobile }"
     >
       <p class="key-dialog-text">
         请保存以下登录 Key，并通过 <code>-key</code> 提供给客户端：
@@ -1212,21 +1271,24 @@ function copyKey(value: string) {
       <template #footer>
         <el-button type="primary" @click="newKeyVisible = false">我已保存</el-button>
       </template>
-    </el-dialog>
+    </component>
 
     <!-- Tunnel create/edit drawer -->
     <el-drawer
       v-model="tunnelDrawerVisible"
       :title="tunnelDrawerMode === 'create' ? '新建隧道' : '编辑隧道'"
       :direction="isMobile ? 'btt' : 'rtl'"
-      :size="isMobile ? '85%' : '400px'"
+      :size="isMobile ? '94%' : '400px'"
       :close-on-click-modal="false"
+      :class="{ 'mobile-modal-drawer': isMobile }"
     >
       <el-form
         ref="tunnelFormRef"
         :model="tunnelForm"
         :rules="tunnelFormRules"
-        label-width="100px"
+        :label-width="isMobile ? 'auto' : '100px'"
+        :label-position="isMobile ? 'top' : 'right'"
+        :class="['tunnel-form', { 'mobile-form': isMobile }]"
       >
         <el-form-item label="名称" prop="name">
           <el-input v-model="tunnelForm.name" placeholder="请输入隧道名称" />
@@ -1438,24 +1500,19 @@ function copyKey(value: string) {
 .group-config-view {
   height: 100%;
 }
-
 .page-header {
   padding: 0;
 }
-
 .selected-group-card {
   margin-top: var(--spacing-base);
 }
-
 .selected-group-card :deep(.el-card__body) {
   padding: var(--spacing-md) var(--spacing-lg);
 }
-
 .group-info-bar {
   width: 100%;
   row-gap: var(--spacing-sm);
 }
-
 .group-info-item {
   display: inline-flex;
   align-items: center;
@@ -1463,115 +1520,76 @@ function copyKey(value: string) {
   min-height: 32px;
   padding-right: var(--spacing-lg);
 }
-
 .group-info-item + .group-info-item {
   border-left: 1px solid var(--el-border-color-light);
   padding-left: var(--spacing-lg);
 }
-
 .group-info-label {
   color: var(--el-text-color-secondary);
 }
-
 .group-info-value,
 .group-info-code {
   display: inline-flex;
   align-items: center;
 }
-
 .group-info-code {
   line-height: 1;
 }
-
 .group-actions {
   width: 100%;
   justify-content: flex-end;
 }
-
-.group-actions-mobile {
-  justify-content: flex-start;
-}
-
 .content-main {
   padding: var(--spacing-base) 0 0 0;
   flex: 1;
   overflow: hidden;
 }
-
 .content-row {
   height: 100%;
 }
-
 .list-col {
   height: 100%;
   display: flex;
 }
-
 .tunnel-list-col {
   margin-top: 0;
 }
-
 .list-card {
   width: 100%;
   display: flex;
   flex-direction: column;
 }
-
 .list-title {
   font-weight: 600;
   color: var(--el-text-color-primary);
 }
-
 .tunnel-list-subtitle {
   font-weight: 400;
   color: var(--el-text-color-secondary);
 }
-
-/* Table row styles */
 :deep(.selectable-row) {
   cursor: pointer;
 }
-
 :deep(.selected-row) {
   background-color: var(--el-color-primary-light-9);
 }
-
-/* Dialog styles */
 .dialog-alert {
   margin-bottom: var(--spacing-md);
 }
-
 .group-form :deep(.el-form-item__label) {
   white-space: nowrap;
 }
-
 .key-dialog-text {
   color: var(--el-text-color-primary);
   margin: 0 0 var(--spacing-md) 0;
 }
-
 .key-warning {
   margin-top: var(--spacing-md);
 }
-
-.group-info-bar-mobile .group-info-item {
-  padding-right: 0;
-}
-
-.group-info-bar-mobile .group-info-item + .group-info-item {
-  padding-left: 0;
-  border-left: none;
-}
-
-.list-col-mobile {
-  height: auto;
-}
-
-.tunnel-list-col-mobile {
-  margin-top: var(--spacing-base);
-}
-
 .tls-warning-alert {
   margin-top: var(--spacing-md);
+}
+.tunnel-form {
+  padding-bottom: var(--spacing-md);
 }
 </style>

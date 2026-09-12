@@ -29,6 +29,7 @@ type listenIPKind uint8
 
 const (
 	listenIPUnknown listenIPKind = iota
+	listenIPAny
 	listenIPAny4
 	listenIPAny6
 	listenIPSpecific4
@@ -105,6 +106,8 @@ func classifyListenIP(raw string) (listenIPKind, string, bool) {
 		return listenIPUnknown, "", false
 	}
 	switch normalized {
+	case system.Any:
+		return listenIPAny, normalized, true
 	case system.AnyIPv4:
 		return listenIPAny4, normalized, true
 	case system.AnyIPv6:
@@ -126,12 +129,14 @@ func classifyListenIP(raw string) (listenIPKind, string, bool) {
 
 func listenSpaceOverlaps(leftKind listenIPKind, leftAddr string, rightKind listenIPKind, rightAddr string) bool {
 	switch leftKind {
+	case listenIPAny:
+		return rightKind != listenIPUnknown
 	case listenIPAny4:
-		return rightKind == listenIPAny4 || rightKind == listenIPAny6 || rightKind == listenIPSpecific4
+		return rightKind == listenIPAny || rightKind == listenIPAny4 || rightKind == listenIPAny6 || rightKind == listenIPSpecific4
 	case listenIPAny6:
-		return rightKind == listenIPAny4 || rightKind == listenIPAny6 || rightKind == listenIPSpecific6
+		return rightKind == listenIPAny || rightKind == listenIPAny4 || rightKind == listenIPAny6 || rightKind == listenIPSpecific6
 	case listenIPSpecific4:
-		if rightKind == listenIPAny4 {
+		if rightKind == listenIPAny || rightKind == listenIPAny4 {
 			return true
 		}
 		if rightKind == listenIPSpecific4 {
@@ -139,7 +144,7 @@ func listenSpaceOverlaps(leftKind listenIPKind, leftAddr string, rightKind liste
 		}
 		return false
 	case listenIPSpecific6:
-		if rightKind == listenIPAny6 {
+		if rightKind == listenIPAny || rightKind == listenIPAny6 {
 			return true
 		}
 		if rightKind == listenIPSpecific6 {

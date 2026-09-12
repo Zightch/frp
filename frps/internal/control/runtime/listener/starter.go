@@ -42,48 +42,50 @@ func (s Starter) StartTunnelListeners(opCtx TunnelListenerOperationContext) (Tun
 		if err != nil {
 			return TunnelListenerBatch{}, opCtx.ListenerStartError(opCtx.Tunnel.RemoteStart, err)
 		}
-		started.TCPListeners = make([]net.Listener, 0, opCtx.RemotePortCount())
-		started.TCPRuntimes = make([]TCPTunnelListener, 0, opCtx.RemotePortCount())
+		started.TCPListeners = make([]net.Listener, 0, opCtx.RemotePortCount()*len(opCtx.ListenerBinds(opCtx.Tunnel.RemoteStart)))
+		started.TCPRuntimes = make([]TCPTunnelListener, 0, cap(started.TCPListeners))
 		for remotePort := int(opCtx.Tunnel.RemoteStart); remotePort <= int(opCtx.Tunnel.RemoteEnd); remotePort++ {
-			bind := opCtx.ListenerBind(uint16(remotePort))
-			listener, err := s.listenTCP(context.Background(), bind)
-			if err != nil {
-				CloseStartedTunnelListeners(started.TCPListeners, started.UDPListeners)
-				return TunnelListenerBatch{}, opCtx.ListenerStartError(uint16(remotePort), err)
+			for _, bind := range opCtx.ListenerBinds(uint16(remotePort)) {
+				listener, err := s.listenTCP(context.Background(), bind)
+				if err != nil {
+					CloseStartedTunnelListeners(started.TCPListeners, started.UDPListeners)
+					return TunnelListenerBatch{}, opCtx.ListenerStartError(uint16(remotePort), err)
+				}
+				if tlsConfig != nil {
+					listener = tls.NewListener(listener, tlsConfig.Clone())
+				}
+				started.TCPListeners = append(started.TCPListeners, listener)
+				started.TCPRuntimes = append(started.TCPRuntimes, TCPTunnelListener{
+					ConfigVersion: opCtx.ConfigVersion,
+					Tunnel:        opCtx.Tunnel,
+					RemotePort:    uint16(remotePort),
+					Listener:      listener,
+				})
 			}
-			if tlsConfig != nil {
-				listener = tls.NewListener(listener, tlsConfig.Clone())
-			}
-			started.TCPListeners = append(started.TCPListeners, listener)
-			started.TCPRuntimes = append(started.TCPRuntimes, TCPTunnelListener{
-				ConfigVersion: opCtx.ConfigVersion,
-				Tunnel:        opCtx.Tunnel,
-				RemotePort:    uint16(remotePort),
-				Listener:      listener,
-			})
 		}
 	case protocol.ProtocolUDP:
-		started.UDPListeners = make([]UDPListener, 0, opCtx.RemotePortCount())
-		started.UDPRuntimes = make([]UDPTunnelListener, 0, opCtx.RemotePortCount())
+		started.UDPListeners = make([]UDPListener, 0, opCtx.RemotePortCount()*len(opCtx.ListenerBinds(opCtx.Tunnel.RemoteStart)))
+		started.UDPRuntimes = make([]UDPTunnelListener, 0, cap(started.UDPListeners))
 		for remotePort := int(opCtx.Tunnel.RemoteStart); remotePort <= int(opCtx.Tunnel.RemoteEnd); remotePort++ {
-			bind := opCtx.ListenerBind(uint16(remotePort))
-			udpAddr, err := s.resolveUDPAddr(context.Background(), bind)
-			if err != nil {
-				CloseStartedTunnelListeners(started.TCPListeners, started.UDPListeners)
-				return TunnelListenerBatch{}, opCtx.ListenerStartError(uint16(remotePort), err)
+			for _, bind := range opCtx.ListenerBinds(uint16(remotePort)) {
+				udpAddr, err := s.resolveUDPAddr(context.Background(), bind)
+				if err != nil {
+					CloseStartedTunnelListeners(started.TCPListeners, started.UDPListeners)
+					return TunnelListenerBatch{}, opCtx.ListenerStartError(uint16(remotePort), err)
+				}
+				listener, err := s.listenUDP(context.Background(), bind, udpAddr)
+				if err != nil {
+					CloseStartedTunnelListeners(started.TCPListeners, started.UDPListeners)
+					return TunnelListenerBatch{}, opCtx.ListenerStartError(uint16(remotePort), err)
+				}
+				started.UDPListeners = append(started.UDPListeners, listener)
+				started.UDPRuntimes = append(started.UDPRuntimes, UDPTunnelListener{
+					ConfigVersion: opCtx.ConfigVersion,
+					Tunnel:        opCtx.Tunnel,
+					RemotePort:    uint16(remotePort),
+					Listener:      listener,
+				})
 			}
-			listener, err := s.listenUDP(context.Background(), bind, udpAddr)
-			if err != nil {
-				CloseStartedTunnelListeners(started.TCPListeners, started.UDPListeners)
-				return TunnelListenerBatch{}, opCtx.ListenerStartError(uint16(remotePort), err)
-			}
-			started.UDPListeners = append(started.UDPListeners, listener)
-			started.UDPRuntimes = append(started.UDPRuntimes, UDPTunnelListener{
-				ConfigVersion: opCtx.ConfigVersion,
-				Tunnel:        opCtx.Tunnel,
-				RemotePort:    uint16(remotePort),
-				Listener:      listener,
-			})
 		}
 	}
 	return started, nil

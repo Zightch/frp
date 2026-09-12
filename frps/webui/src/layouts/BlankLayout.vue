@@ -14,7 +14,7 @@ import { RouterView } from 'vue-router'
 
 <style scoped>
 .blank-layout {
-  min-height: 100vh;
+  min-height: 100dvh;
   background-color: var(--el-bg-color-page);
 }
 
@@ -22,11 +22,16 @@ import { RouterView } from 'vue-router'
   display: flex;
   justify-content: center;
   align-items: center;
-  padding: var(--spacing-xl);
+  padding: max(var(--spacing-base), env(safe-area-inset-top)) max(var(--spacing-base), env(safe-area-inset-right)) max(var(--spacing-base), env(safe-area-inset-bottom)) max(var(--spacing-base), env(safe-area-inset-left));
 }
 
 .center-wrapper {
   width: 100%;
   max-width: var(--login-card-max-width);
+}
+
+.center-wrapper :deep(.el-input__wrapper),
+.center-wrapper :deep(.el-button) {
+  min-height: 44px;
 }
 </style>
