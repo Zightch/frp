@@ -1210,7 +1210,7 @@ func (e *bodyEncoder) shortstr(value string) error {
 }
 
 func (e *bodyEncoder) longstr(value string) error {
-	if len(value) > math.MaxUint32 {
+	if uint64(len(value)) > math.MaxUint32 {
 		return NewError(ErrorCodeProtocolBadBody, "longstr too long: %d", len(value))
 	}
 	e.u32(uint32(len(value)))

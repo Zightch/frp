@@ -124,24 +124,14 @@ func ApplySessionRuntimeStartPlan(op RuntimeStartApplyDeps, target SessionRuntim
 		if startUDPCleanup {
 			go op.ServeUDPIdleCleanup(target.Conn(), target.Logger(), target)
 		}
+		logTCPTunnelListenersReady(target.Logger(), started.TCPRuntimes)
 		for _, runtime := range started.TCPRuntimes {
 			serve := op.NewTunnelRuntimeServeContext(opCtx, target, runtime.RemotePort)
-			target.Logger().Info(
-				"tcp tunnel listener ready",
-				"tunnel_id", runtime.Tunnel.TunnelID,
-				"remote_port", runtime.RemotePort,
-				"addr", runtime.Listener.Addr().String(),
-			)
 			go op.ServeTunnelListener(serve, runtime.Listener)
 		}
+		logUDPTunnelListenersReady(target.Logger(), started.UDPRuntimes)
 		for _, runtime := range started.UDPRuntimes {
 			serve := op.NewTunnelRuntimeServeContext(opCtx, target, runtime.RemotePort)
-			target.Logger().Info(
-				"udp tunnel listener ready",
-				"tunnel_id", runtime.Tunnel.TunnelID,
-				"remote_port", runtime.RemotePort,
-				"addr", runtime.Listener.LocalAddr().String(),
-			)
 			go op.ServeUDPTunnelListener(serve, runtime.Listener)
 		}
 	}
