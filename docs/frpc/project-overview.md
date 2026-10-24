@@ -23,11 +23,11 @@
   - `client_id`：`32` 位小写 hex
   - `client_secret`：`64` 位小写 hex
 - 登录握手：
+  - 带 `--tls` 时先在同一 TCP 连接完成 TLS handshake
   - `transport.client_hello`
-  - 按 `--tls` 在同一 TCP 连接上升级 TLS
   - `auth.begin`
   - `auth.challenge`
-  - `auth.finish`
+  - `auth.finish`（token + HMAC-SHA512 proof）
   - `server.hello`
 - 首次 `config.push` / `config.ack`
 - 同一控制连接上的后续在线 `config.push` / `config.ack`

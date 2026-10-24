@@ -84,7 +84,7 @@ flowchart TB
 - `internal/api`：提供内嵌 WebUI、健康检查、`proxy_group` CRUD、隧道 CRUD、登录 `key` 重置。
 - `internal/control`：根包只保留 app/api 稳定 facade；实际业务由 `wiring` 拼装 `protocol`、`session`、`runtime`、`domain/runtime`、`repo` 和 `bind` 子包。`ConcreteSessionState` 是单 session 控制状态、desired/applied/pending 配置、listener、TCP stream、UDP session 和恢复模式的状态所有者；`session/supervisor` 只负责 group slot、agent 生命周期和事件分发。
 - `internal/storage`：包装已打开的 `*sql.DB` / `*sql.Tx`，提供统一查询、执行、事务接口。
-- `pkg/protocol`：定义业务帧、消息类型、错误码、隧道结构和编解码，并承接当前唯一新增的跨端共享纯规则 `ChallengeResponse`。
+- `pkg/protocol`：定义业务帧、消息类型、错误码、隧道结构和编解码，并承接当前唯一新增的跨端共享纯规则 `ComputeAuthProof`（HMAC-SHA512）。
 - `pkg/transport`：定义 4 字节长度前缀帧读写、超时和最大帧限制。
 
 ## 3. frpc 进程内架构
@@ -145,20 +145,20 @@ sequenceDiagram
     participant R as SQLRepository
     participant D as Database
 
+    opt 控制端口启用全局 TLS
+        C->>S: TLS handshake
+    end
     C->>S: transport.client_hello(client_id)
+    C->>S: auth.begin(client_id, client metadata)
+    S->>C: auth.challenge(salt, token)   # 无条件下发，不查数据库
+    C->>C: client_secret_hash = sha256(client_secret)
+    C->>C: proof = HMAC-SHA512(client_secret_hash, salt)
+    C->>S: auth.finish(token, proof)
+    S->>S: verify token
     S->>R: LoadGroupRuntimeByClientID(client_id)
     R->>D: SELECT proxy_groups
     R->>D: SELECT tunnels
-    opt frpc --tls 且分组 tls_required
-        C->>S: TLS handshake
-    end
-    C->>S: auth.begin(client_id, client metadata)
-    S->>S: validate enabled
-    S->>C: auth.challenge(challenge_id, nonce)
-    C->>C: client_secret_hash = sha256(client_secret)
-    C->>C: response = sha256(client_secret_hash + nonce)
-    C->>S: auth.finish(challenge_id, response)
-    S->>S: consumeChallenge
+    S->>S: verify proof; 失败则随机延迟后返回 1110
     S->>S: claimGroupSlot(group_id, session_id, client_id)
     alt slot available or same client reconnect
         S->>S: replace stale session when client_id matches
@@ -176,9 +176,11 @@ sequenceDiagram
 实际代码约束：
 
 - 数据库保存的是 `client_id` 和 `client_secret_hash`，不会保存 `key` 原文。
-- `transport.client_hello` 必须在 `auth.begin` 前到达，服务端会用 hello 中的 `client_id` 决定本连接是否需要升级到 TLS。
-- `frpc` 使用 `key` 中的 `client_secret` 计算响应，`frps` 使用数据库中的 `client_secret_hash` 验证响应。
-- `sha256(client_secret_hash + nonce)` 这条跨端共享纯规则固定收口到 `frps/pkg/protocol.ChallengeResponse`。
+- `transport.client_hello` 必须在 `auth.begin` 前到达；服务端只记录 `client_id`，此阶段不查分组、不升级 TLS。
+- `frpc` 使用 `key` 中的 `client_secret` 计算 proof，`frps` 使用数据库中的 `client_secret_hash` 验证 proof。
+- `HMAC-SHA512(client_secret_hash, salt)` 这条跨端共享纯规则固定收口到 `frps/pkg/protocol.ComputeAuthProof`。
+- challenge 阶段不查数据库；token 无效、分组不存在和 proof 错误统一返回 `1110 auth_failed`，并在返回前随机延迟。
+- 控制端口 TLS 由全局 `frpc_tls` 入口证书决定，握手发生在首帧之前；`frpc --tls` 与服务端状态不一致时在传输层直接失败。
 - `frps` 内存中的 `groupSlots` 固定表示每个 `proxy_group` 只有一个已登录客户端槽位；相同 `client_id` 认证后的重连会原子接管残留 session，不同 `client_id` 才收到 `1107 auth_client_limit_reached`。
 - 该拒绝错误当前会尽量携带当前在线 `frpc` 的 `ip:port`，便于直接定位占用者。
 - 当前配置快照在首次登录和后续在线热重载阶段都会加载并下发；管理面命中运行态字段且 `proxy_group` 在线时，会复用现有 `config.push / config.ack` 主动推进整组热重载。
@@ -243,7 +245,6 @@ erDiagram
         text client_secret_hash
         text effective_ip
         integer enabled
-        text control_transport_security
         text created_at
         text updated_at
     }

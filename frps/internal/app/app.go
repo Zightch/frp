@@ -12,20 +12,23 @@ import (
 	"github.com/zightch/frp/frps/internal/config"
 	"github.com/zightch/frp/frps/internal/control"
 	"github.com/zightch/frp/frps/internal/settings/entrycerts"
+	"github.com/zightch/frp/frps/internal/settings/timeouts"
 	"github.com/zightch/frp/frps/internal/storage"
 	"github.com/zightch/frp/frps/internal/system"
 )
 
 type App struct {
-	config  config.Config
-	logger  *slog.Logger
-	version string
-	api     *api.Server
-	auth    *auth.Manager
-	control *control.Server
-	network *system.NetworkSnapshotService
-	store   *storage.SQL
-	certs   *certassets.Runtime
+	config         config.Config
+	logger         *slog.Logger
+	version        string
+	api            *api.Server
+	auth           *auth.Manager
+	control        *control.Server
+	network        *system.NetworkSnapshotService
+	store          *storage.SQL
+	certs          *certassets.Runtime
+	timeoutService *timeouts.Service
+	timeouts       *timeouts.Provider
 }
 
 var newControlServer = control.NewServer
@@ -50,6 +53,11 @@ func (a *App) Run(parent context.Context) error {
 		a.closeAuth()
 		return err
 	}
+	if err := a.initTimeoutSettings(); err != nil {
+		a.closeDatabase()
+		a.closeAuth()
+		return err
+	}
 	if err := a.initCertificateAssets(ctx); err != nil {
 		a.closeDatabase()
 		a.closeAuth()
@@ -64,10 +72,10 @@ func (a *App) Run(parent context.Context) error {
 
 	a.control = newControlServer(
 		control.Options{
-			Addr:        a.config.ControlListenAddr,
-			Store:       a.store,
-			Network:     a.network,
-			ReadTimeout: a.config.ReadHeaderTimeoutDuration(),
+			Addr:     a.config.ControlListenAddr,
+			Store:    a.store,
+			Network:  a.network,
+			Timeouts: a.timeouts,
 		},
 		a.logger.With("subsystem", "control"),
 		a.version,
@@ -83,7 +91,7 @@ func (a *App) Run(parent context.Context) error {
 	apiServer, err := api.NewServer(
 		api.Options{
 			Addr:              a.config.ManagementListenAddr,
-			ReadHeaderTimeout: a.config.ReadHeaderTimeoutDuration(),
+			Timeouts:          a.timeouts,
 			Store:             a.store,
 			Network:           a.network,
 			RuntimeRefresher:  a.control,
@@ -92,6 +100,7 @@ func (a *App) Run(parent context.Context) error {
 			WebUIDistDir:      a.config.WebUI.DistDir,
 			WebUIPathPrefix:   a.config.WebUI.PathPrefix,
 			ControlTLSRuntime: a.control,
+			TimeoutSettings:   a.timeoutService,
 		},
 		a.logger.With("subsystem", "api"),
 		a.version,
@@ -150,7 +159,7 @@ func (a *App) Run(parent context.Context) error {
 }
 
 func (a *App) shutdown() error {
-	shutdownCtx, cancel := context.WithTimeout(context.Background(), a.config.ShutdownTimeoutDuration())
+	shutdownCtx, cancel := context.WithTimeout(context.Background(), a.timeoutValues().Shutdown)
 	defer cancel()
 
 	var errs []error

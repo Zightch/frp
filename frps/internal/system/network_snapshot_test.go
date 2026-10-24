@@ -68,7 +68,7 @@ func TestNetworkSnapshotServicePollsAndKeepsLastGoodSnapshot(t *testing.T) {
 	manual := clock.NewManual(time.Date(2026, 4, 21, 12, 0, 0, 0, time.UTC))
 
 	service := NewNetworkSnapshotService(Options{
-		PollInterval: time.Second,
+		PollInterval: func() time.Duration { return time.Second },
 		Collector: NewScriptedCollector("windows",
 			CollectResult{Snapshot: first},
 			CollectResult{Snapshot: second},

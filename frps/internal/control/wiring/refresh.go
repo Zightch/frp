@@ -34,7 +34,7 @@ func (s *Server) refreshGroupActiveSession(groupID int64) (*activeSession, bool)
 }
 
 func (s *Server) loadLatestRefreshGroup(groupID int64, active *activeSession) (GroupRuntime, bool) {
-	ctx, cancel := context.WithTimeout(context.Background(), s.options.ReadTimeout)
+	ctx, cancel := context.WithTimeout(context.Background(), s.timeouts().ControlRead)
 	group, err := s.repo.LoadGroupRuntimeByID(ctx, groupID)
 	cancel()
 	if err != nil {

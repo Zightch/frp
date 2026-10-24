@@ -132,6 +132,7 @@ func newWebUIHandler(distDir string, basePath string) (http.Handler, string, err
 		distDir:    distDir,
 		indexPath:  indexPath,
 		indexHTML:  indexContent,
+		basePath:   basePath,
 		fileServer: http.FileServer(http.Dir(distDir)),
 	}, "", nil
 }
@@ -140,6 +141,7 @@ type webUIHandler struct {
 	distDir    string
 	indexPath  string
 	indexHTML  []byte
+	basePath   string
 	fileServer http.Handler
 }
 
@@ -168,6 +170,7 @@ func (h *webUIHandler) ServeHTTP(writer http.ResponseWriter, request *http.Reque
 		http.NotFound(writer, request)
 		return
 	case err == nil:
+		writer.Header().Set("Cache-Control", "public, max-age=31536000, immutable")
 		h.fileServer.ServeHTTP(writer, request)
 		return
 	case !os.IsNotExist(err):
@@ -182,12 +185,18 @@ func (h *webUIHandler) ServeHTTP(writer http.ResponseWriter, request *http.Reque
 }
 
 func (h *webUIHandler) serveIndex(writer http.ResponseWriter, request *http.Request) {
+	indexHTML := h.indexHTML
+	if fresh, err := buildServedIndexHTML(h.indexPath, h.basePath); err == nil {
+		indexHTML = fresh
+	}
+
 	writer.Header().Set("Content-Type", "text/html; charset=utf-8")
+	writer.Header().Set("Cache-Control", "no-cache")
 	writer.WriteHeader(http.StatusOK)
 	if request.Method == http.MethodHead {
 		return
 	}
-	_, _ = writer.Write(h.indexHTML)
+	_, _ = writer.Write(indexHTML)
 }
 
 func newPlaceholderWebUIHandler(basePath string) http.Handler {
@@ -249,6 +258,18 @@ func injectWebUIRuntimeConfig(indexHTML []byte, basePath string) []byte {
 
 	bootstrap := `<base href="` + baseHref + `"><script>window.__FRPS_WEBUI_BASE_PATH__=` + string(basePathJSON) + `;</script>`
 	content := string(indexHTML)
+	lower := strings.ToLower(content)
+
+	// The base tag must appear before any relative asset URL, otherwise deep
+	// links such as /settings/timeouts resolve assets against /settings/.
+	for _, marker := range []string{"<head>", "<head "} {
+		if idx := strings.Index(lower, marker); idx >= 0 {
+			if end := strings.Index(lower[idx:], ">"); end >= 0 {
+				insertAt := idx + end + 1
+				return []byte(content[:insertAt] + bootstrap + content[insertAt:])
+			}
+		}
+	}
 
 	switch {
 	case strings.Contains(content, "</head>"):

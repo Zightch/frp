@@ -7,7 +7,6 @@ import (
 	"strings"
 	"time"
 
-	"github.com/zightch/frp/frps/internal/proxygroups"
 	"github.com/zightch/frp/frps/internal/storage"
 	"github.com/zightch/frp/frps/internal/system"
 )
@@ -27,10 +26,6 @@ func decodeProxyGroupRow(row storage.Row) (ProxyGroupView, error) {
 	}
 	item.Name = rowString(row, "name")
 	item.ClientID = rowString(row, "client_id")
-	item.ControlTransportSecurity = string(proxygroups.NormalizeControlTransportSecurity(rowString(row, "control_transport_security")))
-	if item.ControlTransportSecurity == "" {
-		item.ControlTransportSecurity = string(proxygroups.DefaultControlTransportSecurity())
-	}
 	item.CreatedAt = rowTimeString(row, "created_at")
 	item.UpdatedAt = rowTimeString(row, "updated_at")
 	return item, nil

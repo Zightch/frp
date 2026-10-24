@@ -8,14 +8,11 @@ import (
 	"path"
 	"path/filepath"
 	"strings"
-	"time"
 )
 
 const (
 	defaultControlListenAddr    = "0.0.0.0:7000"
 	defaultManagementListenAddr = "127.0.0.1:7080"
-	defaultReadHeaderTimeout    = "5s"
-	defaultShutdownTimeout      = "10s"
 	defaultLogLevel             = "info"
 	defaultLogFormat            = "text"
 	defaultDatabaseType         = "sqlite"
@@ -26,8 +23,6 @@ const (
 type Config struct {
 	ControlListenAddr    string         `json:"control_listen_addr"`
 	ManagementListenAddr string         `json:"management_listen_addr"`
-	ReadHeaderTimeout    string         `json:"read_header_timeout"`
-	ShutdownTimeout      string         `json:"shutdown_timeout"`
 	Database             DatabaseConfig `json:"database"`
 	WebUI                WebUIConfig    `json:"webui"`
 	Log                  LogConfig      `json:"log"`
@@ -53,8 +48,6 @@ func Default() Config {
 	return Config{
 		ControlListenAddr:    defaultControlListenAddr,
 		ManagementListenAddr: defaultManagementListenAddr,
-		ReadHeaderTimeout:    defaultReadHeaderTimeout,
-		ShutdownTimeout:      defaultShutdownTimeout,
 		Database: DatabaseConfig{
 			Type: defaultDatabaseType,
 			Path: defaultDatabasePath,
@@ -104,8 +97,6 @@ func Load(path string) (Config, error) {
 func (c *Config) Validate() error {
 	c.ControlListenAddr = strings.TrimSpace(c.ControlListenAddr)
 	c.ManagementListenAddr = strings.TrimSpace(c.ManagementListenAddr)
-	c.ReadHeaderTimeout = strings.TrimSpace(c.ReadHeaderTimeout)
-	c.ShutdownTimeout = strings.TrimSpace(c.ShutdownTimeout)
 	c.Database.Type = strings.ToLower(strings.TrimSpace(c.Database.Type))
 	c.Database.DSN = strings.TrimSpace(c.Database.DSN)
 	c.Database.Path = strings.TrimSpace(c.Database.Path)
@@ -125,12 +116,6 @@ func (c *Config) Validate() error {
 	}
 	if err := validateListenAddr(c.ManagementListenAddr); err != nil {
 		return fmt.Errorf("management_listen_addr: %w", err)
-	}
-	if _, err := time.ParseDuration(c.ReadHeaderTimeout); err != nil {
-		return fmt.Errorf("read_header_timeout: %w", err)
-	}
-	if _, err := time.ParseDuration(c.ShutdownTimeout); err != nil {
-		return fmt.Errorf("shutdown_timeout: %w", err)
 	}
 	if err := c.Database.Validate(); err != nil {
 		return fmt.Errorf("database: %w", err)
@@ -207,16 +192,6 @@ func NormalizeWebUIPathPrefix(value string) (string, error) {
 		return "", fmt.Errorf("must not overlap reserved health check paths")
 	}
 	return normalized, nil
-}
-
-func (c Config) ReadHeaderTimeoutDuration() time.Duration {
-	duration, _ := time.ParseDuration(c.ReadHeaderTimeout)
-	return duration
-}
-
-func (c Config) ShutdownTimeoutDuration() time.Duration {
-	duration, _ := time.ParseDuration(c.ShutdownTimeout)
-	return duration
 }
 
 func (c *DatabaseConfig) Validate() error {

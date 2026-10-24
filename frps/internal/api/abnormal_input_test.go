@@ -7,7 +7,6 @@ import (
 	"strconv"
 	"strings"
 	"testing"
-	"time"
 
 	"github.com/zightch/frp/frps/internal/system"
 )
@@ -19,7 +18,7 @@ func TestCreateTunnelRejectsInvalidInputMatrix(t *testing.T) {
 	server, err := NewServer(
 		Options{
 			Addr:              "127.0.0.1:7080",
-			ReadHeaderTimeout: 5 * time.Second,
+			
 			Store:             store,
 			Network: staticSnapshotReader{
 				snapshot: system.Snapshot{
@@ -222,7 +221,7 @@ func TestTunnelStatusesDisableCombinationsDoNotParticipateInConflicts(t *testing
 	server, err := NewServer(
 		Options{
 			Addr:              "127.0.0.1:7080",
-			ReadHeaderTimeout: 5 * time.Second,
+			
 			Store:             store,
 			Network: staticSnapshotReader{
 				snapshot: system.Snapshot{
@@ -293,7 +292,7 @@ func TestRatePolicyRejectsInvalidInputMatrix(t *testing.T) {
 	server, err := NewServer(
 		Options{
 			Addr:              "127.0.0.1:7080",
-			ReadHeaderTimeout: 5 * time.Second,
+			
 			Store:             store,
 			Auth:              manager,
 		},
@@ -377,7 +376,7 @@ func TestUpdateBoundTunnelToRangeRequiresUnbind(t *testing.T) {
 	server, err := NewServer(
 		Options{
 			Addr:              "127.0.0.1:7080",
-			ReadHeaderTimeout: 5 * time.Second,
+			
 			Store:             store,
 			Network: staticSnapshotReader{
 				snapshot: system.Snapshot{

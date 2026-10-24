@@ -20,6 +20,7 @@ import (
 	authn "github.com/zightch/frp/frps/internal/auth"
 	"github.com/zightch/frp/frps/internal/config"
 	"github.com/zightch/frp/frps/internal/settings/entrycerts"
+	"github.com/zightch/frp/frps/internal/settings/timeouts"
 	"github.com/zightch/frp/frps/internal/storage"
 	"github.com/zightch/frp/frps/internal/system"
 	"github.com/zightch/frp/frps/internal/testhooks"
@@ -27,7 +28,7 @@ import (
 
 type Options struct {
 	Addr              string
-	ReadHeaderTimeout time.Duration
+	Timeouts          *timeouts.Provider
 	Store             *storage.SQL
 	Network           system.SnapshotReader
 	RuntimeRefresher  GroupRuntimeRefresher
@@ -36,6 +37,7 @@ type Options struct {
 	WebUIDistDir      string
 	WebUIPathPrefix   string
 	ControlTLSRuntime ControlTLSRuntime
+	TimeoutSettings   *timeouts.Service
 }
 
 type GroupRuntimeRefresher interface {
@@ -52,16 +54,16 @@ type ControlTLSRuntime interface {
 }
 
 type Server struct {
-	logger            *slog.Logger
-	startedAt         time.Time
-	version           string
-	auth              *authn.Manager
-	webui             http.Handler
-	webuiPath         string
-	handler           http.Handler
-	addr              string
-	readHeaderTimeout time.Duration
-	controlTLS        ControlTLSRuntime
+	logger     *slog.Logger
+	startedAt  time.Time
+	version    string
+	auth       *authn.Manager
+	webui      http.Handler
+	webuiPath  string
+	handler    http.Handler
+	addr       string
+	timeouts   *timeouts.Provider
+	controlTLS ControlTLSRuntime
 
 	mu      sync.RWMutex
 	visible bool
@@ -76,8 +78,6 @@ type Server struct {
 	webuiHTTPSEnabled   bool
 	webuiTLSCertificate *tls.Certificate
 }
-
-const managementReloadTimeout = 5 * time.Second
 
 func NewServer(options Options, logger *slog.Logger, version string) (*Server, error) {
 	webuiPathPrefix, err := config.NormalizeWebUIPathPrefix(options.WebUIPathPrefix)
@@ -98,17 +98,17 @@ func NewServer(options Options, logger *slog.Logger, version string) (*Server, e
 	}
 
 	srv := &Server{
-		logger:            logger,
-		startedAt:         time.Now().UTC(),
-		version:           version,
-		auth:              options.Auth,
-		webui:             webuiHandler,
-		webuiPath:         webuiPathPrefix,
-		addr:              options.Addr,
-		readHeaderTimeout: options.ReadHeaderTimeout,
-		controlTLS:        options.ControlTLSRuntime,
-		reloadCh:          make(chan struct{}, 1),
-		shutdownCh:        make(chan struct{}),
+		logger:     logger,
+		startedAt:  time.Now().UTC(),
+		version:    version,
+		auth:       options.Auth,
+		webui:      webuiHandler,
+		webuiPath:  webuiPathPrefix,
+		addr:       options.Addr,
+		timeouts:   options.Timeouts,
+		controlTLS: options.ControlTLSRuntime,
+		reloadCh:   make(chan struct{}, 1),
+		shutdownCh: make(chan struct{}),
 	}
 
 	apiMux := http.NewServeMux()
@@ -144,10 +144,14 @@ func NewServer(options Options, logger *slog.Logger, version string) (*Server, e
 
 	entryCertificateService := apisettings.NewService(apisettings.Options{
 		Store:             options.Store,
-		TLSRequiredGroups: groupConfigService,
 		Runtime:           srv,
 	})
 	apisettings.NewHandler(entryCertificateService, srv.requireManagementSession).RegisterRoutes(apiMux)
+
+	timeoutSettingsService := apisettings.NewTimeoutsService(apisettings.TimeoutsOptions{
+		Service: options.TimeoutSettings,
+	})
+	apisettings.NewTimeoutsHandler(timeoutSettingsService, srv.requireManagementSession).RegisterRoutes(apiMux)
 
 	srv.handler = srv.loggingMiddleware(newAPIWebUIHandler(apiMux, srv.webui, webuiPathPrefix))
 
@@ -400,7 +404,7 @@ func (s *Server) openManagementListener() (*http.Server, net.Listener, bool, err
 	httpServer := &http.Server{
 		Addr:              s.addr,
 		Handler:           s.handler,
-		ReadHeaderTimeout: s.readHeaderTimeout,
+		ReadHeaderTimeout: s.timeouts.Current().HTTPReadHeader,
 	}
 
 	httpsEnabled := s.webuiHTTPSState()
@@ -431,9 +435,10 @@ func (s *Server) shutdownActiveManagementServer(reloading bool) error {
 		return nil
 	}
 
-	timeout := managementReloadTimeout
+	values := s.timeouts.Current()
+	timeout := values.ManagementReload
 	if !reloading {
-		timeout = 10 * time.Second
+		timeout = values.Shutdown
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), timeout)
 	defer cancel()

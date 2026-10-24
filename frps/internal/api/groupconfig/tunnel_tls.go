@@ -7,7 +7,7 @@ import (
 	"fmt"
 	"strings"
 
-	"github.com/zightch/frp/frps/internal/proxygroups"
+	"github.com/zightch/frp/frps/internal/settings/entrycerts"
 )
 
 type tunnelTLSMode string
@@ -164,18 +164,21 @@ func mapTunnelTLSAssetError(field, want string, err error) error {
 	}
 }
 
-func tunnelMutationWarnings(group ProxyGroupView, tunnel normalizedTunnel) []string {
-	if proxygroups.NormalizeControlTransportSecurity(group.ControlTransportSecurity) != proxygroups.ControlTransportSecurityPlain {
-		return nil
-	}
+func (s *Service) tunnelMutationWarnings(ctx context.Context, tunnel normalizedTunnel) []string {
 	if tunnel.BackendTLSMode == tunnelTLSModeOff {
 		return nil
 	}
 	if tunnel.BackendTLSClientCertAssetID == nil && len(tunnel.BackendTLSCAAssetIDs) == 0 {
 		return nil
 	}
+	if s != nil && s.entryCerts != nil {
+		enabled, err := s.entryCerts.IsEnabled(ctx, entrycerts.UsageTypeFrpcTLS)
+		if err == nil && enabled {
+			return nil
+		}
+	}
 	return []string{
-		"当前分组 control_transport_security=plain，backend TLS 证书或 CA 会通过明文控制连接下发给 frpc，建议改为 tls_required。",
+		"当前控制端口未启用 TLS，backend TLS 证书或 CA 会通过明文控制连接下发给 frpc，建议在证书资产中启用 frpc_tls。",
 	}
 }
 

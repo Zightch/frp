@@ -10,7 +10,8 @@ const route = useRoute()
 const router = useRouter()
 
 const tabs = [
-  { name: 'SettingsEntryCertificates', label: '入口证书' }
+  { name: 'SettingsEntryCertificates', label: '入口证书' },
+  { name: 'SettingsTimeouts', label: '超时设置' }
 ]
 
 const activeTab = computed(() => {

@@ -50,8 +50,8 @@ type RuntimeWriteStoppedFunc func(error) bool
 type Handler struct {
 	Clock               Clock
 	Scheduler           clock.Scheduler
-	IdleTimeout         time.Duration
-	IdleSweep           time.Duration
+	IdleTimeout         func() time.Duration
+	IdleSweep           func() time.Duration
 	RuntimeWriteStopped RuntimeWriteStoppedFunc
 }
 
@@ -209,7 +209,7 @@ func (h Handler) ServeIdleCleanup(parent context.Context, writer FrameWriter, lo
 		cancel()
 	}()
 
-	task := h.Scheduler.Every(ctx, "control.udp_idle_cleanup", h.idleSweep(), func(ctx context.Context, now time.Time) {
+	task := h.Scheduler.EveryDynamic(ctx, "control.udp_idle_cleanup", h.idleSweep, func(ctx context.Context, now time.Time) {
 		if err := h.CleanupIdleSessions(writer, logger, session, now.UTC()); err != nil && logger != nil {
 			logger.Warn("udp session idle cleanup failed", "error", err)
 		}
@@ -344,15 +344,19 @@ func (h Handler) now() time.Time {
 }
 
 func (h Handler) idleTimeout() time.Duration {
-	if h.IdleTimeout > 0 {
-		return h.IdleTimeout
+	if h.IdleTimeout != nil {
+		if timeout := h.IdleTimeout(); timeout > 0 {
+			return timeout
+		}
 	}
 	return 30 * time.Second
 }
 
 func (h Handler) idleSweep() time.Duration {
-	if h.IdleSweep > 0 {
-		return h.IdleSweep
+	if h.IdleSweep != nil {
+		if sweep := h.IdleSweep(); sweep > 0 {
+			return sweep
+		}
 	}
 	return time.Second
 }

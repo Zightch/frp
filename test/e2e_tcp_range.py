@@ -675,8 +675,6 @@ def write_frps_config(config_path: Path, db_path: Path, ports: Ports, log_level:
     config = {
         "control_listen_addr": f"127.0.0.1:{ports.control}",
         "management_listen_addr": f"127.0.0.1:{ports.management}",
-        "read_header_timeout": "5s",
-        "shutdown_timeout": "10s",
         "database": {
             "type": "sqlite",
             "path": "./frps.db",

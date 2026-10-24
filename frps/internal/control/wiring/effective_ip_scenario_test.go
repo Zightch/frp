@@ -64,10 +64,7 @@ func TestServerScenarioRejectsInitialInvalidEffectiveIPWithoutLeakingSessionStat
 					},
 				},
 			},
-			ReadTimeout:       time.Second,
-			WriteTimeout:      time.Second,
-			ChallengeTTL:      5 * time.Second,
-			HeartbeatInterval: 2 * time.Second,
+			Timeouts: testTimeouts(standardTimeouts()),
 			Network: staticSnapshotReader{
 				snapshot: system.Snapshot{
 					AvailableIPs: []system.IPAddress{

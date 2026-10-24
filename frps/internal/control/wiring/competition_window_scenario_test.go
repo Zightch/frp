@@ -1458,8 +1458,8 @@ func authenticateScriptedServerSession(
 	}
 
 	authFinishBody, err := protocol.MarshalAuthFinish(protocol.AuthFinish{
-		ChallengeID: challenge.ChallengeID,
-		Response:    protocol.ChallengeResponse(tokenHash, challenge.Nonce),
+		Token: challenge.Token,
+		Proof: protocol.ComputeAuthProof(tokenHash, challenge.Salt),
 	})
 	if err != nil {
 		t.Fatalf("marshal auth.finish: %v", err)

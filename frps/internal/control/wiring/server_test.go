@@ -62,10 +62,7 @@ func TestServerAuthenticateAndHeartbeat(t *testing.T) {
 					},
 				},
 			},
-			ReadTimeout:       time.Second,
-			WriteTimeout:      time.Second,
-			ChallengeTTL:      5 * time.Second,
-			HeartbeatInterval: 2 * time.Second,
+			Timeouts: testTimeouts(standardTimeouts()),
 		},
 		slog.New(slog.NewTextHandler(io.Discard, nil)),
 		"test-server",
@@ -117,10 +114,9 @@ func TestServerAuthenticateAndHeartbeat(t *testing.T) {
 		t.Fatalf("unmarshal auth.challenge: %v", err)
 	}
 
-	response := protocol.ChallengeResponse(tokenHash, challenge.Nonce)
 	authFinishBody, err := protocol.MarshalAuthFinish(protocol.AuthFinish{
-		ChallengeID: challenge.ChallengeID,
-		Response:    response,
+		Token: challenge.Token,
+		Proof: protocol.ComputeAuthProof(tokenHash, challenge.Salt),
 	})
 	if err != nil {
 		t.Fatalf("marshal auth.finish: %v", err)
@@ -231,10 +227,7 @@ func TestServerForwardsTCPStream(t *testing.T) {
 					},
 				},
 			},
-			ReadTimeout:       time.Second,
-			WriteTimeout:      time.Second,
-			ChallengeTTL:      5 * time.Second,
-			HeartbeatInterval: 2 * time.Second,
+			Timeouts: testTimeouts(standardTimeouts()),
 		},
 		slog.New(slog.NewTextHandler(io.Discard, nil)),
 		"test-server",
@@ -358,10 +351,7 @@ func TestServerForwardsPublicUDPDatagramsAndReusesSession(t *testing.T) {
 					},
 				},
 			},
-			ReadTimeout:       time.Second,
-			WriteTimeout:      time.Second,
-			ChallengeTTL:      5 * time.Second,
-			HeartbeatInterval: 2 * time.Second,
+			Timeouts: testTimeouts(standardTimeouts()),
 		},
 		slog.New(slog.NewTextHandler(io.Discard, nil)),
 		"test-server",
@@ -404,7 +394,7 @@ func TestServerForwardsPublicUDPDatagramsAndReusesSession(t *testing.T) {
 	if openMessage.ClientAddr.Port != uint16(localAddr.Port) {
 		t.Fatalf("unexpected udp.open client port: %d", openMessage.ClientAddr.Port)
 	}
-	if openMessage.IdleTimeoutMs != uint32(defaultUDPIdleTimeout/time.Millisecond) {
+	if openMessage.IdleTimeoutMs != uint32(testUDPIdleTimeout/time.Millisecond) {
 		t.Fatalf("unexpected udp.open idle timeout: %d", openMessage.IdleTimeoutMs)
 	}
 
@@ -469,7 +459,7 @@ func TestServerCleansUpIdleUDPSessionAndNotifiesClient(t *testing.T) {
 	remotePort := freeUDPPort(t)
 	server := NewServer(
 		Options{
-			WriteTimeout: time.Second,
+			Timeouts: testTimeouts(withControlTimeouts(5*time.Second, time.Second)),
 		},
 		slog.New(slog.NewTextHandler(io.Discard, nil)),
 		"test-server",
@@ -526,7 +516,7 @@ func TestServerCleansUpIdleUDPSessionAndNotifiesClient(t *testing.T) {
 	if udpSession == nil {
 		t.Fatal("expected udp session to exist")
 	}
-	udpSession.Touch(time.Now().Add(-defaultUDPIdleTimeout - 2*time.Second))
+	udpSession.Touch(time.Now().Add(-testUDPIdleTimeout - 2*time.Second))
 
 	closeFrame, err := readMessageWithin(clientConn, 2*time.Second)
 	if err != nil {
@@ -560,7 +550,7 @@ func TestServerEnsureTunnelListenersUsesGroupEffectiveIP(t *testing.T) {
 	remotePort := freeTCPPort(t)
 	server := NewServer(
 		Options{
-			WriteTimeout: time.Second,
+			Timeouts: testTimeouts(withControlTimeouts(5*time.Second, time.Second)),
 			Network: staticSnapshotReader{
 				snapshot: system.Snapshot{
 					AvailableIPs: []system.IPAddress{
@@ -625,7 +615,7 @@ func TestServerEnsureTunnelListenersRejectsMissingLocalEffectiveIP(t *testing.T)
 	remotePort := freeTCPPort(t)
 	server := NewServer(
 		Options{
-			WriteTimeout: time.Second,
+			Timeouts: testTimeouts(withControlTimeouts(5*time.Second, time.Second)),
 			Network: staticSnapshotReader{
 				snapshot: system.Snapshot{
 					AvailableIPs: []system.IPAddress{
@@ -676,7 +666,7 @@ func TestServerEnsureTunnelListenersRejectsMissingLocalEffectiveIP(t *testing.T)
 func TestServerResolveGroupEffectiveIPAllowsSpecialIPv6WithoutSnapshot(t *testing.T) {
 	server := NewServer(
 		Options{
-			WriteTimeout: time.Second,
+			Timeouts: testTimeouts(withControlTimeouts(5*time.Second, time.Second)),
 		},
 		slog.New(slog.NewTextHandler(io.Discard, nil)),
 		"test-server",
@@ -735,7 +725,7 @@ func TestServerListenAndServeCompletesInitialRuntimeScanBeforeOpeningControlList
 					},
 				},
 			},
-			RuntimeScanPoll: time.Hour,
+			Timeouts: testTimeouts(withRuntimeScanPoll(time.Hour)),
 		},
 		slog.New(slog.NewTextHandler(io.Discard, nil)),
 		"test-server",
@@ -834,10 +824,7 @@ func TestServerStartsTunnelListenerOnlyAfterConfigAckAndStopsOnShutdown(t *testi
 					},
 				},
 			},
-			ReadTimeout:       time.Second,
-			WriteTimeout:      time.Second,
-			ChallengeTTL:      5 * time.Second,
-			HeartbeatInterval: 2 * time.Second,
+			Timeouts: testTimeouts(standardTimeouts()),
 		},
 		slog.New(slog.NewTextHandler(io.Discard, nil)),
 		"test-server",
@@ -925,10 +912,7 @@ func TestServerClosesPublicTCPConnectionWhenNoIdleWorkConn(t *testing.T) {
 					},
 				},
 			},
-			ReadTimeout:       time.Second,
-			WriteTimeout:      time.Second,
-			ChallengeTTL:      5 * time.Second,
-			HeartbeatInterval: 2 * time.Second,
+			Timeouts: testTimeouts(standardTimeouts()),
 		},
 		slog.New(slog.NewTextHandler(io.Discard, nil)),
 		"test-server",
@@ -1024,10 +1008,7 @@ func TestServerRejectsInitialConfigAckWhenEffectiveIPIsNotCurrentLocalIP(t *test
 					},
 				},
 			},
-			ReadTimeout:       time.Second,
-			WriteTimeout:      time.Second,
-			ChallengeTTL:      5 * time.Second,
-			HeartbeatInterval: 2 * time.Second,
+			Timeouts: testTimeouts(standardTimeouts()),
 			Network: staticSnapshotReader{
 				snapshot: system.Snapshot{
 					AvailableIPs: []system.IPAddress{
@@ -1156,10 +1137,7 @@ func TestServerStartsListenersForEnabledTCPRangeTunnelAndUsesMatchedRemotePort(t
 					},
 				},
 			},
-			ReadTimeout:       time.Second,
-			WriteTimeout:      time.Second,
-			ChallengeTTL:      5 * time.Second,
-			HeartbeatInterval: 2 * time.Second,
+			Timeouts: testTimeouts(standardTimeouts()),
 		},
 		slog.New(slog.NewTextHandler(io.Discard, nil)),
 		"test-server",
@@ -1301,10 +1279,7 @@ func TestServerStartsListenersForEnabledUDPRangeTunnelAndUsesMatchedRemotePort(t
 					},
 				},
 			},
-			ReadTimeout:       time.Second,
-			WriteTimeout:      time.Second,
-			ChallengeTTL:      5 * time.Second,
-			HeartbeatInterval: 2 * time.Second,
+			Timeouts: testTimeouts(standardTimeouts()),
 		},
 		slog.New(slog.NewTextHandler(io.Discard, nil)),
 		"test-server",
@@ -1423,8 +1398,7 @@ func TestServerRejectsInvalidToken(t *testing.T) {
 	server := NewServer(
 		Options{
 			Repository:   stubRepository{err: ErrGroupNotFound},
-			ReadTimeout:  time.Second,
-			WriteTimeout: time.Second,
+			Timeouts: testTimeouts(withControlTimeouts(time.Second, time.Second)),
 		},
 		slog.New(slog.NewTextHandler(io.Discard, nil)),
 		"test-server",
@@ -1451,16 +1425,41 @@ func TestServerRejectsInvalidToken(t *testing.T) {
 
 	var tokenID [16]byte
 	copy(tokenID[:], []byte("token-id-1234567"))
-	helloBody, err := protocol.MarshalTransportClientHello(protocol.TransportClientHello{
-		ClientID: tokenID,
+	performTransportHello(t, clientConn, tokenID)
+
+	authBeginBody, err := protocol.MarshalAuthBegin(protocol.AuthBegin{
+		ClientID:      tokenID,
+		ClientVersion: "test-client",
+		Hostname:      "node-1",
+		OS:            protocol.OSLinux,
+		Arch:          protocol.ArchAMD64,
 	})
 	if err != nil {
-		t.Fatalf("marshal transport.client_hello: %v", err)
+		t.Fatalf("marshal auth.begin: %v", err)
 	}
 	writeMessage(t, clientConn, protocol.Frame{
-		Type:      protocol.TypeTransportClientHello,
-		RequestID: 1,
-		Body:      helloBody,
+		Type:      protocol.TypeAuthBegin,
+		RequestID: 2,
+		Body:      authBeginBody,
+	})
+
+	// An unknown client must still receive a challenge so the failure is indistinguishable.
+	challengeFrame := readMessage(t, clientConn)
+	if challengeFrame.Type != protocol.TypeAuthChallenge {
+		t.Fatalf("expected auth.challenge for unknown client, got %s", challengeFrame.Type.String())
+	}
+
+	authFinishBody, err := protocol.MarshalAuthFinish(protocol.AuthFinish{
+		Token: []byte("bogus-token"),
+		Proof: [64]byte{1, 2, 3},
+	})
+	if err != nil {
+		t.Fatalf("marshal auth.finish: %v", err)
+	}
+	writeMessage(t, clientConn, protocol.Frame{
+		Type:      protocol.TypeAuthFinish,
+		RequestID: 3,
+		Body:      authFinishBody,
 	})
 
 	errorFrame := readMessage(t, clientConn)
@@ -1471,7 +1470,7 @@ func TestServerRejectsInvalidToken(t *testing.T) {
 	if err != nil {
 		t.Fatalf("unmarshal error frame: %v", err)
 	}
-	if errorBody.ErrorCode != protocol.ErrorCodeAuthInvalidClient {
+	if errorBody.ErrorCode != protocol.ErrorCodeAuthFailed {
 		t.Fatalf("unexpected error code: %d", errorBody.ErrorCode)
 	}
 
@@ -1523,10 +1522,7 @@ func TestServerSameClientReconnectReplacesStaleSession(t *testing.T) {
 					},
 				},
 			},
-			ReadTimeout:       time.Second,
-			WriteTimeout:      time.Second,
-			ChallengeTTL:      5 * time.Second,
-			HeartbeatInterval: 2 * time.Second,
+			Timeouts: testTimeouts(standardTimeouts()),
 		},
 		slog.New(slog.NewTextHandler(io.Discard, nil)),
 		"test-server",
@@ -1580,8 +1576,8 @@ func TestServerSameClientReconnectReplacesStaleSession(t *testing.T) {
 	}
 
 	authFinishBody, err := protocol.MarshalAuthFinish(protocol.AuthFinish{
-		ChallengeID: challenge.ChallengeID,
-		Response:    protocol.ChallengeResponse(tokenHash, challenge.Nonce),
+		Token: challenge.Token,
+		Proof: protocol.ComputeAuthProof(tokenHash, challenge.Salt),
 	})
 	if err != nil {
 		t.Fatalf("marshal auth.finish: %v", err)
@@ -1667,10 +1663,7 @@ func TestServerHandlesUDPControlFramesWithoutEndingSession(t *testing.T) {
 					},
 				},
 			},
-			ReadTimeout:       time.Second,
-			WriteTimeout:      time.Second,
-			ChallengeTTL:      5 * time.Second,
-			HeartbeatInterval: 2 * time.Second,
+			Timeouts: testTimeouts(standardTimeouts()),
 		},
 		slog.New(slog.NewTextHandler(io.Discard, nil)),
 		"test-server",
@@ -2525,7 +2518,7 @@ func TestServerRefreshGroupKeepsSessionAliveWhenEffectiveIPRebindPartiallyConfli
 func TestServerFreezeGroupRuntimeDropsBufferedUDPData(t *testing.T) {
 	server := NewServer(
 		Options{
-			WriteTimeout: time.Second,
+			Timeouts: testTimeouts(withControlTimeouts(5*time.Second, time.Second)),
 		},
 		slog.New(slog.NewTextHandler(io.Discard, nil)),
 		"test-server",
@@ -2553,7 +2546,7 @@ func TestServerFreezeGroupRuntimeDropsBufferedUDPData(t *testing.T) {
 	}
 	remotePort := uint16(listener.LocalAddr().(*net.UDPAddr).Port)
 	clientAddr := &net.UDPAddr{IP: net.ParseIP("127.0.0.1"), Port: 53000}
-	udpSession := newPublicUDPSession(9, tunnel, remotePort, listener, clientAddr, time.Now().UTC())
+	udpSession := newPublicUDPSession(9, tunnel, remotePort, listener, clientAddr, testUDPIdleTimeout, time.Now().UTC())
 
 	session.RuntimeMu.Lock()
 	session.Runtime.Listeners.Started = true
@@ -2652,6 +2645,7 @@ func TestServerRefreshGroupKeepsSessionAliveAfterKeyResetUntilNextLogin(t *testi
 		Options{
 			Repository: repo,
 			Network:    staticSnapshotReader{},
+			Timeouts:   testTimeouts(standardTimeouts()),
 		},
 		slog.New(slog.NewTextHandler(io.Discard, nil)),
 		"test-server",
@@ -2701,10 +2695,10 @@ func TestServerRefreshGroupKeepsSessionAliveAfterKeyResetUntilNextLogin(t *testi
 	waitForInactiveGroupSession(t, server, 1)
 
 	errorBody := authenticateServerSessionExpectError(t, server, tokenID, tokenHash)
-	if errorBody.ErrorCode != protocol.ErrorCodeAuthInvalidClient {
+	if errorBody.ErrorCode != protocol.ErrorCodeAuthFailed {
 		t.Fatalf("unexpected login error code with stale key: %d", errorBody.ErrorCode)
 	}
-	if !strings.Contains(errorBody.Message, "challenge response mismatch") {
+	if !strings.Contains(errorBody.Message, "login failed") {
 		t.Fatalf("unexpected login error message with stale key: %q", errorBody.Message)
 	}
 
@@ -3355,8 +3349,8 @@ func tryAuthenticateServerSession(server *Server, tokenID [16]byte, tokenHash [3
 	}
 
 	authFinishBody, err := protocol.MarshalAuthFinish(protocol.AuthFinish{
-		ChallengeID: challenge.ChallengeID,
-		Response:    protocol.ChallengeResponse(tokenHash, challenge.Nonce),
+		Token: challenge.Token,
+		Proof: protocol.ComputeAuthProof(tokenHash, challenge.Salt),
 	})
 	if err != nil {
 		return fail(fmt.Errorf("marshal auth.finish: %w", err))
@@ -3437,8 +3431,8 @@ func authenticateServerSessionExpectError(t *testing.T, server *Server, tokenID 
 	}
 
 	authFinishBody, err := protocol.MarshalAuthFinish(protocol.AuthFinish{
-		ChallengeID: challenge.ChallengeID,
-		Response:    protocol.ChallengeResponse(tokenHash, challenge.Nonce),
+		Token: challenge.Token,
+		Proof: protocol.ComputeAuthProof(tokenHash, challenge.Salt),
 	})
 	if err != nil {
 		t.Fatalf("marshal auth.finish: %v", err)

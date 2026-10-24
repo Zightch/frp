@@ -225,12 +225,9 @@ func TestServerDirtyEffectiveIPScenariosMarkInitialScanAndRejectInitialLogin(t *
 			store, tokenID, tokenHash := newDirtyEffectiveIPStore(t, tc.effectiveIP)
 			server := NewServer(
 				Options{
-					Store:             store,
-					Network:           staticSnapshotReader{snapshot: tc.snapshot},
-					ReadTimeout:       time.Second,
-					WriteTimeout:      time.Second,
-					ChallengeTTL:      time.Second,
-					HeartbeatInterval: time.Second,
+					Store:    store,
+					Network:  staticSnapshotReader{snapshot: tc.snapshot},
+					Timeouts: testTimeouts(shortTimeouts(time.Second)),
 				},
 				slog.New(slog.NewTextHandler(io.Discard, nil)),
 				"test-server",
@@ -309,10 +306,7 @@ func newConfigAckMatrixServer(t *testing.T) (*Server, [16]byte, [32]byte) {
 					},
 				},
 			},
-			ReadTimeout:       time.Second,
-			WriteTimeout:      time.Second,
-			ChallengeTTL:      time.Second,
-			HeartbeatInterval: time.Second,
+			Timeouts: testTimeouts(shortTimeouts(time.Second)),
 		},
 		slog.New(slog.NewTextHandler(io.Discard, nil)),
 		"test-server",

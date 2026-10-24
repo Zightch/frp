@@ -39,7 +39,7 @@ func (s *Server) observeGroups() []GroupRuntime {
 		return nil
 	}
 
-	ctx, cancel := context.WithTimeout(context.Background(), s.options.ReadTimeout)
+	ctx, cancel := context.WithTimeout(context.Background(), s.timeouts().ControlRead)
 	defer cancel()
 
 	groups, err := s.repo.ListGroupRuntimes(ctx)

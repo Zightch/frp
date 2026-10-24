@@ -294,11 +294,11 @@ func TestSessionStateBindPublicUDPSessionRegistersTunnelRateLimiters(t *testing.
 	session.RuntimeMu.Unlock()
 
 	listener := &rateLimitTestUDPListener{}
-	sessionA, created := session.BindPublicUDPSession(newPublicUDPSession(201, tunnel, 20000, listener, &net.UDPAddr{IP: net.ParseIP("198.51.100.10"), Port: 53000}, time.Now().UTC()), snapshot.Version)
+	sessionA, created := session.BindPublicUDPSession(newPublicUDPSession(201, tunnel, 20000, listener, &net.UDPAddr{IP: net.ParseIP("198.51.100.10"), Port: 53000}, testUDPIdleTimeout, time.Now().UTC()), snapshot.Version)
 	if sessionA == nil || !created {
 		t.Fatal("expected first udp session to register")
 	}
-	sessionB, created := session.BindPublicUDPSession(newPublicUDPSession(202, tunnel, 20000, listener, &net.UDPAddr{IP: net.ParseIP("198.51.100.11"), Port: 53001}, time.Now().UTC()), snapshot.Version)
+	sessionB, created := session.BindPublicUDPSession(newPublicUDPSession(202, tunnel, 20000, listener, &net.UDPAddr{IP: net.ParseIP("198.51.100.11"), Port: 53001}, testUDPIdleTimeout, time.Now().UTC()), snapshot.Version)
 	if sessionB == nil || !created {
 		t.Fatal("expected second udp session to register")
 	}
@@ -348,11 +348,11 @@ func TestSessionStateBindPublicUDPSessionRegistersSharedPolicyAcrossTunnels(t *t
 	session.RuntimeMu.Unlock()
 
 	listener := &rateLimitTestUDPListener{}
-	sessionA, created := session.BindPublicUDPSession(newPublicUDPSession(201, tunnelA, 20000, listener, &net.UDPAddr{IP: net.ParseIP("198.51.100.10"), Port: 53000}, time.Now().UTC()), snapshot.Version)
+	sessionA, created := session.BindPublicUDPSession(newPublicUDPSession(201, tunnelA, 20000, listener, &net.UDPAddr{IP: net.ParseIP("198.51.100.10"), Port: 53000}, testUDPIdleTimeout, time.Now().UTC()), snapshot.Version)
 	if sessionA == nil || !created {
 		t.Fatal("expected first shared udp session to register")
 	}
-	sessionB, created := session.BindPublicUDPSession(newPublicUDPSession(202, tunnelB, 20001, listener, &net.UDPAddr{IP: net.ParseIP("198.51.100.11"), Port: 53001}, time.Now().UTC()), snapshot.Version)
+	sessionB, created := session.BindPublicUDPSession(newPublicUDPSession(202, tunnelB, 20001, listener, &net.UDPAddr{IP: net.ParseIP("198.51.100.11"), Port: 53001}, testUDPIdleTimeout, time.Now().UTC()), snapshot.Version)
 	if sessionB == nil || !created {
 		t.Fatal("expected second shared udp session to register")
 	}
@@ -411,7 +411,7 @@ func TestSessionStateSharedPolicyReusesLimiterPairAcrossSessionsAndProtocols(t *
 	}
 
 	listener := &rateLimitTestUDPListener{}
-	boundUDPSession, created := udpSession.BindPublicUDPSession(newPublicUDPSession(201, udpTunnel, 20001, listener, &net.UDPAddr{IP: net.ParseIP("198.51.100.20"), Port: 53020}, time.Now().UTC()), 4)
+	boundUDPSession, created := udpSession.BindPublicUDPSession(newPublicUDPSession(201, udpTunnel, 20001, listener, &net.UDPAddr{IP: net.ParseIP("198.51.100.20"), Port: 53020}, testUDPIdleTimeout, time.Now().UTC()), 4)
 	if boundUDPSession == nil || !created {
 		t.Fatal("expected udp shared session to register")
 	}
@@ -574,7 +574,7 @@ func TestSessionStateClosePublicUDPSessionCancelsRateLimitContext(t *testing.T) 
 	session.RuntimeMu.Unlock()
 
 	listener := &rateLimitTestUDPListener{}
-	udpSession, created := session.BindPublicUDPSession(newPublicUDPSession(201, tunnel, 20000, listener, &net.UDPAddr{IP: net.ParseIP("198.51.100.10"), Port: 53000}, time.Now().UTC()), snapshot.Version)
+	udpSession, created := session.BindPublicUDPSession(newPublicUDPSession(201, tunnel, 20000, listener, &net.UDPAddr{IP: net.ParseIP("198.51.100.10"), Port: 53000}, testUDPIdleTimeout, time.Now().UTC()), snapshot.Version)
 	if udpSession == nil || !created {
 		t.Fatal("expected udp session to register")
 	}
@@ -619,7 +619,7 @@ func TestSessionStateFreezeTunnelRuntimeCancelsUDPRateLimitContext(t *testing.T)
 	session.RuntimeMu.Unlock()
 
 	listener := &rateLimitTestUDPListener{}
-	udpSession, created := session.BindPublicUDPSession(newPublicUDPSession(201, tunnel, 20000, listener, &net.UDPAddr{IP: net.ParseIP("198.51.100.10"), Port: 53000}, time.Now().UTC()), snapshot.Version)
+	udpSession, created := session.BindPublicUDPSession(newPublicUDPSession(201, tunnel, 20000, listener, &net.UDPAddr{IP: net.ParseIP("198.51.100.10"), Port: 53000}, testUDPIdleTimeout, time.Now().UTC()), snapshot.Version)
 	if udpSession == nil || !created {
 		t.Fatal("expected udp session to register")
 	}
@@ -662,7 +662,7 @@ func TestSessionStateTakeIdlePublicUDPSessionsSkipsActiveTransfer(t *testing.T) 
 	session.RuntimeMu.Unlock()
 
 	listener := &rateLimitTestUDPListener{}
-	udpSession, created := session.BindPublicUDPSession(newPublicUDPSession(201, tunnel, 20000, listener, &net.UDPAddr{IP: net.ParseIP("198.51.100.10"), Port: 53000}, time.Now().UTC()), snapshot.Version)
+	udpSession, created := session.BindPublicUDPSession(newPublicUDPSession(201, tunnel, 20000, listener, &net.UDPAddr{IP: net.ParseIP("198.51.100.10"), Port: 53000}, testUDPIdleTimeout, time.Now().UTC()), snapshot.Version)
 	if udpSession == nil || !created {
 		t.Fatal("expected udp session to register")
 	}
@@ -671,7 +671,7 @@ func TestSessionStateTakeIdlePublicUDPSessionsSkipsActiveTransfer(t *testing.T) 
 		t.Fatal("expected udp session rate limit context")
 	}
 
-	udpSession.Touch(time.Now().Add(-defaultUDPIdleTimeout - time.Second))
+	udpSession.Touch(time.Now().Add(-testUDPIdleTimeout - time.Second))
 	release := udpSession.BeginTransfer()
 	if idle := session.TakeIdlePublicUDPSessions(time.Now()); len(idle) != 0 {
 		t.Fatalf("expected active transfer to block idle cleanup, got %#v", idle)

@@ -8,7 +8,6 @@ import (
 	"strings"
 	"time"
 
-	"github.com/zightch/frp/frps/internal/proxygroups"
 	"github.com/zightch/frp/frps/internal/settings/entrycerts"
 	"github.com/zightch/frp/frps/internal/storage"
 	"github.com/zightch/frp/frps/pkg/protocol"
@@ -24,7 +23,6 @@ SELECT
 	client_secret_hash,
 	effective_ip,
 	enabled,
-	control_transport_security,
 	updated_at
 FROM proxy_groups
 WHERE id = ?
@@ -47,7 +45,6 @@ SELECT
 	client_secret_hash,
 	effective_ip,
 	enabled,
-	control_transport_security,
 	updated_at
 FROM proxy_groups
 ORDER BY id
@@ -97,10 +94,6 @@ func (r *SQLRepository) decodeGroupRuntimeRow(ctx context.Context, row storage.R
 		return GroupRuntime{}, fmt.Errorf("decode group enabled: %w", err)
 	}
 	group.EffectiveIP = decodeStoredEffectiveIP(rowString(row, "effective_ip"))
-	group.ControlTransportSecurity = proxygroups.NormalizeControlTransportSecurity(rowString(row, "control_transport_security"))
-	if group.ControlTransportSecurity == "" {
-		group.ControlTransportSecurity = proxygroups.DefaultControlTransportSecurity()
-	}
 	if group.ClientSecretHash, err = decodeHex32(rowString(row, "client_secret_hash")); err != nil {
 		return GroupRuntime{}, fmt.Errorf("decode group client secret hash: %w", err)
 	}

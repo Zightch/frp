@@ -29,7 +29,6 @@ func TestHealthEndpoint(t *testing.T) {
 	server, err := NewServer(
 		Options{
 			Addr:              "127.0.0.1:7080",
-			ReadHeaderTimeout: 5 * time.Second,
 			Auth:              newTestAuthManager(t, false),
 		},
 		slog.New(slog.NewTextHandler(io.Discard, nil)),
@@ -77,7 +76,6 @@ func TestAuthInitializationLoginAndSessionEndpoints(t *testing.T) {
 	server, err := NewServer(
 		Options{
 			Addr:              "127.0.0.1:7080",
-			ReadHeaderTimeout: 5 * time.Second,
 			Store:             store,
 			Auth:              manager,
 		},
@@ -300,7 +298,6 @@ func TestAuthLoginRequiresExplicitTakeoverWhenAdministratorOccupied(t *testing.T
 	server, err := NewServer(
 		Options{
 			Addr:              "127.0.0.1:7080",
-			ReadHeaderTimeout: 5 * time.Second,
 			Store:             store,
 			Auth:              manager,
 		},
@@ -366,7 +363,6 @@ func TestAuthTakeoverPageBecomesStaleAfterAdministratorLogsOut(t *testing.T) {
 	server, err := NewServer(
 		Options{
 			Addr:              "127.0.0.1:7080",
-			ReadHeaderTimeout: 5 * time.Second,
 			Store:             store,
 			Auth:              manager,
 		},
@@ -427,7 +423,6 @@ func TestAuthOnlyOneWaitingPageCanTakeOverObservedAdministrator(t *testing.T) {
 	server, err := NewServer(
 		Options{
 			Addr:              "127.0.0.1:7080",
-			ReadHeaderTimeout: 5 * time.Second,
 			Store:             store,
 			Auth:              manager,
 		},
@@ -517,7 +512,6 @@ func TestAuthStateResetsAfterAuthFileDeletion(t *testing.T) {
 	server, err := NewServer(
 		Options{
 			Addr:              "127.0.0.1:7080",
-			ReadHeaderTimeout: 5 * time.Second,
 			Store:             store,
 			Auth:              manager,
 		},
@@ -627,7 +621,6 @@ func TestManagementKeySmokeFlow(t *testing.T) {
 	server, err := NewServer(
 		Options{
 			Addr:              "127.0.0.1:7080",
-			ReadHeaderTimeout: 5 * time.Second,
 			Store:             store,
 			Auth:              manager,
 		},
@@ -810,7 +803,6 @@ func TestProxyGroupEffectiveIPCRUDValidation(t *testing.T) {
 	server, err := NewServer(
 		Options{
 			Addr:              "127.0.0.1:7080",
-			ReadHeaderTimeout: 5 * time.Second,
 			Store:             store,
 			Network: staticSnapshotReader{
 				snapshot: system.Snapshot{
@@ -956,7 +948,6 @@ func TestProxyGroupPatchAllowsPartialUpdateAndRejectsEmptyPatch(t *testing.T) {
 	server, err := NewServer(
 		Options{
 			Addr:              "127.0.0.1:7080",
-			ReadHeaderTimeout: 5 * time.Second,
 			Store:             store,
 			Network: staticSnapshotReader{
 				snapshot: system.Snapshot{
@@ -1045,7 +1036,6 @@ func TestManagementMutationsRefreshAffectedGroups(t *testing.T) {
 	server, err := NewServer(
 		Options{
 			Addr:              "127.0.0.1:7080",
-			ReadHeaderTimeout: 5 * time.Second,
 			Store:             store,
 			Network: staticSnapshotReader{
 				snapshot: system.Snapshot{
@@ -1215,7 +1205,6 @@ func TestRatePolicyCRUDAndBindings(t *testing.T) {
 	server, err := NewServer(
 		Options{
 			Addr:              "127.0.0.1:7080",
-			ReadHeaderTimeout: 5 * time.Second,
 			Store:             store,
 			Network: staticSnapshotReader{
 				snapshot: system.Snapshot{
@@ -1522,7 +1511,6 @@ func TestRatePolicyMutationsRefreshAffectedGroups(t *testing.T) {
 	server, err := NewServer(
 		Options{
 			Addr:              "127.0.0.1:7080",
-			ReadHeaderTimeout: 5 * time.Second,
 			Store:             store,
 			Network: staticSnapshotReader{
 				snapshot: system.Snapshot{
@@ -1726,7 +1714,6 @@ func TestDeletingTunnelOrProxyGroupCleansRatePolicyBindings(t *testing.T) {
 	server, err := NewServer(
 		Options{
 			Addr:              "127.0.0.1:7080",
-			ReadHeaderTimeout: 5 * time.Second,
 			Store:             store,
 			Network: staticSnapshotReader{
 				snapshot: system.Snapshot{
@@ -1913,7 +1900,6 @@ func TestTunnelStatusesIncludeEnabledDisabledConflictAndAbnormal(t *testing.T) {
 	server, err := NewServer(
 		Options{
 			Addr:              "127.0.0.1:7080",
-			ReadHeaderTimeout: 5 * time.Second,
 			Store:             store,
 			Network: staticSnapshotReader{
 				snapshot: system.Snapshot{
@@ -1995,7 +1981,6 @@ func TestTunnelStatusesIncludeWildcardConflict(t *testing.T) {
 	server, err := NewServer(
 		Options{
 			Addr:              "127.0.0.1:7080",
-			ReadHeaderTimeout: 5 * time.Second,
 			Store:             store,
 			Auth:              manager,
 		},
@@ -2054,7 +2039,6 @@ func TestCreateTunnelRejectsSpecificConflict(t *testing.T) {
 	server, err := NewServer(
 		Options{
 			Addr:              "127.0.0.1:7080",
-			ReadHeaderTimeout: 5 * time.Second,
 			Store:             store,
 			Network: staticSnapshotReader{
 				snapshot: system.Snapshot{
@@ -2160,7 +2144,6 @@ func TestCreateTunnelRejectsWildcardConflictAny4Any6(t *testing.T) {
 	server, err := NewServer(
 		Options{
 			Addr:              "127.0.0.1:7080",
-			ReadHeaderTimeout: 5 * time.Second,
 			Store:             store,
 			Auth:              manager,
 		},
@@ -2256,7 +2239,6 @@ func TestCreateTunnelAllowsSpecific4WithAny6(t *testing.T) {
 	server, err := NewServer(
 		Options{
 			Addr:              "127.0.0.1:7080",
-			ReadHeaderTimeout: 5 * time.Second,
 			Store:             store,
 			Network: staticSnapshotReader{
 				snapshot: system.Snapshot{
@@ -2359,7 +2341,6 @@ func TestUpdateProxyGroupRejectsSpecificConflict(t *testing.T) {
 	server, err := NewServer(
 		Options{
 			Addr:              "127.0.0.1:7080",
-			ReadHeaderTimeout: 5 * time.Second,
 			Store:             store,
 			Network: staticSnapshotReader{
 				snapshot: system.Snapshot{
@@ -2475,7 +2456,6 @@ func TestProxyGroupCreateAllowsSpecialIPv6WithoutSnapshot(t *testing.T) {
 	server, err := NewServer(
 		Options{
 			Addr:              "127.0.0.1:7080",
-			ReadHeaderTimeout: 5 * time.Second,
 			Store:             store,
 			Auth:              manager,
 		},
@@ -2551,7 +2531,6 @@ func TestProxyGroupStatusBecomesAbnormalWhenEffectiveIPLeavesSnapshot(t *testing
 	server, err := NewServer(
 		Options{
 			Addr:              "127.0.0.1:7080",
-			ReadHeaderTimeout: 5 * time.Second,
 			Store:             store,
 			Network:           reader,
 			Auth:              manager,
@@ -2631,7 +2610,6 @@ func TestProxyGroupPatchAllowsDisableWhenStoredEffectiveIPIsStale(t *testing.T) 
 	server, err := NewServer(
 		Options{
 			Addr:              "127.0.0.1:7080",
-			ReadHeaderTimeout: 5 * time.Second,
 			Store:             store,
 			Network:           reader,
 			Auth:              manager,
@@ -2706,7 +2684,6 @@ func TestLocalIPsEndpoint(t *testing.T) {
 	server, err := NewServer(
 		Options{
 			Addr:              "127.0.0.1:7080",
-			ReadHeaderTimeout: 5 * time.Second,
 			Store:             store,
 			Network: staticSnapshotReader{
 				snapshot: system.Snapshot{
@@ -2777,7 +2754,6 @@ func TestLocalIPsEndpointReturnsUnavailableWithoutSnapshot(t *testing.T) {
 	server, err := NewServer(
 		Options{
 			Addr:              "127.0.0.1:7080",
-			ReadHeaderTimeout: 5 * time.Second,
 			Store:             store,
 			Auth:              manager,
 		},
@@ -2805,7 +2781,6 @@ func TestWebUIHandlerServesStaticFilesAndSPAFallback(t *testing.T) {
 	server, err := NewServer(
 		Options{
 			Addr:              "127.0.0.1:7080",
-			ReadHeaderTimeout: 5 * time.Second,
 			Auth:              newTestAuthManager(t, false),
 			WebUIDistDir:      newTestWebUIDist(t),
 		},
@@ -2854,7 +2829,6 @@ func TestWebUIHandlerSupportsConfiguredPathPrefix(t *testing.T) {
 	server, err := NewServer(
 		Options{
 			Addr:              "127.0.0.1:7080",
-			ReadHeaderTimeout: 5 * time.Second,
 			Auth:              newTestAuthManager(t, false),
 			WebUIDistDir:      newTestWebUIDist(t),
 			WebUIPathPrefix:   "/ops/frps",
@@ -2940,7 +2914,6 @@ func TestNewServerFallsBackWhenWebUIDistDirMissing(t *testing.T) {
 	server, err := NewServer(
 		Options{
 			Addr:              "127.0.0.1:7080",
-			ReadHeaderTimeout: 5 * time.Second,
 			Auth:              newTestAuthManager(t, false),
 			WebUIDistDir:      filepath.Join(t.TempDir(), "missing-dist"),
 		},
@@ -2973,7 +2946,6 @@ func TestNewServerFallsBackWhenWebUIIndexMissing(t *testing.T) {
 	server, err := NewServer(
 		Options{
 			Addr:              "127.0.0.1:7080",
-			ReadHeaderTimeout: 5 * time.Second,
 			Auth:              newTestAuthManager(t, false),
 			WebUIDistDir:      distDir,
 		},
@@ -3003,7 +2975,6 @@ func TestNewServerRejectsInvalidWebUIDistPath(t *testing.T) {
 	_, err := NewServer(
 		Options{
 			Addr:              "127.0.0.1:7080",
-			ReadHeaderTimeout: 5 * time.Second,
 			Auth:              newTestAuthManager(t, false),
 			WebUIDistDir:      distPath,
 		},
@@ -3028,6 +2999,40 @@ func newTestStore(t *testing.T) *storage.SQL {
 	}
 
 	return store
+}
+
+func TestWebUIHandlerInjectsBaseBeforeAssetReferences(t *testing.T) {
+	server, err := NewServer(
+		Options{
+			Addr:         "127.0.0.1:7080",
+			Auth:         newTestAuthManager(t, false),
+			WebUIDistDir: newTestWebUIDist(t),
+		},
+		slog.New(slog.NewTextHandler(io.Discard, nil)),
+		"test",
+	)
+	if err != nil {
+		t.Fatalf("new server: %v", err)
+	}
+
+	recorder := httptest.NewRecorder()
+	server.Handler().ServeHTTP(recorder, httptest.NewRequest(http.MethodGet, "/settings/timeouts", nil))
+	if recorder.Code != http.StatusOK {
+		t.Fatalf("unexpected deep link status: %d body=%s", recorder.Code, recorder.Body.String())
+	}
+
+	body := recorder.Body.Bytes()
+	baseIndex := bytes.Index(body, []byte(`<base href="/">`))
+	assetIndex := bytes.Index(body, []byte(`./assets/app.js`))
+	if baseIndex < 0 {
+		t.Fatalf("expected base href in body: %s", body)
+	}
+	if assetIndex < 0 {
+		t.Fatalf("expected asset reference in body: %s", body)
+	}
+	if baseIndex > assetIndex {
+		t.Fatalf("expected base href before asset reference, base=%d asset=%d", baseIndex, assetIndex)
+	}
 }
 
 func newTestWebUIDist(t *testing.T) string {

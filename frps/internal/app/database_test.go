@@ -127,7 +127,6 @@ CREATE TABLE proxy_groups (
 	client_secret_hash TEXT NOT NULL,
 	effective_ip TEXT NOT NULL,
 	enabled INTEGER NOT NULL DEFAULT 1,
-	control_transport_security TEXT NOT NULL DEFAULT 'plain',
 	created_at TEXT NOT NULL,
 	updated_at TEXT NOT NULL
 )`)
@@ -202,7 +201,6 @@ CREATE TABLE proxy_groups (
 	client_secret_hash TEXT NOT NULL,
 	effective_ip TEXT NOT NULL,
 	enabled INTEGER NOT NULL DEFAULT 1,
-	control_transport_security TEXT NOT NULL DEFAULT 'plain',
 	created_at TEXT NOT NULL,
 	updated_at TEXT NOT NULL
 );

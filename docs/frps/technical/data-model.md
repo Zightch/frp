@@ -21,7 +21,6 @@
 - `client_secret_hash`
 - `effective_ip`
 - `enabled`
-- `control_transport_security`
 - `created_at`
 - `updated_at`
 
@@ -32,7 +31,6 @@
 - `client_secret_hash`
 - `effective_ip`
 - `enabled`
-- `control_transport_security`
 - `updated_at`
 
 `effective_ip` 为非空字符串。除具体本机地址及 `0.0.0.0`、`::` 外，特殊值 `any` 表示双栈监听；运行时会将其展开为一个 IPv4 wildcard listener 和一个 IPv6 wildcard listener，不依赖单个 IPv6 socket 的 dual-stack 默认行为。
@@ -228,6 +226,6 @@
 
 - `frps` 监听侧 TLS 材料不下发给 `frpc`，而是按 tunnel id 在 `frps` 本地解析
 - `frpc` backend TLS 所需 CA / client cert 会从这张绑定表解析后投影进 `ConfigSnapshot.Tunnels`
-- `frpc` 登录连接的“某个 `proxy_group` 是否要求 TLS”仍不属于这张表，而是进入 `proxy_groups.control_transport_security = plain | tls_required`
+- 控制端口 TLS 是全局 `frpc_tls` 入口证书的启用状态，不属于 `proxy_groups` 或隧道表字段
 
 详见 [../design/certificate-binding.md](../design/certificate-binding.md)。

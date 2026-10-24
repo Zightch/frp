@@ -31,8 +31,6 @@ frps/data/config.json
 {
   "control_listen_addr": "0.0.0.0:7000",
   "management_listen_addr": "127.0.0.1:7080",
-  "read_header_timeout": "5s",
-  "shutdown_timeout": "10s",
   "database": {
     "type": "sqlite",
     "path": "./frps.db"
@@ -49,6 +47,8 @@ frps/data/config.json
 ```
 
 相对路径按 `config.json` 所在目录解析。
+
+运行时超时不在此文件中配置：它们保存在数据库的 `timeout_settings` 表，由 WebUI「系统设置 → 超时设置」维护并即时生效。
 
 ## MySQL
 

@@ -15,7 +15,6 @@ SELECT
 	client_secret_hash,
 	effective_ip,
 	enabled,
-	control_transport_security,
 	updated_at
 FROM proxy_groups
 WHERE client_id = ?

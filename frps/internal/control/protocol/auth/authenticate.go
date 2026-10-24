@@ -35,6 +35,8 @@ type AuthenticateOptions struct {
 	Repository       Repository
 	Challenges       *ChallengeService
 	ReadTimeout      time.Duration
+	FailureDelay     func() time.Duration
+	Sleep            func(time.Duration)
 }
 
 type Result struct {
@@ -70,16 +72,11 @@ func Authenticate(options AuthenticateOptions) (Result, error) {
 		return Result{}, controlprotocolerrors.ReplyProtocolError(options.Writer, beginFrame, err)
 	}
 
-	group, err := loadEnabledGroup(options.Repository, options.Writer, begin.ClientID, beginFrame.RequestID, options.ReadTimeout)
+	issued, err := options.Challenges.Issue(begin.ClientID)
 	if err != nil {
 		return Result{}, err
 	}
-
-	challenge, err := options.Challenges.Issue(group.ClientSecretHash)
-	if err != nil {
-		return Result{}, err
-	}
-	challengeBody, err := protocol.MarshalAuthChallenge(challenge)
+	challengeBody, err := protocol.MarshalAuthChallenge(issued.Frame)
 	if err != nil {
 		return Result{}, err
 	}
@@ -99,13 +96,34 @@ func Authenticate(options AuthenticateOptions) (Result, error) {
 	if err != nil {
 		return Result{}, controlprotocolerrors.ReplyProtocolError(options.Writer, finishFrame, err)
 	}
-	if err := options.Challenges.Consume(finish.ChallengeID, finish.Response); err != nil {
-		return Result{}, controlprotocolerrors.ReplyProtocolError(options.Writer, finishFrame, err)
+
+	salt, err := options.Challenges.VerifyToken(finish.Token, issued.ConnectionID, begin.ClientID)
+	if err != nil {
+		return Result{}, failUnified(options, finishFrame.RequestID)
 	}
 
-	group, err = loadEnabledGroup(options.Repository, options.Writer, begin.ClientID, finishFrame.RequestID, options.ReadTimeout)
+	ctx, cancel := context.WithTimeout(context.Background(), options.ReadTimeout)
+	group, err := options.Repository.LoadGroupRuntimeByClientID(ctx, begin.ClientID)
+	cancel()
 	if err != nil {
-		return Result{}, err
+		switch {
+		case errors.Is(err, controlrepo.ErrGroupNotFound):
+			return Result{}, failUnified(options, finishFrame.RequestID)
+		default:
+			return Result{}, err
+		}
+	}
+	if !VerifyProof(group.ClientSecretHash, salt, finish.Proof) {
+		return Result{}, failUnified(options, finishFrame.RequestID)
+	}
+	if !group.Enabled {
+		return Result{}, controlprotocolerrors.ReplyError(
+			options.Writer,
+			finishFrame.RequestID,
+			0,
+			protocol.ErrorCodeAuthGroupDisabled,
+			"proxy group is disabled",
+		)
 	}
 
 	return Result{
@@ -116,20 +134,17 @@ func Authenticate(options AuthenticateOptions) (Result, error) {
 	}, nil
 }
 
-func loadEnabledGroup(repository Repository, writer controlprotocolerrors.FrameWriter, clientID [16]byte, requestID uint32, timeout time.Duration) (controldomainruntime.GroupRuntime, error) {
-	ctx, cancel := context.WithTimeout(context.Background(), timeout)
-	group, err := repository.LoadGroupRuntimeByClientID(ctx, clientID)
-	cancel()
-	if err != nil {
-		switch {
-		case errors.Is(err, controlrepo.ErrGroupNotFound):
-			return controldomainruntime.GroupRuntime{}, controlprotocolerrors.ReplyError(writer, requestID, 0, protocol.ErrorCodeAuthInvalidClient, "client_id not found")
-		default:
-			return controldomainruntime.GroupRuntime{}, err
+func failUnified(options AuthenticateOptions, requestID uint32) error {
+	if options.FailureDelay != nil {
+		if delay := options.FailureDelay(); delay > 0 && options.Sleep != nil {
+			options.Sleep(delay)
 		}
 	}
-	if !group.Enabled {
-		return controldomainruntime.GroupRuntime{}, controlprotocolerrors.ReplyError(writer, requestID, 0, protocol.ErrorCodeAuthGroupDisabled, "proxy group is disabled")
-	}
-	return group, nil
+	return controlprotocolerrors.ReplyError(
+		options.Writer,
+		requestID,
+		0,
+		protocol.ErrorCodeAuthFailed,
+		"login failed",
+	)
 }

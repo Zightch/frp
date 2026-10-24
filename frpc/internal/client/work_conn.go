@@ -26,9 +26,17 @@ func (c *Client) openTCPWorkConn(ctx context.Context, state *sessionState) (net.
 		return nil, fmt.Errorf("tcp work pool target is not configured")
 	}
 
-	conn, err := c.dialContext(ctx, "tcp", c.config.Server)
+	rawConn, err := c.dialContext(ctx, "tcp", c.config.Server)
 	if err != nil {
 		return nil, err
+	}
+	conn := rawConn
+	if c.config.TLS {
+		conn, err = c.handshakeTLS(rawConn)
+		if err != nil {
+			_ = rawConn.Close()
+			return nil, err
+		}
 	}
 
 	workConn, err := c.negotiateTCPWorkConn(conn, state, sessionID, workSecret)
@@ -52,14 +60,6 @@ func (c *Client) negotiateTCPWorkConn(conn net.Conn, state *sessionState, sessio
 		Body:      helloBody,
 	}); err != nil {
 		return nil, err
-	}
-
-	if c.config.TLS {
-		var err error
-		conn, err = c.upgradeConnToTLS(conn)
-		if err != nil {
-			return nil, err
-		}
 	}
 
 	registerBody, err := protocol.MarshalTCPWorkRegister(protocol.TCPWorkRegister{

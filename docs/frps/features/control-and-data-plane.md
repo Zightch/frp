@@ -17,16 +17,18 @@
 
 ## frpc 登录
 
-代理连接先用明文 hello 携带 `client_id`，`frps` 据此解析 `proxy_group`。hello 不协商 TLS；客户端是否进入 TLS 由 `frpc --tls` 显式指定，服务端是否等待 TLS 由分组的 `control_transport_security` 决定：
+控制端口 `7000` 只有一个统一的传输模式：全局 `frpc_tls` 入口证书启用时，所有 `frpc` 连接（控制连接和 worker 连接）在接受后、读取任何业务帧之前完成 TLS 握手；未启用时所有连接保持明文。TLS 不依赖 `client_id` 或分组，`frpc --tls` 必须与服务端状态一致。
+
+TLS 之后的登录流程不查分组，直到 challenge/proof 校验通过才加载 `proxy_group`：
 
 ```text
-frpc -> transport.client_hello(client_id)
-frps -> resolve proxy_group
-if frpc --tls and group tls_required:
+if 控制端口启用 TLS:
     TLS handshake
-frpc -> auth.begin
-frps -> auth.challenge
-frpc -> auth.finish
+frpc -> transport.client_hello(client_id)
+frpc -> auth.begin(client_id)
+frps -> auth.challenge(salt, token)          # 无条件下发
+frpc -> auth.finish(token, proof)
+frps -> resolve proxy_group + verify proof
 frps -> server.hello
 frps -> config.push
 frpc -> config.ack
@@ -35,14 +37,12 @@ frps -> start listeners
 
 当前会检查：
 
+- 控制端口启用 TLS 时，TLS 握手是否在首帧之前完成
 - `transport.client_hello` 是否先到达
-- `client_id` 是否存在
-- `proxy_group` `control_transport_security` 是否要求把当前连接升级到 TLS
-- `proxy_group` 要求 TLS 时，`frpc_tls` 服务端证书当前是否可用
-- `proxy_group` 是否启用
-- challenge 是否有效且未重放
-- challenge 响应是否匹配
 - `auth.begin` 中的 `client_id` 是否与 `transport.client_hello` 一致
+- challenge token 的签名、过期、连接绑定和 `client_id` 绑定是否有效
+- proof 是否匹配；不匹配时统一返回 `1110 auth_failed`，不暴露 `client_id` 是否存在
+- proof 通过后才检查 `proxy_group` 是否存在、是否启用
 - 当前 `proxy_group` 单客户端槽位是否已被占用
 
 ## 配置快照

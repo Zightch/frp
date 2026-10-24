@@ -17,6 +17,7 @@ import (
 	"time"
 
 	"github.com/zightch/frp/frps/internal/clock"
+	"github.com/zightch/frp/frps/internal/settings/timeouts"
 	"github.com/zightch/frp/frps/pkg/protocol"
 	sharedtestsupport "github.com/zightch/frp/frps/pkg/testsupport"
 )
@@ -249,9 +250,11 @@ func newStabilityFixture(t *testing.T, options stabilityFixtureOptions) *stabili
 			Clock:           manual,
 			Scheduler:       manual,
 			ListenerFactory: listenerFactory,
-			RuntimeScanPoll: options.RuntimeScanPoll,
-			ReadTimeout:     time.Minute,
-			WriteTimeout:    time.Minute,
+			Timeouts: testTimeouts(func(values *timeouts.Values) {
+				values.RuntimeScanPoll = options.RuntimeScanPoll
+				values.ControlRead = time.Minute
+				values.ControlWrite = time.Minute
+			}),
 		},
 		slog.New(slog.NewTextHandler(io.Discard, nil)),
 		"test-server",

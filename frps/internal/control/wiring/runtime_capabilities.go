@@ -22,7 +22,7 @@ func (s *Server) Repo() controlruntime.Repository { return s.repo }
 func (s *Server) Clock() clock.Clock              { return s.clock }
 func (s *Server) Scheduler() clock.Scheduler      { return s.scheduler }
 func (s *Server) ScanWG() *sync.WaitGroup         { return &s.scanWG }
-func (s *Server) RuntimeScanPoll() time.Duration  { return s.options.RuntimeScanPoll }
+func (s *Server) RuntimeScanPoll() time.Duration  { return s.timeouts().RuntimeScanPoll }
 
 func (s *Server) ActiveRuntimeGroups(exclude controlruntime.SessionStateProjectionTarget) []controlruntime.RuntimeGroupSnapshot {
 	if s == nil || s.supervisor == nil {

@@ -2,15 +2,18 @@ package wiring
 
 import (
 	"context"
+	"fmt"
 	"log/slog"
 	"net"
 	"sync"
 	"sync/atomic"
+	"time"
 
 	"github.com/zightch/frp/frps/internal/clock"
 	controlauth "github.com/zightch/frp/frps/internal/control/protocol/auth"
 	controlhandshake "github.com/zightch/frp/frps/internal/control/protocol/handshake"
 	controlruntime "github.com/zightch/frp/frps/internal/control/runtime"
+	"github.com/zightch/frp/frps/internal/settings/timeouts"
 	"github.com/zightch/frp/frps/internal/system"
 	"github.com/zightch/frp/frps/pkg/transport"
 )
@@ -59,21 +62,6 @@ type activeSession struct {
 }
 
 func NewServer(options Options, logger *slog.Logger, version string) *Server {
-	if options.ReadTimeout <= 0 {
-		options.ReadTimeout = defaultReadTimeout
-	}
-	if options.WriteTimeout <= 0 {
-		options.WriteTimeout = defaultWriteTimeout
-	}
-	if options.ChallengeTTL <= 0 {
-		options.ChallengeTTL = defaultChallengeTTL
-	}
-	if options.HeartbeatInterval <= 0 {
-		options.HeartbeatInterval = defaultHeartbeatInterval
-	}
-	if options.RuntimeScanPoll <= 0 {
-		options.RuntimeScanPoll = defaultRuntimeScanPoll
-	}
 	if options.Repository == nil && options.Store != nil {
 		options.Repository = NewRepository(options.Store)
 	}
@@ -91,6 +79,11 @@ func NewServer(options Options, logger *slog.Logger, version string) *Server {
 		options.FrameIO = transport.RealFrameIO{}
 	}
 
+	tokenKey, err := controlauth.NewTokenKey(nil)
+	if err != nil {
+		panic(fmt.Sprintf("generate auth token key: %v", err))
+	}
+
 	server := &Server{
 		options:       options,
 		logger:        logger,
@@ -105,12 +98,17 @@ func NewServer(options Options, logger *slog.Logger, version string) *Server {
 		runtimeIssues: controlruntime.NewIssueStore(),
 		shutdownCh:    make(chan struct{}),
 		authChallenges: controlauth.NewChallengeService(controlauth.ChallengeServiceOptions{
-			Clock: options.Clock,
-			TTL:   options.ChallengeTTL,
+			Clock:   options.Clock,
+			TTLFunc: func() time.Duration { return options.Timeouts.Current().ControlChallengeTTL },
+			Key:     tokenKey,
 		}),
 		controlTLS: controlhandshake.NewControlTLSStore(),
 		sharedRate: newSharedRateLimitStore(),
 	}
 	server.supervisor = NewSupervisor(newServerActionExecutor(server))
 	return server
+}
+
+func (s *Server) timeouts() timeouts.Values {
+	return s.options.Timeouts.Current()
 }

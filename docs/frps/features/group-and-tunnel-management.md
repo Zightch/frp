@@ -7,7 +7,6 @@
 - `name`
 - `effective_ip`
 - `enabled`
-- `control_transport_security`
 
 创建 `proxy_group` 时：
 
@@ -21,8 +20,7 @@
 - `effective_ip` 只能是本机当前可用 IPv4、IPv6，或特殊值 `any`、`0.0.0.0`、`::`
 - `effective_ip=any` 表示每个启用隧道同时监听 IPv4 `0.0.0.0` 和 IPv6 `::`
 - `effective_ip` 是 `proxy_group` 级公网绑定地址
-- `control_transport_security = plain | tls_required`
-- `proxy_group` 切到 `tls_required` 前，必须先绑定 `frpc_tls`
+- 控制端口 TLS 是全局行为，由 `frpc_tls` 入口证书是否启用决定，不属于 `proxy_group` 字段
 - 一个 `proxy_group` 固定只允许一个在线 `frpc`
 - 禁用 `proxy_group` 后，新登录必须被拒绝
 
@@ -92,7 +90,7 @@
 - `listen_tls_client_ca_asset_ids` 和 `backend_tls_ca_asset_ids` 都允许多选，语义是 CA 池
 - `listen_tls_load_system_ca` 默认关闭
 - `backend_tls_load_system_ca` 在启用 backend TLS 时默认开启
-- 如果 backend TLS 需要向 `frpc` 下发自定义 CA 或客户端证书，但 `proxy_group` `control_transport_security=plain`，保存仍允许成功，但会返回 warning
+- 如果 backend TLS 需要向 `frpc` 下发自定义 CA 或客户端证书，但全局 `frpc_tls` 未启用（控制连接为明文），保存仍允许成功，但会返回 warning
 
 ## 跨平台统一端口冲突规则
 
@@ -147,15 +145,14 @@
 下列变更当前不触发热重载：
 
 - `proxy_group` 名称修改
-- `proxy_group` `control_transport_security`
 - 隧道名称修改
 
-`control_transport_security` 的变更只影响新建控制连接：
+控制端口 TLS 不是分组字段，修改 `frpc_tls` 入口证书的启用状态只影响新建连接：
 
-- `plain`：收到明文 hello 并解析分组后，继续读取明文登录帧
-- `tls_required`：收到明文 hello 并解析分组后，必须先收到 TLS ClientHello 并完成 TLS 握手，再进入登录会话
+- 启用：新连接在接受后、首帧之前完成 TLS 握手
+- 停用：新连接保持明文
 
-hello 不携带 TLS 选项，也不存在服务端模式选择。`frpc` 必须用 `--tls` 显式匹配 `tls_required` 分组；两侧配置不一致时直接断连。
+`frpc --tls` 必须与服务端当前状态一致；不一致时连接在传输层直接失败，不发送 `1053` / `1054` 业务错误帧。已建立的连接不会因为切换而重新握手。
 
 在线热重载当前固定为：
 

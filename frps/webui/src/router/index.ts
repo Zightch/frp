@@ -66,6 +66,11 @@ const routes: RouteRecordRaw[] = [
             path: 'entry-certificates',
             name: 'SettingsEntryCertificates',
             component: () => import('@/views/settings/EntryCertificates.vue')
+          },
+          {
+            path: 'timeouts',
+            name: 'SettingsTimeouts',
+            component: () => import('@/views/settings/Timeouts.vue')
           }
         ]
       }

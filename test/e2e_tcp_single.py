@@ -38,8 +38,8 @@ SUPPORTED_SCENARIOS = (
     "rate_limit_shared",
     "rate_limit_reload",
 )
-BAD_TOKEN_ERROR_CODE = 1101
-BAD_TOKEN_ERROR_TEXT = "challenge response mismatch"
+BAD_TOKEN_ERROR_CODE = 1110
+BAD_TOKEN_ERROR_TEXT = "login failed"
 DISABLED_GROUP_ERROR_CODE = 1103
 DISABLED_GROUP_ERROR_TEXT = "proxy group is disabled"
 NEGATIVE_STABILITY_WINDOW_SECONDS = 2.0
@@ -671,8 +671,6 @@ def write_frps_config(config_path: Path, db_path: Path, ports: Ports, log_level:
     config = {
         "control_listen_addr": f"127.0.0.1:{ports.control}",
         "management_listen_addr": f"127.0.0.1:{ports.management}",
-        "read_header_timeout": "5s",
-        "shutdown_timeout": "10s",
         "database": {
             "type": "sqlite",
             "path": "./frps.db",
@@ -1383,18 +1381,21 @@ def validate_auth_rejection_scenario(
     error_code: int,
     error_text: str,
 ) -> None:
-    wait_log_contains(paths.frps_log_path, "frpc control login failed", timeout_seconds, processes)
-    wait_log_contains(paths.frps_log_path, error_text, timeout_seconds, processes)
-    wait_log_contains(
-        paths.frpc_log_path,
-        f"frps error {error_code}: {error_text}",
-        timeout_seconds,
-        processes,
-    )
+    frps_processes = [process for process in processes if process.name == "frps"]
+    frpc_processes = [process for process in processes if process.name != "frps"]
+
+    wait_log_contains(paths.frps_log_path, "frpc control login failed", timeout_seconds, frps_processes)
+    wait_log_contains(paths.frps_log_path, error_text, timeout_seconds, frps_processes)
+    wait_log_contains(paths.frpc_log_path, f"frps error {error_code}: {error_text}", timeout_seconds, [])
+
+    for process in frpc_processes:
+        return_code = process.popen.wait(timeout=timeout_seconds)
+        if return_code == 0:
+            raise RuntimeError(f"{scenario} expected frpc to exit non-zero, got 0")
 
     deadline = time.time() + min(timeout_seconds, NEGATIVE_STABILITY_WINDOW_SECONDS)
     while time.time() < deadline:
-        ensure_processes_alive(processes)
+        ensure_processes_alive(frps_processes)
         frps_log = read_log_text(paths.frps_log_path)
         if "frpc control login succeeded" in frps_log:
             raise RuntimeError(f"{scenario} unexpectedly authenticated")

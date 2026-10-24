@@ -2,7 +2,8 @@ package protocol
 
 import (
 	"bytes"
-	"crypto/sha256"
+	"crypto/hmac"
+	"crypto/sha512"
 	"encoding/binary"
 	"errors"
 	"fmt"
@@ -12,7 +13,7 @@ import (
 )
 
 const (
-	Version   uint8 = 1
+	Version   uint8 = 2
 	HeaderLen       = 12
 )
 
@@ -103,9 +104,6 @@ const (
 	ErrorCodeProtocolInvalidVersion  uint16 = 1003
 	ErrorCodeProtocolInvalidFlags    uint16 = 1004
 	ErrorCodeProtocolBadBody         uint16 = 1005
-	ErrorCodeTransportTLSUnavailable uint16 = 1052
-	ErrorCodeTransportTLSRequired    uint16 = 1053
-	ErrorCodeTransportTLSNotExpected uint16 = 1054
 	ErrorCodeAuthInvalidClient       uint16 = 1101
 	ErrorCodeAuthDeniedByIP          uint16 = 1102
 	ErrorCodeAuthGroupDisabled       uint16 = 1103
@@ -113,7 +111,8 @@ const (
 	ErrorCodeAuthChallengeReplayed   uint16 = 1105
 	ErrorCodeAuthClientLimitReached  uint16 = 1107
 	ErrorCodeAuthSessionNotFound     uint16 = 1108
-	ErrorCodeAuthWorkSecretMismatch  uint16 = 1109
+	ErrorCodeAuthFailed              uint16 = 1110
+	ErrorCodeAuthWorkFailed          uint16 = 1111
 	ErrorCodeConfigApplyFailed       uint16 = 1201
 	ErrorCodeStreamTunnelNotFound    uint16 = 1301
 	ErrorCodeStreamLocalDialFailed   uint16 = 1302
@@ -334,21 +333,23 @@ type TCPWorkRegister struct {
 type TCPWorkReady struct{}
 
 type AuthChallenge struct {
-	ChallengeID uint32
-	Nonce       [16]byte
+	Salt        [16]byte
 	ExpiresInMs uint32
+	Token       []byte
 }
 
 type AuthFinish struct {
-	ChallengeID uint32
-	Response    [32]byte
+	Token []byte
+	Proof [64]byte
 }
 
-func ChallengeResponse(secretHash [32]byte, nonce [16]byte) [32]byte {
-	var payload [48]byte
-	copy(payload[:32], secretHash[:])
-	copy(payload[32:], nonce[:])
-	return sha256.Sum256(payload[:])
+// ComputeAuthProof derives the login proof from the stored client secret hash and the challenge salt.
+func ComputeAuthProof(secretHash [32]byte, salt [16]byte) [64]byte {
+	mac := hmac.New(sha512.New, secretHash[:])
+	mac.Write(salt[:])
+	var proof [64]byte
+	copy(proof[:], mac.Sum(nil))
+	return proof
 }
 
 type ServerHello struct {
@@ -596,50 +597,72 @@ func UnmarshalAuthBegin(data []byte) (AuthBegin, error) {
 }
 
 func MarshalAuthChallenge(message AuthChallenge) ([]byte, error) {
+	if len(message.Token) > math.MaxUint16 {
+		return nil, NewError(ErrorCodeProtocolBadBody, "auth challenge token is too long: %d", len(message.Token))
+	}
 	var enc bodyEncoder
-	enc.u32(message.ChallengeID)
-	enc.bytes(message.Nonce[:])
+	enc.bytes(message.Salt[:])
 	enc.u32(message.ExpiresInMs)
+	enc.u16(uint16(len(message.Token)))
+	enc.bytes(message.Token)
 	return enc.bytesValue(), nil
 }
 
 func UnmarshalAuthChallenge(data []byte) (AuthChallenge, error) {
 	var message AuthChallenge
 	dec := newBodyDecoder(data)
-	var err error
-	if message.ChallengeID, err = dec.u32(); err != nil {
-		return message, err
-	}
-	nonce, err := dec.fixedBytes(16)
+	salt, err := dec.fixedBytes(16)
 	if err != nil {
 		return message, err
 	}
-	copy(message.Nonce[:], nonce)
+	copy(message.Salt[:], salt)
 	if message.ExpiresInMs, err = dec.u32(); err != nil {
 		return message, err
+	}
+	tokenLength, err := dec.u16()
+	if err != nil {
+		return message, err
+	}
+	token, err := dec.fixedBytes(int(tokenLength))
+	if err != nil {
+		return message, err
+	}
+	if len(token) > 0 {
+		message.Token = append([]byte(nil), token...)
 	}
 	return message, dec.done()
 }
 
 func MarshalAuthFinish(message AuthFinish) ([]byte, error) {
+	if len(message.Token) > math.MaxUint16 {
+		return nil, NewError(ErrorCodeProtocolBadBody, "auth finish token is too long: %d", len(message.Token))
+	}
 	var enc bodyEncoder
-	enc.u32(message.ChallengeID)
-	enc.bytes(message.Response[:])
+	enc.u16(uint16(len(message.Token)))
+	enc.bytes(message.Token)
+	enc.bytes(message.Proof[:])
 	return enc.bytesValue(), nil
 }
 
 func UnmarshalAuthFinish(data []byte) (AuthFinish, error) {
 	var message AuthFinish
 	dec := newBodyDecoder(data)
-	var err error
-	if message.ChallengeID, err = dec.u32(); err != nil {
-		return message, err
-	}
-	response, err := dec.fixedBytes(32)
+	tokenLength, err := dec.u16()
 	if err != nil {
 		return message, err
 	}
-	copy(message.Response[:], response)
+	token, err := dec.fixedBytes(int(tokenLength))
+	if err != nil {
+		return message, err
+	}
+	if len(token) > 0 {
+		message.Token = append([]byte(nil), token...)
+	}
+	proof, err := dec.fixedBytes(64)
+	if err != nil {
+		return message, err
+	}
+	copy(message.Proof[:], proof)
 	return message, dec.done()
 }
 

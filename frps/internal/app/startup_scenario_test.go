@@ -26,6 +26,7 @@ import (
 	"github.com/zightch/frp/frps/internal/certassets"
 	"github.com/zightch/frp/frps/internal/config"
 	"github.com/zightch/frp/frps/internal/control"
+	"github.com/zightch/frp/frps/internal/settings/timeouts"
 	"github.com/zightch/frp/frps/internal/storage"
 	"github.com/zightch/frp/frps/internal/system"
 	"github.com/zightch/frp/frps/internal/testhooks"
@@ -250,8 +251,6 @@ func TestAppStartupScenarioFirstManagementResponseContainsInitialRuntimeStatus(t
 	application := New(config.Config{
 		ControlListenAddr:    net.JoinHostPort("127.0.0.1", strconv.Itoa(controlPort)),
 		ManagementListenAddr: net.JoinHostPort("127.0.0.1", strconv.Itoa(managementPort)),
-		ReadHeaderTimeout:    "1s",
-		ShutdownTimeout:      "1s",
 		Database: config.DatabaseConfig{
 			Type: "sqlite",
 			Path: dbPath,
@@ -328,8 +327,6 @@ func TestAppStartupIgnoresUnreferencedExpiredCertificateAssets(t *testing.T) {
 	application := New(config.Config{
 		ControlListenAddr:    net.JoinHostPort("127.0.0.1", strconv.Itoa(controlPort)),
 		ManagementListenAddr: net.JoinHostPort("127.0.0.1", strconv.Itoa(managementPort)),
-		ReadHeaderTimeout:    "1s",
-		ShutdownTimeout:      "1s",
 		Database: config.DatabaseConfig{
 			Type: "sqlite",
 			Path: dbPath,
@@ -368,8 +365,6 @@ func TestAppStartupAllowsExpiredCertificateAssetWhenEnabledForEntryUsage(t *test
 	application := New(config.Config{
 		ControlListenAddr:    net.JoinHostPort("127.0.0.1", strconv.Itoa(controlPort)),
 		ManagementListenAddr: net.JoinHostPort("127.0.0.1", strconv.Itoa(managementPort)),
-		ReadHeaderTimeout:    "1s",
-		ShutdownTimeout:      "1s",
 		Database: config.DatabaseConfig{
 			Type: "sqlite",
 			Path: dbPath,
@@ -437,7 +432,9 @@ func startStartupScenarioApp(t *testing.T) (*App, string, string, context.Cancel
 	newControlServer = func(options control.Options, logger *slog.Logger, version string) *control.Server {
 		options.Repository = repo
 		options.Store = nil
-		options.RuntimeScanPoll = time.Hour
+		values := options.Timeouts.Current()
+		values.RuntimeScanPoll = time.Hour
+		options.Timeouts = timeouts.NewProvider(values)
 		return control.NewServer(options, logger, version)
 	}
 	t.Cleanup(func() {
@@ -447,8 +444,6 @@ func startStartupScenarioApp(t *testing.T) (*App, string, string, context.Cancel
 	application := New(config.Config{
 		ControlListenAddr:    net.JoinHostPort("127.0.0.1", strconv.Itoa(controlPort)),
 		ManagementListenAddr: net.JoinHostPort("127.0.0.1", strconv.Itoa(managementPort)),
-		ReadHeaderTimeout:    "1s",
-		ShutdownTimeout:      "1s",
 		Database: config.DatabaseConfig{
 			Type: "sqlite",
 			Path: filepath.Join(t.TempDir(), "frps.sqlite"),

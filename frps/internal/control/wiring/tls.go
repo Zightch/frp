@@ -9,16 +9,30 @@ import (
 	"github.com/zightch/frp/frps/pkg/protocol"
 )
 
+// acceptControlTLS runs the control listener TLS handshake. The global frpc_tls binding is the
+// single switch: present means every frpc connection on the control port must use TLS, absent
+// means the port stays plaintext for every frpc connection.
+func (s *Server) acceptControlTLS(conn net.Conn) (net.Conn, error) {
+	if s == nil || s.controlTLS == nil {
+		return conn, nil
+	}
+	if _, ok := s.controlTLS.CurrentCertificate(); !ok {
+		return conn, nil
+	}
+	return controlhandshake.UpgradeControlConnToTLS(
+		conn,
+		s.clock,
+		s.timeouts().ControlRead,
+		s.controlTLS,
+	)
+}
+
 func (s *Server) negotiateTransport(conn net.Conn, initialFrame protocol.Frame) (net.Conn, [16]byte, error) {
 	return controlhandshake.NegotiateTransport(controlhandshake.NegotiateOptions{
 		Conn:         conn,
 		InitialFrame: &initialFrame,
 		Reader:       controlhandshake.FrameReaderFunc(s.readFrame),
 		Writer:       s.frameWriter(conn, nil),
-		Repository:   s.repo,
-		ReadTimeout:  s.options.ReadTimeout,
-		Clock:        s.clock,
-		Certificates: s.controlTLS,
 	})
 }
 

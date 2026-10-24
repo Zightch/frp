@@ -88,7 +88,7 @@ Tunnel TLS 仅支持 `protocol=tcp` 且 `remote_type=single` 的单端口 TCP �
 其中 `warnings` 当前主要用于提示：
 
 - tunnel backend TLS 需要向 `frpc` 下发 CA 或客户端证书
-- 但该 `proxy_group` 的控制连接策略仍为 `control_transport_security=plain`
+- 但控制端口当前未启用全局 `frpc_tls`，控制连接仍是明文
 
 如果隧道已经绑定限速策略，则当前不允许直接把它改成 `remote_type=range`；应先解绑对应限速策略。
 
@@ -166,6 +166,17 @@ Tunnel TLS 仅支持 `protocol=tcp` 且 `remote_type=single` 的单端口 TCP �
 
 - `webui_https`：WebUI HTTPS 服务端证书
 - `frpc_tls`：frpc 登录监听口 TLS 服务端证书
+
+## 超时设置接口
+
+- `GET /api/v1/settings/timeouts`
+- `PUT /api/v1/settings/timeouts`，请求体 `{"values": {...}}`，必须包含全部可调字段
+- `POST /api/v1/settings/timeouts/reset`
+- `GET /api/v1/settings/timeouts/history`
+- `GET /api/v1/settings/timeouts/history/{version}`
+- `POST /api/v1/settings/timeouts/history/{version}/restore`
+
+值统一使用整数毫秒。响应同时返回当前值、默认值、每项范围、固定项和更新时间。所有写操作都要求管理会话，并通过 `timeouts.Service` 更新数据库、历史和运行时 `Provider`。
 
 ## 路径前缀
 

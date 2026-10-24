@@ -112,7 +112,7 @@ INSERT INTO tunnels (
 	s.refreshGroups(item.GroupID)
 	return TunnelMutationResult{
 		Item:     item,
-		Warnings: tunnelMutationWarnings(group, normalized),
+		Warnings: s.tunnelMutationWarnings(ctx, normalized),
 	}, nil
 }
 
@@ -220,7 +220,7 @@ WHERE id = ?
 	s.refreshGroups(previousGID, item.GroupID)
 	return TunnelMutationResult{
 		Item:     item,
-		Warnings: tunnelMutationWarnings(group, normalized),
+		Warnings: s.tunnelMutationWarnings(ctx, normalized),
 	}, nil
 }
 

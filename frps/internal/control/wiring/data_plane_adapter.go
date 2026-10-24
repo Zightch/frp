@@ -94,8 +94,8 @@ func (s *sessionState) preparePublicStreamOpen(configVersion uint64, tunnel prot
 	}, nil
 }
 
-func (s *sessionState) preparePublicUDPDatagramForward(configVersion uint64, tunnel protocol.TunnelEntry, remotePort uint16, listener UDPListener, clientAddr *net.UDPAddr, payload []byte, now time.Time) (sessionUDPDatagramForwardOperation, error) {
-	op, err := controludp.PrepareDatagramForward(s, defaultUDPIdleTimeout, configVersion, tunnel, remotePort, listener, clientAddr, payload, now)
+func (s *sessionState) preparePublicUDPDatagramForward(idleTimeout time.Duration, configVersion uint64, tunnel protocol.TunnelEntry, remotePort uint16, listener UDPListener, clientAddr *net.UDPAddr, payload []byte, now time.Time) (sessionUDPDatagramForwardOperation, error) {
+	op, err := controludp.PrepareDatagramForward(s, idleTimeout, configVersion, tunnel, remotePort, listener, clientAddr, payload, now)
 	if err != nil {
 		return sessionUDPDatagramForwardOperation{}, err
 	}
@@ -119,10 +119,14 @@ func (s *Server) tcpHandler() controltcp.Handler {
 
 func (s *Server) udpHandler() controludp.Handler {
 	return controludp.Handler{
-		Clock:       s.clock,
-		Scheduler:   s.scheduler,
-		IdleTimeout: defaultUDPIdleTimeout,
-		IdleSweep:   defaultUDPIdleSweep,
+		Clock:     s.clock,
+		Scheduler: s.scheduler,
+		IdleTimeout: func() time.Duration {
+			return s.timeouts().UDPIdle
+		},
+		IdleSweep: func() time.Duration {
+			return s.timeouts().UDPIdleSweep
+		},
 		RuntimeWriteStopped: func(err error) bool {
 			return errors.Is(err, errRuntimeIOStopped)
 		},
@@ -165,8 +169,8 @@ func (s *Server) handlePublicUDPDatagram(serve tunnelRuntimeServeContext, listen
 	return s.udpHandler().HandlePublicDatagram(udpServeContext(serve), listener, clientAddr, payload)
 }
 
-func newPublicUDPSession(sessionID uint32, tunnel protocol.TunnelEntry, remotePort uint16, listener UDPListener, clientAddr *net.UDPAddr, now time.Time) *publicUDPSession {
-	return controludp.NewPublicSession(sessionID, tunnel, remotePort, listener, clientAddr, defaultUDPIdleTimeout, now)
+func newPublicUDPSession(sessionID uint32, tunnel protocol.TunnelEntry, remotePort uint16, listener UDPListener, clientAddr *net.UDPAddr, idleTimeout time.Duration, now time.Time) *publicUDPSession {
+	return controludp.NewPublicSession(sessionID, tunnel, remotePort, listener, clientAddr, idleTimeout, now)
 }
 
 func cloneUDPAddr(addr *net.UDPAddr) *net.UDPAddr {

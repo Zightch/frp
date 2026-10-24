@@ -50,8 +50,6 @@ type TunnelFormModel = {
   enabled: boolean
 }
 
-type ControlTransportSecurity = 'plain' | 'tls_required'
-
 const PORT_MIN = 1
 const PORT_MAX = 65535
 
@@ -88,17 +86,14 @@ const groupForm = ref<{
   name: string
   effective_ip: string
   enabled: boolean
-  control_transport_security: ControlTransportSecurity
 }>({
   name: '',
   effective_ip: '',
-  enabled: true,
-  control_transport_security: 'plain'
+  enabled: true
 })
 const groupFormRules = {
   name: [{ required: true, message: '请输入分组名称', trigger: 'blur' }],
-  effective_ip: [{ required: true, message: '请选择生效 IP', trigger: 'change' }],
-  control_transport_security: [{ required: true, message: '请选择 frpc TLS 状态', trigger: 'change' }]
+  effective_ip: [{ required: true, message: '请选择生效 IP', trigger: 'change' }]
 }
 
 // New login key display
@@ -150,10 +145,10 @@ const frpcTLSUsage = computed(() =>
 const backendTLSWarning = computed(() => {
   if (!selectedGroup.value) return null
   if (!tunnelFormSupportsTLS.value) return null
-  if (selectedGroup.value.control_transport_security !== 'plain') return null
+  if (frpcTLSUsage.value?.enabled) return null
   if (tunnelForm.value.backend_tls_mode === 'off') return null
   if (!tunnelForm.value.backend_tls_client_cert_asset_id && tunnelForm.value.backend_tls_ca_asset_ids.length === 0) return null
-  return '当前分组 control_transport_security=plain，backend TLS 证书或 CA 会通过明文控制连接下发给 frpc，建议改为 tls_required。'
+  return '当前控制端口未启用 TLS，backend TLS 证书或 CA 会通过明文控制连接下发给 frpc，建议在证书资产中启用 frpc_tls。'
 })
 
 const tunnelFormSupportsTLS = computed(() => supportsTunnelTLS(tunnelForm.value))
@@ -275,14 +270,6 @@ function formatRemotePort(tunnel: Tunnel): string {
     return `${tunnel.remote_start}-${tunnel.remote_end}`
   }
   return String(tunnel.remote_start)
-}
-
-function formatControlTransportSecurity(value: ControlTransportSecurity): string {
-  return value === 'tls_required' ? '启用' : '禁用'
-}
-
-function controlTransportSecurityTagType(value: ControlTransportSecurity): 'success' | 'info' {
-  return value === 'tls_required' ? 'success' : 'info'
 }
 
 function formatLocalAddr(tunnel: Tunnel): string {
@@ -587,8 +574,7 @@ function openCreateGroupDialog() {
   groupForm.value = {
     name: '',
     effective_ip: defaultIP,
-    enabled: true,
-    control_transport_security: 'plain'
+    enabled: true
   }
   groupDialogVisible.value = true
   nextTick(() => groupFormRef.value?.clearValidate())
@@ -603,8 +589,7 @@ function openEditGroupDialog(group: ProxyGroup) {
   groupForm.value = {
     name: group.name,
     effective_ip: group.effective_ip,
-    enabled: group.enabled,
-    control_transport_security: group.control_transport_security
+    enabled: group.enabled
   }
   groupDialogVisible.value = true
   nextTick(() => groupFormRef.value?.clearValidate())
@@ -621,8 +606,7 @@ async function submitGroupForm() {
       const result = await groupConfigApi.create({
         name: groupForm.value.name,
         effective_ip: groupForm.value.effective_ip,
-        enabled: groupForm.value.enabled,
-        control_transport_security: groupForm.value.control_transport_security
+        enabled: groupForm.value.enabled
       })
       if (result.error) {
         ElMessage.error(result.error)
@@ -638,8 +622,7 @@ async function submitGroupForm() {
       const result = await groupConfigApi.update(editingGroupId.value, {
         name: groupForm.value.name,
         effective_ip: groupForm.value.effective_ip,
-        enabled: groupForm.value.enabled,
-        control_transport_security: groupForm.value.control_transport_security
+        enabled: groupForm.value.enabled
       })
       if (result.error) {
         ElMessage.error(result.error)
@@ -995,17 +978,6 @@ function handleMobileDeleteTunnel(...args: unknown[]) {
                 <span class="group-info-label">生效 IP</span>
                 <span class="group-info-value">{{ selectedGroup.effective_ip }}</span>
               </span>
-              <span class="group-info-item">
-                <span class="group-info-label">frpc TLS</span>
-                <span class="group-info-value">
-                  <el-tag
-                    size="small"
-                    :type="controlTransportSecurityTagType(selectedGroup.control_transport_security)"
-                  >
-                    {{ formatControlTransportSecurity(selectedGroup.control_transport_security) }}
-                  </el-tag>
-                </span>
-              </span>
             </el-space>
           </el-col>
           <el-col :xs="24" :lg="8">
@@ -1216,30 +1188,10 @@ function handleMobileDeleteTunnel(...args: unknown[]) {
             />
           </el-select>
         </el-form-item>
-        <el-form-item label="frpc TLS" prop="control_transport_security">
-          <el-select
-            v-model="groupForm.control_transport_security"
-            placeholder="请选择 frpc TLS 状态"
-            class="full-width"
-          >
-            <el-option label="禁用" value="plain" />
-            <el-option label="启用" value="tls_required" />
-          </el-select>
-        </el-form-item>
         <el-form-item label="启用">
           <el-switch v-model="groupForm.enabled" />
         </el-form-item>
       </el-form>
-      <el-alert
-        v-if="groupForm.control_transport_security === 'tls_required' && !frpcTLSUsage?.enabled"
-        type="warning"
-        :closable="false"
-        show-icon
-        class="dialog-alert"
-      >
-        <template #title>当前还没有绑定 frpc TLS 服务端证书</template>
-        请先到“系统设置”中的“入口证书”绑定 `frpc_tls`，否则无法启用 frpc TLS。
-      </el-alert>
       <template #footer>
         <el-button @click="groupDialogVisible = false">取消</el-button>
         <el-button type="primary" :loading="groupSubmitting" @click="submitGroupForm">

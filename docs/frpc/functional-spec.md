@@ -34,32 +34,33 @@ frpc --server 1.2.3.4:7000 --key <key> [--tls]
 - `key` 必填
 - `server` 必须能被 `net.SplitHostPort` 解析
 - `key` 必须是 `96` 位小写 hex
-- `--tls` 表示该分组的代理连接在 hello 后进入 TLS
+- `--tls` 表示客户端按 TLS 连接控制端口 `7000`；服务端 `frpc_tls` 是否启用必须与之一致
 
 ## 3. 登录功能
 
 当前登录过程：
 
 1. 从 `key` 里截取 `client_id` 和 `client_secret`
-2. 明文发送 `transport.client_hello`
-3. 如果命令包含 `--tls`，在同一 TCP 连接上完成 TLS handshake
+2. 如果命令包含 `--tls`，先在同一 TCP 连接上完成 TLS handshake
+3. 发送 `transport.client_hello`
 4. 发送 `auth.begin`
-5. 接收 `auth.challenge`
+5. 接收 `auth.challenge`，取出 `salt` 和 `token`
 6. 本地计算：
    - `client_secret_hash = sha256(client_secret)`
-   - `response = sha256(client_secret_hash + nonce)`
-7. 发送 `auth.finish`
+   - `proof = HMAC-SHA512(client_secret_hash, salt)`
+7. 发送 `auth.finish(token, proof)`
 8. 接收 `server.hello`
 9. 接收首次 `config.push`
 10. 回 `config.ack`
 
-服务端按 `proxy_group.control_transport_security` 决定 hello 后等待 TLS 还是继续读取明文。两端不再通过明文消息协商 TLS。
+TLS 是控制端口的统一行为：服务端启用 `frpc_tls` 时，所有 `frpc` 连接（控制连接和 worker 连接）都必须在发送任何业务帧之前完成 TLS；未启用时所有连接保持明文。登录阶段读取超时固定为 `15s`，覆盖服务端的失败随机延迟。
 
 模式不匹配时：
 
-- TLS 分组收到未加 `--tls` 的客户端，返回 `1053 transport_tls_required` 后关闭。
-- 明文分组收到加了 `--tls` 的客户端，返回 `1054 transport_tls_not_expected` 后关闭。
-- `frpc` 对 TLS handshake 的证书或协议错误保留原始 TLS 错误，不归类为模式不匹配。
+- 服务端启用 TLS 而客户端未带 `--tls`：客户端发送的明文帧无法通过服务端 TLS 握手，连接被关闭。
+- 服务端未启用 TLS 而客户端带 `--tls`：客户端 TLS 握手失败，`frpc` 输出原始 TLS 错误。
+- 两种情况都不发送业务错误帧，也不暴露 `client_id` 是否存在。
+- proof 错误、token 无效或分组不存在统一返回 `1110 auth_failed`，`frpc` 不区分具体原因。
 
 当前失败后行为：
 

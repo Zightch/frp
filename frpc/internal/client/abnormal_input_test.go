@@ -2,7 +2,6 @@ package client
 
 import (
 	"context"
-	"crypto/sha256"
 	"errors"
 	"io"
 	"log/slog"
@@ -364,37 +363,7 @@ func TestClientRunSessionSurfacesContactAdministratorMessage(t *testing.T) {
 			return
 		}
 
-		challenge := protocol.AuthChallenge{
-			ChallengeID: 7,
-			ExpiresInMs: 5000,
-		}
-		copy(challenge.Nonce[:], []byte("nonce-1234567890"))
-		challengeBody, err := protocol.MarshalAuthChallenge(challenge)
-		if err != nil {
-			t.Errorf("marshal auth.challenge: %v", err)
-			return
-		}
-		writeFrame(t, serverConn, protocol.Frame{
-			Type:      protocol.TypeAuthChallenge,
-			RequestID: frame.RequestID,
-			Body:      challengeBody,
-		})
-
-		frame = readFrame(t, serverConn)
-		if frame.Type != protocol.TypeAuthFinish {
-			t.Errorf("expected auth.finish, got %s", frame.Type.String())
-			return
-		}
-		finish, err := protocol.UnmarshalAuthFinish(frame.Body)
-		if err != nil {
-			t.Errorf("unmarshal auth.finish: %v", err)
-			return
-		}
-		secretHash := sha256.Sum256(credentials.ClientSecret[:])
-		if want := protocol.ChallengeResponse(secretHash, challenge.Nonce); finish.Response != want {
-			t.Errorf("unexpected auth response")
-			return
-		}
+		frame = serveAuthChallenge(t, serverConn, frame, credentials)
 
 		helloBody, err := protocol.MarshalServerHello(protocol.ServerHello{
 			HeartbeatIntervalMs: 60000,

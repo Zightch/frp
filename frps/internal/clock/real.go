@@ -8,6 +8,7 @@ import (
 type Scheduler interface {
 	Go(ctx context.Context, name string, fn func(context.Context)) Task
 	Every(ctx context.Context, name string, interval time.Duration, fn func(context.Context, time.Time)) Task
+	EveryDynamic(ctx context.Context, name string, interval func() time.Duration, fn func(context.Context, time.Time)) Task
 }
 
 type RealClock struct{}
@@ -47,19 +48,29 @@ func (s *realScheduler) Go(ctx context.Context, _ string, fn func(context.Contex
 	return task
 }
 
-func (s *realScheduler) Every(ctx context.Context, _ string, interval time.Duration, fn func(context.Context, time.Time)) Task {
+func (s *realScheduler) Every(ctx context.Context, name string, interval time.Duration, fn func(context.Context, time.Time)) Task {
+	return s.EveryDynamic(ctx, name, func() time.Duration { return interval }, fn)
+}
+
+func (s *realScheduler) EveryDynamic(ctx context.Context, _ string, interval func() time.Duration, fn func(context.Context, time.Time)) Task {
 	task := newTask()
 	go func() {
 		defer close(task.done)
 
-		ticker := time.NewTicker(interval)
-		defer ticker.Stop()
-
 		for {
+			wait := time.Second
+			if interval != nil {
+				if value := interval(); value > 0 {
+					wait = value
+				}
+			}
+
+			timer := time.NewTimer(wait)
 			select {
 			case <-ctx.Done():
+				timer.Stop()
 				return
-			case firedAt := <-ticker.C:
+			case firedAt := <-timer.C:
 				fn(ctx, firedAt.UTC())
 			}
 		}

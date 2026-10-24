@@ -6,7 +6,6 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"testing"
-	"time"
 
 	"github.com/zightch/frp/frps/internal/settings/entrycerts"
 )
@@ -78,7 +77,6 @@ func newEntryCertificatesTestServer(t *testing.T) (*Server, *http.Cookie, *recor
 	server, err := NewServer(
 		Options{
 			Addr:              "127.0.0.1:7080",
-			ReadHeaderTimeout: 5 * time.Second,
 			Store:             store,
 			Auth:              manager,
 			ControlTLSRuntime: runtime,

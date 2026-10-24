@@ -31,7 +31,7 @@ func TestServerEnsureTunnelListenersRecordsAndClearsRuntimeIssueOnBindFailure(t 
 
 	server := NewServer(
 		Options{
-			WriteTimeout: time.Second,
+			Timeouts: testTimeouts(withControlTimeouts(5*time.Second, time.Second)),
 			Network: staticSnapshotReader{
 				snapshot: system.Snapshot{
 					AvailableIPs: []system.IPAddress{
@@ -121,7 +121,7 @@ func TestServerEnsureTunnelListenersDetectsRuntimeConflictWithActiveGroup(t *tes
 	healthyPort := freeTCPPortExcept(t, remotePort)
 	server := NewServer(
 		Options{
-			WriteTimeout: time.Second,
+			Timeouts: testTimeouts(withControlTimeouts(5*time.Second, time.Second)),
 			Network: staticSnapshotReader{
 				snapshot: system.Snapshot{
 					AvailableIPs: []system.IPAddress{

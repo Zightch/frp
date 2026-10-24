@@ -5,7 +5,9 @@ import (
 	"crypto/rand"
 	"fmt"
 	"log/slog"
+	"math/big"
 	"net"
+	"time"
 
 	controlauth "github.com/zightch/frp/frps/internal/control/protocol/auth"
 	controlprotocolerrors "github.com/zightch/frp/frps/internal/control/protocol/errors"
@@ -24,12 +26,15 @@ func (s *Server) authenticate(conn net.Conn, expectedClientID [16]byte, logger *
 		Writer:           s.frameWriter(conn, nil),
 		Repository:       s.repo,
 		Challenges:       s.authChallenges,
-		ReadTimeout:      s.options.ReadTimeout,
+		ReadTimeout:      s.timeouts().ControlRead,
+		FailureDelay:     s.authFailureDelay,
+		Sleep:            time.Sleep,
 	})
 	if err != nil {
 		return nil, nil, err
 	}
 	group := result.Group
+
 	sessionID := s.nextSessionID.Add(1)
 	workSecret, err := randomTCPWorkSecret()
 	if err != nil {
@@ -56,7 +61,7 @@ func (s *Server) authenticate(conn net.Conn, expectedClientID [16]byte, logger *
 		sessionID,
 		group,
 		controlruntime.RuntimeSnapshotForGroup(group),
-		controlruntime.SessionReadTimeout(s.options.HeartbeatInterval, s.options.ReadTimeout),
+		controlruntime.SessionReadTimeout(s.timeouts().HeartbeatInterval, s.timeouts().ControlRead),
 	)
 	session.SetTCPWorkConfig(defaultTCPWorkPoolSize, workSecret)
 	session.SetSharedRateLimitStore(s.sharedRate)
@@ -85,6 +90,22 @@ func (s *Server) authenticate(conn net.Conn, expectedClientID [16]byte, logger *
 	}
 
 	return session, agent, nil
+}
+
+func (s *Server) authFailureDelay() time.Duration {
+	values := s.timeouts()
+	minDelay := values.AuthFailDelayMin
+	maxDelay := values.AuthFailDelayMax
+	if maxDelay <= minDelay {
+		return minDelay
+	}
+
+	span := int64(maxDelay - minDelay)
+	n, err := rand.Int(rand.Reader, big.NewInt(span+1))
+	if err != nil {
+		return minDelay
+	}
+	return minDelay + time.Duration(n.Int64())
 }
 
 func randomTCPWorkSecret() ([32]byte, error) {

@@ -10,8 +10,6 @@ import (
 	"fmt"
 	"strings"
 
-	"github.com/zightch/frp/frps/internal/proxygroups"
-	"github.com/zightch/frp/frps/internal/settings/entrycerts"
 	"github.com/zightch/frp/frps/internal/storage"
 	"github.com/zightch/frp/frps/internal/system"
 )
@@ -26,7 +24,6 @@ SELECT
 	client_id,
 	effective_ip,
 	enabled,
-	control_transport_security,
 	created_at,
 	updated_at
 FROM proxy_groups
@@ -53,9 +50,6 @@ func (s *Service) CreateProxyGroup(ctx context.Context, payload ProxyGroupCreate
 	if err != nil {
 		return ProxyGroupView{}, "", err
 	}
-	if err := s.validateControlTransportSecurity(ctx, normalized.ControlTransportSecurity); err != nil {
-		return ProxyGroupView{}, "", err
-	}
 
 	var (
 		item ProxyGroupView
@@ -78,17 +72,15 @@ INSERT INTO proxy_groups (
 	client_secret_hash,
 	effective_ip,
 	enabled,
-	control_transport_security,
 	created_at,
 	updated_at
-) VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+) VALUES (?, ?, ?, ?, ?, ?, ?)
 `,
 			normalized.Name,
 			clientID,
 			clientSecretHash,
 			normalized.EffectiveIP,
 			boolToInt(normalized.Enabled),
-			string(normalized.ControlTransportSecurity),
 			now,
 			now,
 		)
@@ -122,9 +114,6 @@ func (s *Service) UpdateProxyGroup(ctx context.Context, id int64, payload ProxyG
 		if err != nil {
 			return err
 		}
-		if err := s.validateControlTransportSecurity(ctx, normalized.ControlTransportSecurity); err != nil {
-			return err
-		}
 		if err := s.ensureConflictFreeForGroupUpdate(ctx, tx, id, current, normalized); err != nil {
 			return err
 		}
@@ -133,13 +122,12 @@ func (s *Service) UpdateProxyGroup(ctx context.Context, id int64, payload ProxyG
 			ctx,
 			`
 UPDATE proxy_groups
-SET name = ?, effective_ip = ?, enabled = ?, control_transport_security = ?, updated_at = ?
+SET name = ?, effective_ip = ?, enabled = ?, updated_at = ?
 WHERE id = ?
 `,
 			normalized.Name,
 			normalized.EffectiveIP,
 			boolToInt(normalized.Enabled),
-			string(normalized.ControlTransportSecurity),
 			schemaTimestamp(),
 			id,
 		)
@@ -264,7 +252,6 @@ SELECT
 	client_id,
 	effective_ip,
 	enabled,
-	control_transport_security,
 	created_at,
 	updated_at
 FROM proxy_groups
@@ -311,21 +298,14 @@ func (s *Service) ensureConflictFreeForGroupUpdate(ctx context.Context, conn sto
 
 func (s *Service) normalizeCreateProxyGroup(payload ProxyGroupCreateRequest) (normalizedProxyGroup, error) {
 	item := normalizedProxyGroup{
-		Name:                     strings.TrimSpace(payload.Name),
-		Enabled:                  true,
-		ControlTransportSecurity: proxygroups.DefaultControlTransportSecurity(),
+		Name:    strings.TrimSpace(payload.Name),
+		Enabled: true,
 	}
 	if payload.Enabled != nil {
 		item.Enabled = *payload.Enabled
 	}
-	if strings.TrimSpace(payload.ControlTransportSecurity) != "" {
-		item.ControlTransportSecurity = proxygroups.NormalizeControlTransportSecurity(payload.ControlTransportSecurity)
-	}
 	if item.Name == "" {
 		return normalizedProxyGroup{}, &Error{Status: 400, Message: "name is required"}
-	}
-	if item.ControlTransportSecurity == "" {
-		return normalizedProxyGroup{}, &Error{Status: 400, Message: "control_transport_security must be plain or tls_required"}
 	}
 
 	normalizedIP, err := s.normalizeSubmittedEffectiveIP(payload.EffectiveIP)
@@ -338,13 +318,9 @@ func (s *Service) normalizeCreateProxyGroup(payload ProxyGroupCreateRequest) (no
 
 func (s *Service) normalizeProxyGroupPatch(current ProxyGroupView, payload ProxyGroupPatchRequest) (normalizedProxyGroup, error) {
 	item := normalizedProxyGroup{
-		Name:                     current.Name,
-		EffectiveIP:              current.EffectiveIP,
-		Enabled:                  current.Enabled,
-		ControlTransportSecurity: proxygroups.NormalizeControlTransportSecurity(current.ControlTransportSecurity),
-	}
-	if item.ControlTransportSecurity == "" {
-		item.ControlTransportSecurity = proxygroups.DefaultControlTransportSecurity()
+		Name:        current.Name,
+		EffectiveIP: current.EffectiveIP,
+		Enabled:     current.Enabled,
 	}
 	hasChange := false
 
@@ -364,19 +340,11 @@ func (s *Service) normalizeProxyGroupPatch(current ProxyGroupView, payload Proxy
 		item.Enabled = *payload.Enabled
 		hasChange = true
 	}
-	if payload.ControlTransportSecurity != nil {
-		item.ControlTransportSecurity = proxygroups.NormalizeControlTransportSecurity(*payload.ControlTransportSecurity)
-		hasChange = true
-	}
-
 	if !hasChange {
-		return normalizedProxyGroup{}, &Error{Status: 400, Message: "at least one of name, effective_ip, enabled, control_transport_security is required"}
+		return normalizedProxyGroup{}, &Error{Status: 400, Message: "at least one of name, effective_ip, enabled is required"}
 	}
 	if item.Name == "" {
 		return normalizedProxyGroup{}, &Error{Status: 400, Message: "name is required"}
-	}
-	if item.ControlTransportSecurity == "" {
-		return normalizedProxyGroup{}, &Error{Status: 400, Message: "control_transport_security must be plain or tls_required"}
 	}
 	return item, nil
 }
@@ -396,28 +364,6 @@ func (s *Service) normalizeSubmittedEffectiveIP(raw string) (string, error) {
 		return "", &Error{Status: 400, Message: "effective_ip must be a current local IP"}
 	}
 	return normalizedIP, nil
-}
-
-func (s *Service) validateControlTransportSecurity(ctx context.Context, security proxygroups.ControlTransportSecurity) error {
-	if security != proxygroups.ControlTransportSecurityTLSRequired {
-		return nil
-	}
-	if s == nil || s.entryCerts == nil {
-		return &Error{Status: 503, Message: "entry certificate service is unavailable"}
-	}
-
-	enabled, err := s.entryCerts.IsEnabled(ctx, entrycerts.UsageTypeFrpcTLS)
-	if err != nil {
-		return fmt.Errorf("load frpc tls entry certificate: %w", err)
-	}
-	if !enabled {
-		return &Error{
-			Status:  409,
-			Message: "frpc tls entry certificate must be bound before frpc tls can be enabled",
-			Code:    "frpc_tls_required",
-		}
-	}
-	return nil
 }
 
 func (s *Service) withProxyGroupStatus(item ProxyGroupView) ProxyGroupView {

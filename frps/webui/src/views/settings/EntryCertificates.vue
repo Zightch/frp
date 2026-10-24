@@ -78,19 +78,25 @@ function formatUsageStatus(status: CertificateUsage['status']): string {
       return '已启用'
     case 'disabled':
       return '已禁用'
-    case 'error':
-      return '异常'
+    case 'warning':
+      return '警告'
+    case 'broken':
+      return '证书无效'
     case 'unbound':
     default:
       return '未绑定'
   }
 }
 
-function usageStatusTagType(status: CertificateUsage['status']): 'success' | 'info' | 'danger' {
+function usageStatusTagType(
+  status: CertificateUsage['status']
+): 'success' | 'info' | 'warning' | 'danger' {
   switch (status) {
     case 'enabled':
       return 'success'
-    case 'error':
+    case 'warning':
+      return 'warning'
+    case 'broken':
       return 'danger'
     default:
       return 'info'
@@ -299,6 +305,9 @@ async function handleUnbind(usageType: CertificateUsageType) {
                 <span class="usage-current">
                   当前证书: {{ webuiHttpsUsage.asset_name || '-' }}
                 </span>
+                <p v-if="webuiHttpsUsage.status_reason" class="usage-reason">
+                  {{ webuiHttpsUsage.status_reason }}
+                </p>
               </el-col>
               <el-col :span="isMobile ? 24 : 6" :class="['usage-actions', { 'usage-actions-mobile': isMobile }]">
                 <template v-if="webuiHttpsUsage.asset_id">
@@ -327,6 +336,9 @@ async function handleUnbind(usageType: CertificateUsageType) {
                 <span class="usage-current">
                   当前证书: {{ frpcTLSUsage.asset_name || '-' }}
                 </span>
+                <p v-if="frpcTLSUsage.status_reason" class="usage-reason">
+                  {{ frpcTLSUsage.status_reason }}
+                </p>
               </el-col>
               <el-col :span="isMobile ? 24 : 6" :class="['usage-actions', { 'usage-actions-mobile': isMobile }]">
                 <template v-if="frpcTLSUsage.asset_id">
@@ -420,6 +432,12 @@ async function handleUnbind(usageType: CertificateUsageType) {
 
 .usage-current {
   color: var(--el-text-color-regular);
+}
+
+.usage-reason {
+  margin: var(--spacing-xs) 0 0;
+  color: var(--el-text-color-secondary);
+  font-size: var(--el-font-size-small);
 }
 
 .usage-actions {

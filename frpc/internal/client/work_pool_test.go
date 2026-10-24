@@ -2,7 +2,6 @@ package client
 
 import (
 	"context"
-	"crypto/sha256"
 	"fmt"
 	"io"
 	"log/slog"
@@ -275,34 +274,7 @@ func serveControlSession(t *testing.T, conn net.Conn, credentials appconfig.Cred
 		t.Fatalf("expected auth.begin, got %s", frame.Type.String())
 	}
 
-	challenge := protocol.AuthChallenge{
-		ChallengeID: 7,
-		ExpiresInMs: 5000,
-	}
-	copy(challenge.Nonce[:], []byte("nonce-1234567890"))
-	challengeBody, err := protocol.MarshalAuthChallenge(challenge)
-	if err != nil {
-		t.Fatalf("marshal auth.challenge: %v", err)
-	}
-	writeFrame(t, conn, protocol.Frame{
-		Type:      protocol.TypeAuthChallenge,
-		RequestID: frame.RequestID,
-		Body:      challengeBody,
-	})
-
-	frame = readFrame(t, conn)
-	if frame.Type != protocol.TypeAuthFinish {
-		t.Fatalf("expected auth.finish, got %s", frame.Type.String())
-	}
-	finish, err := protocol.UnmarshalAuthFinish(frame.Body)
-	if err != nil {
-		t.Fatalf("unmarshal auth.finish: %v", err)
-	}
-	secretHash := sha256.Sum256(credentials.ClientSecret[:])
-	expected := protocol.ChallengeResponse(secretHash, challenge.Nonce)
-	if finish.Response != expected {
-		t.Fatal("unexpected auth response")
-	}
+	frame = serveAuthChallenge(t, conn, frame, credentials)
 
 	helloBody, err := protocol.MarshalServerHello(protocol.ServerHello{
 		HeartbeatIntervalMs: 5000,

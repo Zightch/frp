@@ -24,6 +24,14 @@ func (s *Server) handleConnection(conn net.Conn) {
 		return
 	}
 
+	secureConn, err := s.acceptControlTLS(conn)
+	if err != nil {
+		logConnection(logger, slog.LevelWarn, "frpc control tls handshake failed", err)
+		logger.Info("frpc connection closed", "reason", "tls handshake failed")
+		return
+	}
+	conn = secureConn
+
 	initialFrame, err := s.readFrame(conn)
 	if err != nil {
 		err = s.replyProtocolError(conn, initialFrame, err)

@@ -48,7 +48,8 @@ SQLite / MySQL
 
 - 默认值
 - JSON 配置读取
-- 监听地址、超时、日志格式、数据库配置校验
+- 监听地址、日志格式、数据库配置校验
+- 不保存运行时超时；超时设置由 `internal/settings/timeouts` 从数据库加载
 - 相对路径解析
 
 ### `internal/auth`

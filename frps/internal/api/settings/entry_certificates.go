@@ -19,10 +19,6 @@ const schemaTimestampLayout = "2006-01-02 15:04:05.000000"
 
 type SessionGuard func(http.ResponseWriter, *http.Request) bool
 
-type TLSRequiredGroupCounter interface {
-	CountTLSRequiredProxyGroups(context.Context) (int64, error)
-}
-
 type Runtime interface {
 	EnableWebUIHTTPS(binding *entrycerts.ResolvedBinding) error
 	DisableWebUIHTTPS() error
@@ -31,15 +27,13 @@ type Runtime interface {
 }
 
 type Options struct {
-	Store             *storage.SQL
-	TLSRequiredGroups TLSRequiredGroupCounter
-	Runtime           Runtime
+	Store   *storage.SQL
+	Runtime Runtime
 }
 
 type Service struct {
-	entryCerts        *entrycerts.Service
-	tlsRequiredGroups TLSRequiredGroupCounter
-	runtime           Runtime
+	entryCerts *entrycerts.Service
+	runtime    Runtime
 }
 
 type entryCertificateView struct {
@@ -74,9 +68,8 @@ func NewService(options Options) *Service {
 	}
 
 	return &Service{
-		entryCerts:        entrycerts.NewService(options.Store, entrycerts.ServiceOptions{}),
-		tlsRequiredGroups: options.TLSRequiredGroups,
-		runtime:           options.Runtime,
+		entryCerts: entrycerts.NewService(options.Store, entrycerts.ServiceOptions{}),
+		runtime:    options.Runtime,
 	}
 }
 
@@ -222,24 +215,6 @@ func (s *Service) UpsertEntryCertificate(ctx context.Context, usageType entrycer
 func (s *Service) DeleteEntryCertificate(ctx context.Context, usageType entrycerts.UsageType) (entryCertificateView, error) {
 	if s == nil || s.entryCerts == nil || s.runtime == nil {
 		return entryCertificateView{}, &httpx.Error{Status: http.StatusServiceUnavailable, Message: "entry certificate service is unavailable"}
-	}
-
-	if usageType == entrycerts.UsageTypeFrpcTLS {
-		if s.tlsRequiredGroups == nil {
-			return entryCertificateView{}, &httpx.Error{Status: http.StatusServiceUnavailable, Message: "proxy group service is unavailable"}
-		}
-
-		count, err := s.tlsRequiredGroups.CountTLSRequiredProxyGroups(ctx)
-		if err != nil {
-			return entryCertificateView{}, err
-		}
-		if count > 0 {
-			return entryCertificateView{}, &httpx.Error{
-				Status:  http.StatusConflict,
-				Message: "frpc tls entry certificate cannot be removed while frpc tls is enabled for proxy groups",
-				Code:    "frpc_tls_in_use",
-			}
-		}
 	}
 
 	previous, previousExists, err := s.entryCerts.LoadUsage(ctx, usageType)

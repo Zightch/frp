@@ -3,6 +3,7 @@ package wiring
 import (
 	"context"
 	"net"
+	"time"
 
 	controlruntime "github.com/zightch/frp/frps/internal/control/runtime"
 	controlsession "github.com/zightch/frp/frps/internal/control/session"
@@ -34,7 +35,7 @@ func newServerActionExecutor(server *Server) serverActionExecutor {
 			Events:            serverActionEventDispatcher{server: server},
 			UDPCloser:         serverActionUDPCloser{server: server},
 			Clock:             server.clock,
-			HeartbeatInterval: server.options.HeartbeatInterval,
+			HeartbeatInterval: func() time.Duration { return server.timeouts().HeartbeatInterval },
 			Version:           server.version,
 		}),
 	}

@@ -46,6 +46,15 @@ func TestManagerInitializesAndReloads(t *testing.T) {
 	}
 }
 
+func TestManagerDefaultsSessionTTLTo24Hours(t *testing.T) {
+	t.Parallel()
+
+	manager := newTestManager(t, Options{Path: filepath.Join(t.TempDir(), "auth.json")})
+	if manager.sessionTTL != 24*time.Hour {
+		t.Fatalf("unexpected default session ttl: %s", manager.sessionTTL)
+	}
+}
+
 func TestManagerIssuesAndVerifiesChallenges(t *testing.T) {
 	t.Parallel()
 

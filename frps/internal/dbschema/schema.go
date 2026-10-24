@@ -54,7 +54,6 @@ CREATE TABLE IF NOT EXISTS proxy_groups (
 	client_secret_hash TEXT NOT NULL,
 	effective_ip TEXT NOT NULL,
 	enabled INTEGER NOT NULL DEFAULT 1,
-	control_transport_security TEXT NOT NULL DEFAULT 'plain',
 	created_at TEXT NOT NULL,
 	updated_at TEXT NOT NULL
 )`,
@@ -142,6 +141,33 @@ CREATE TABLE IF NOT EXISTS certificate_asset_usages (
 )`,
 			`CREATE UNIQUE INDEX IF NOT EXISTS uk_certificate_asset_usages_usage_target ON certificate_asset_usages (target_type, target_id, usage_type, asset_id)`,
 			`CREATE INDEX IF NOT EXISTS idx_certificate_asset_usages_asset_id ON certificate_asset_usages (asset_id)`,
+			`
+CREATE TABLE IF NOT EXISTS timeout_settings (
+	id INTEGER PRIMARY KEY,
+	control_read_ms INTEGER NOT NULL,
+	control_write_ms INTEGER NOT NULL,
+	control_challenge_ttl_ms INTEGER NOT NULL,
+	heartbeat_interval_ms INTEGER NOT NULL,
+	tcp_work_acquire_wait_ms INTEGER NOT NULL,
+	udp_idle_ms INTEGER NOT NULL,
+	udp_idle_sweep_ms INTEGER NOT NULL,
+	runtime_scan_poll_ms INTEGER NOT NULL,
+	network_snapshot_poll_ms INTEGER NOT NULL,
+	management_reload_ms INTEGER NOT NULL,
+	shutdown_ms INTEGER NOT NULL,
+	http_read_header_ms INTEGER NOT NULL,
+	auth_fail_delay_min_ms INTEGER NOT NULL,
+	auth_fail_delay_max_ms INTEGER NOT NULL,
+	updated_at TEXT NOT NULL
+)`,
+			`
+CREATE TABLE IF NOT EXISTS timeout_settings_history (
+	id INTEGER PRIMARY KEY AUTOINCREMENT,
+	version INTEGER NOT NULL,
+	before_json TEXT NOT NULL,
+	created_at TEXT NOT NULL
+)`,
+			`CREATE UNIQUE INDEX IF NOT EXISTS uk_timeout_settings_history_version ON timeout_settings_history (version)`,
 		},
 		tables: []tableSpec{
 			{
@@ -153,7 +179,6 @@ CREATE TABLE IF NOT EXISTS certificate_asset_usages (
 					{name: "client_secret_hash", columnType: "text", nullable: false},
 					{name: "effective_ip", columnType: "text", nullable: false},
 					{name: "enabled", columnType: "integer", nullable: false},
-					{name: "control_transport_security", columnType: "text", nullable: false},
 					{name: "created_at", columnType: "text", nullable: false},
 					{name: "updated_at", columnType: "text", nullable: false},
 				},
@@ -278,6 +303,39 @@ CREATE TABLE IF NOT EXISTS certificate_asset_usages (
 					{"target_type", "target_id", "usage_type", "asset_id"},
 				},
 			},
+			{
+				name: "timeout_settings",
+				columns: []columnSpec{
+					{name: "id", columnType: "integer", nullable: false, primaryKey: true},
+					{name: "control_read_ms", columnType: "integer", nullable: false},
+					{name: "control_write_ms", columnType: "integer", nullable: false},
+					{name: "control_challenge_ttl_ms", columnType: "integer", nullable: false},
+					{name: "heartbeat_interval_ms", columnType: "integer", nullable: false},
+					{name: "tcp_work_acquire_wait_ms", columnType: "integer", nullable: false},
+					{name: "udp_idle_ms", columnType: "integer", nullable: false},
+					{name: "udp_idle_sweep_ms", columnType: "integer", nullable: false},
+					{name: "runtime_scan_poll_ms", columnType: "integer", nullable: false},
+					{name: "network_snapshot_poll_ms", columnType: "integer", nullable: false},
+					{name: "management_reload_ms", columnType: "integer", nullable: false},
+					{name: "shutdown_ms", columnType: "integer", nullable: false},
+					{name: "http_read_header_ms", columnType: "integer", nullable: false},
+					{name: "auth_fail_delay_min_ms", columnType: "integer", nullable: false},
+					{name: "auth_fail_delay_max_ms", columnType: "integer", nullable: false},
+					{name: "updated_at", columnType: "text", nullable: false},
+				},
+			},
+			{
+				name: "timeout_settings_history",
+				columns: []columnSpec{
+					{name: "id", columnType: "integer", nullable: false, primaryKey: true},
+					{name: "version", columnType: "integer", nullable: false},
+					{name: "before_json", columnType: "text", nullable: false},
+					{name: "created_at", columnType: "text", nullable: false},
+				},
+				uniqueIndexes: [][]string{
+					{"version"},
+				},
+			},
 		},
 	},
 	"mysql": {
@@ -290,7 +348,6 @@ CREATE TABLE IF NOT EXISTS proxy_groups (
 	client_secret_hash CHAR(64) NOT NULL,
 	effective_ip VARCHAR(45) NOT NULL,
 	enabled TINYINT(1) NOT NULL DEFAULT 1,
-	control_transport_security VARCHAR(32) NOT NULL DEFAULT 'plain',
 	created_at DATETIME(6) NOT NULL,
 	updated_at DATETIME(6) NOT NULL,
 	PRIMARY KEY (id),
@@ -387,6 +444,35 @@ CREATE TABLE IF NOT EXISTS certificate_asset_usages (
 	UNIQUE KEY uk_certificate_asset_usages_usage_target (target_type, target_id, usage_type, asset_id),
 	KEY idx_certificate_asset_usages_asset_id (asset_id)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci`,
+			`
+CREATE TABLE IF NOT EXISTS timeout_settings (
+	id BIGINT NOT NULL,
+	control_read_ms BIGINT NOT NULL,
+	control_write_ms BIGINT NOT NULL,
+	control_challenge_ttl_ms BIGINT NOT NULL,
+	heartbeat_interval_ms BIGINT NOT NULL,
+	tcp_work_acquire_wait_ms BIGINT NOT NULL,
+	udp_idle_ms BIGINT NOT NULL,
+	udp_idle_sweep_ms BIGINT NOT NULL,
+	runtime_scan_poll_ms BIGINT NOT NULL,
+	network_snapshot_poll_ms BIGINT NOT NULL,
+	management_reload_ms BIGINT NOT NULL,
+	shutdown_ms BIGINT NOT NULL,
+	http_read_header_ms BIGINT NOT NULL,
+	auth_fail_delay_min_ms BIGINT NOT NULL,
+	auth_fail_delay_max_ms BIGINT NOT NULL,
+	updated_at DATETIME(6) NOT NULL,
+	PRIMARY KEY (id)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci`,
+			`
+CREATE TABLE IF NOT EXISTS timeout_settings_history (
+	id BIGINT NOT NULL AUTO_INCREMENT,
+	version BIGINT NOT NULL,
+	before_json TEXT NOT NULL,
+	created_at DATETIME(6) NOT NULL,
+	PRIMARY KEY (id),
+	UNIQUE KEY uk_timeout_settings_history_version (version)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci`,
 		},
 		tables: []tableSpec{
 			{
@@ -398,7 +484,6 @@ CREATE TABLE IF NOT EXISTS certificate_asset_usages (
 					{name: "client_secret_hash", columnType: "char(64)", nullable: false},
 					{name: "effective_ip", columnType: "varchar(45)", nullable: false},
 					{name: "enabled", columnType: "tinyint(1)", nullable: false},
-					{name: "control_transport_security", columnType: "varchar(32)", nullable: false},
 					{name: "created_at", columnType: "datetime(6)", nullable: false},
 					{name: "updated_at", columnType: "datetime(6)", nullable: false},
 				},
@@ -521,6 +606,39 @@ CREATE TABLE IF NOT EXISTS certificate_asset_usages (
 				},
 				uniqueIndexes: [][]string{
 					{"target_type", "target_id", "usage_type", "asset_id"},
+				},
+			},
+			{
+				name: "timeout_settings",
+				columns: []columnSpec{
+					{name: "id", columnType: "bigint", nullable: false, primaryKey: true},
+					{name: "control_read_ms", columnType: "bigint", nullable: false},
+					{name: "control_write_ms", columnType: "bigint", nullable: false},
+					{name: "control_challenge_ttl_ms", columnType: "bigint", nullable: false},
+					{name: "heartbeat_interval_ms", columnType: "bigint", nullable: false},
+					{name: "tcp_work_acquire_wait_ms", columnType: "bigint", nullable: false},
+					{name: "udp_idle_ms", columnType: "bigint", nullable: false},
+					{name: "udp_idle_sweep_ms", columnType: "bigint", nullable: false},
+					{name: "runtime_scan_poll_ms", columnType: "bigint", nullable: false},
+					{name: "network_snapshot_poll_ms", columnType: "bigint", nullable: false},
+					{name: "management_reload_ms", columnType: "bigint", nullable: false},
+					{name: "shutdown_ms", columnType: "bigint", nullable: false},
+					{name: "http_read_header_ms", columnType: "bigint", nullable: false},
+					{name: "auth_fail_delay_min_ms", columnType: "bigint", nullable: false},
+					{name: "auth_fail_delay_max_ms", columnType: "bigint", nullable: false},
+					{name: "updated_at", columnType: "datetime(6)", nullable: false},
+				},
+			},
+			{
+				name: "timeout_settings_history",
+				columns: []columnSpec{
+					{name: "id", columnType: "bigint", nullable: false, primaryKey: true, autoIncrement: true},
+					{name: "version", columnType: "bigint", nullable: false},
+					{name: "before_json", columnType: "text", nullable: false},
+					{name: "created_at", columnType: "datetime(6)", nullable: false},
+				},
+				uniqueIndexes: [][]string{
+					{"version"},
 				},
 			},
 		},

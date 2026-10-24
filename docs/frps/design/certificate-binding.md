@@ -160,16 +160,15 @@ CA 池规则：
 
 ## 5. 控制链路关系
 
-`proxy_group` 控制链路策略仍由：
+控制端口 TLS 由全局入口证书绑定决定：
 
-- `proxy_groups.control_transport_security = plain | tls_required`
-
-决定。
+- `frpc_tls` 已绑定并启用：`frps` 在接受连接后、首帧之前完成 TLS 握手
+- `frpc_tls` 未启用：控制端口保持明文
 
 它和 tunnel TLS 的关系是：
 
 - 不强制要求“只要 tunnel TLS 开启，`7000` 控制连接就必须是 TLS”
-- 但如果 backend TLS 需要向 `frpc` 下发自定义 CA 或客户端证书，而该 `proxy_group` 控制链路仍为 `plain`
+- 但如果 backend TLS 需要向 `frpc` 下发自定义 CA 或客户端证书，而全局 `frpc_tls` 未启用
   - 保存允许成功
   - 管理 API 返回 `warnings`
 

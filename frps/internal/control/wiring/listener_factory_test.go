@@ -93,10 +93,10 @@ func TestRuntimeIssuePollingUsesInjectedManualScheduler(t *testing.T) {
 
 	server := NewServer(
 		Options{
-			Repository:      repo,
-			Clock:           manual,
-			Scheduler:       manual,
-			RuntimeScanPoll: time.Second,
+			Repository: repo,
+			Clock:      manual,
+			Scheduler:  manual,
+			Timeouts:        testTimeouts(withRuntimeScanPoll(time.Second)),
 			ListenerFactory: NewScriptedListenerFactory(),
 		},
 		slog.New(slog.NewTextHandler(io.Discard, nil)),

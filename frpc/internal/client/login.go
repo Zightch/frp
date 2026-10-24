@@ -13,8 +13,15 @@ import (
 )
 
 func (c *Client) login(conn net.Conn, credentials appconfig.Credentials) (net.Conn, *sessionState, error) {
-	conn, err := c.sendTransportHello(conn, credentials.ClientID)
-	if err != nil {
+	if c.config.TLS {
+		var err error
+		conn, err = c.handshakeTLS(conn)
+		if err != nil {
+			return nil, nil, err
+		}
+	}
+
+	if err := c.sendTransportHello(conn, credentials.ClientID); err != nil {
 		return nil, nil, err
 	}
 
@@ -50,10 +57,10 @@ func (c *Client) login(conn net.Conn, credentials appconfig.Credentials) (net.Co
 	}
 
 	secretHash := sha256.Sum256(credentials.ClientSecret[:])
-	response := protocol.ChallengeResponse(secretHash, challenge.Nonce)
+	proof := protocol.ComputeAuthProof(secretHash, challenge.Salt)
 	finishBody, err := protocol.MarshalAuthFinish(protocol.AuthFinish{
-		ChallengeID: challenge.ChallengeID,
-		Response:    response,
+		Token: challenge.Token,
+		Proof: proof,
 	})
 	if err != nil {
 		return nil, nil, err
@@ -98,28 +105,21 @@ func (c *Client) login(conn net.Conn, credentials appconfig.Credentials) (net.Co
 	return conn, state, nil
 }
 
-func (c *Client) sendTransportHello(conn net.Conn, clientID [16]byte) (net.Conn, error) {
+func (c *Client) sendTransportHello(conn net.Conn, clientID [16]byte) error {
 	helloBody, err := protocol.MarshalTransportClientHello(protocol.TransportClientHello{
 		ClientID: clientID,
 	})
 	if err != nil {
-		return nil, err
+		return err
 	}
-	if err := c.writeMessage(conn, nil, protocol.Frame{
+	return c.writeMessage(conn, nil, protocol.Frame{
 		Type:      protocol.TypeTransportClientHello,
 		RequestID: 1,
 		Body:      helloBody,
-	}); err != nil {
-		return nil, err
-	}
-
-	if c.config.TLS {
-		return c.upgradeConnToTLS(conn)
-	}
-	return conn, nil
+	})
 }
 
-func (c *Client) upgradeConnToTLS(conn net.Conn) (net.Conn, error) {
+func (c *Client) handshakeTLS(conn net.Conn) (net.Conn, error) {
 	host, _, err := net.SplitHostPort(c.config.Server)
 	if err != nil {
 		return nil, err
@@ -129,19 +129,15 @@ func (c *Client) upgradeConnToTLS(conn net.Conn) (net.Conn, error) {
 	if err != nil {
 		return nil, err
 	}
-	diagnosticConn := newTLSDiagnosticConn(conn)
-	tlsConn := tls.Client(diagnosticConn, config)
-	if err := diagnosticConn.SetDeadline(time.Now().Add(c.readTimeout)); err != nil {
+	if err := conn.SetDeadline(time.Now().Add(loginReadTimeout)); err != nil {
 		return nil, err
 	}
+	tlsConn := tls.Client(conn, config)
 	if err := tlsConn.Handshake(); err != nil {
-		_ = diagnosticConn.SetDeadline(time.Time{})
-		if diagnosticErr := c.tlsDiagnosticError(diagnosticConn); diagnosticErr != nil {
-			return nil, diagnosticErr
-		}
-		return nil, err
+		_ = conn.SetDeadline(time.Time{})
+		return nil, fmt.Errorf("tls handshake with %s failed: %w", c.config.Server, err)
 	}
-	if err := diagnosticConn.SetDeadline(time.Time{}); err != nil {
+	if err := conn.SetDeadline(time.Time{}); err != nil {
 		return nil, err
 	}
 	return tlsConn, nil
@@ -158,7 +154,7 @@ func (c *Client) tlsConfigForHost(host string) (*tls.Config, error) {
 }
 
 func (c *Client) readLoginFrame(conn net.Conn) (protocol.Frame, error) {
-	frame, err := c.readMessage(conn, c.readTimeout)
+	frame, err := c.readMessage(conn, loginReadTimeout)
 	if err != nil {
 		return protocol.Frame{}, err
 	}

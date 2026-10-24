@@ -13,8 +13,6 @@ import (
 	"github.com/zightch/frp/frps/pkg/ratepolicy"
 )
 
-const maxTCPWorkAcquireWait = 200 * time.Millisecond
-
 func (s *Server) serveTunnelListenerOverTCPWork(serve tunnelRuntimeServeContext, listener net.Listener) {
 	for {
 		publicConn, err := listener.Accept()
@@ -70,7 +68,7 @@ func (s *Server) openTCPWorkStream(workConn net.Conn, session *sessionState, ope
 		return err
 	}
 
-	frame, err := s.readFrameWithSessionTimeout(workConn, session, s.options.WriteTimeout)
+	frame, err := s.readFrameWithSessionTimeout(workConn, session, s.timeouts().ControlWrite)
 	if err != nil {
 		return err
 	}
@@ -88,7 +86,7 @@ func (s *Server) openTCPWorkStream(workConn net.Conn, session *sessionState, ope
 	select {
 	case openErr := <-openOp.stream.Ready:
 		return openErr
-	case <-time.After(s.options.WriteTimeout):
+	case <-time.After(s.timeouts().ControlWrite):
 		return fmt.Errorf("stream open timeout")
 	}
 }
@@ -213,9 +211,5 @@ func closeTCPWrite(conn net.Conn) error {
 }
 
 func (s *Server) tcpWorkAcquireWaitTimeout() time.Duration {
-	timeout := s.options.WriteTimeout
-	if timeout <= 0 || timeout > maxTCPWorkAcquireWait {
-		return maxTCPWorkAcquireWait
-	}
-	return timeout
+	return s.timeouts().TCPWorkAcquireWait
 }

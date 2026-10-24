@@ -8,7 +8,6 @@ export interface ProxyGroup {
   client_id: string
   effective_ip: string
   enabled: boolean
-  control_transport_security: 'plain' | 'tls_required'
   status: string
   status_reason?: string
   created_at: string
@@ -240,7 +239,6 @@ export const proxyGroupsApi = {
     name: string
     effective_ip: string
     enabled?: boolean
-    control_transport_security?: 'plain' | 'tls_required'
   }) =>
     request<{ item: ProxyGroup; key: string }>('/proxy-groups', {
       method: 'POST',
@@ -251,7 +249,6 @@ export const proxyGroupsApi = {
     name?: string
     effective_ip?: string
     enabled?: boolean
-    control_transport_security?: 'plain' | 'tls_required'
   }) =>
     request<{ item: ProxyGroup }>(`/proxy-groups/${id}`, {
       method: 'PATCH',
@@ -392,7 +389,7 @@ export interface CertificateUsage {
   asset_id?: number
   asset_name?: string
   enabled: boolean
-  status: 'enabled' | 'disabled' | 'unbound' | 'error'
+  status: 'enabled' | 'disabled' | 'unbound' | 'warning' | 'broken'
   status_reason?: string
   resolved_chain_length: number
   updated_at?: string
@@ -501,6 +498,72 @@ export const certificateUsagesApi = {
   unbind: (usageType: CertificateUsageType) =>
     request<{ item: CertificateUsage }>(`/settings/entry-certificates/${usageType}`, {
       method: 'DELETE'
+    })
+}
+
+// --- Timeout Settings API ---
+
+export interface TimeoutSettingsValues {
+  control_read_ms: number
+  control_write_ms: number
+  control_challenge_ttl_ms: number
+  heartbeat_interval_ms: number
+  tcp_work_acquire_wait_ms: number
+  udp_idle_ms: number
+  udp_idle_sweep_ms: number
+  runtime_scan_poll_ms: number
+  network_snapshot_poll_ms: number
+  management_reload_ms: number
+  shutdown_ms: number
+  http_read_header_ms: number
+  auth_fail_delay_min_ms: number
+  auth_fail_delay_max_ms: number
+}
+
+export type TimeoutSettingsKey = keyof TimeoutSettingsValues
+
+export interface TimeoutSettingsBound {
+  min: number
+  max: number
+}
+
+export interface TimeoutSettingsState {
+  values: TimeoutSettingsValues
+  defaults: TimeoutSettingsValues
+  bounds: Record<TimeoutSettingsKey, TimeoutSettingsBound>
+  fixed: Record<string, number>
+  updated_at?: string
+  persisted: boolean
+}
+
+export interface TimeoutSettingsHistoryItem {
+  version: number
+  created_at: string
+  before: TimeoutSettingsValues
+}
+
+export const timeoutSettingsApi = {
+  get: () => request<TimeoutSettingsState>('/settings/timeouts'),
+
+  update: (values: TimeoutSettingsValues) =>
+    request<TimeoutSettingsState>('/settings/timeouts', {
+      method: 'PUT',
+      body: JSON.stringify({ values })
+    }),
+
+  reset: () =>
+    request<TimeoutSettingsState>('/settings/timeouts/reset', {
+      method: 'POST'
+    }),
+
+  history: () => request<{ items: TimeoutSettingsHistoryItem[] }>('/settings/timeouts/history'),
+
+  historyItem: (version: number) =>
+    request<{ item: TimeoutSettingsHistoryItem }>(`/settings/timeouts/history/${version}`),
+
+  restore: (version: number) =>
+    request<TimeoutSettingsState>(`/settings/timeouts/history/${version}/restore`, {
+      method: 'POST'
     })
 }
 

@@ -456,7 +456,7 @@ func TestServerScenarioShutdownDuringInitialRuntimeScanDoesNotOpenControlListene
 			Addr:            net.JoinHostPort("127.0.0.1", strconv.Itoa(controlPort)),
 			Repository:      repo,
 			Network:         staticSnapshotReader{snapshot: localIPv4Snapshot("127.0.0.1")},
-			RuntimeScanPoll: time.Hour,
+			Timeouts: testTimeouts(withRuntimeScanPoll(time.Hour)),
 		},
 		slog.New(slog.NewTextHandler(io.Discard, nil)),
 		"test-server",

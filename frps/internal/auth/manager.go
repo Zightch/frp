@@ -16,11 +16,11 @@ import (
 )
 
 const (
-	DefaultPath          = "./data/auth.json"
-	defaultChallengeTTL  = 2 * time.Minute
-	defaultPendingTTL    = 2 * time.Minute
-	defaultSessionTTL    = 12 * time.Hour
-	defaultWatchInterval = time.Second
+	DefaultPath        = "./data/auth.json"
+	FixedChallengeTTL  = 2 * time.Minute
+	FixedPendingTTL    = 2 * time.Minute
+	FixedSessionTTL    = 24 * time.Hour
+	FixedWatchInterval = time.Second
 )
 
 var (
@@ -110,22 +110,22 @@ func NewManager(options Options) (*Manager, error) {
 
 	challengeTTL := options.ChallengeTTL
 	if challengeTTL <= 0 {
-		challengeTTL = defaultChallengeTTL
+		challengeTTL = FixedChallengeTTL
 	}
 
 	pendingTTL := options.PendingTTL
 	if pendingTTL <= 0 {
-		pendingTTL = defaultPendingTTL
+		pendingTTL = FixedPendingTTL
 	}
 
 	sessionTTL := options.SessionTTL
 	if sessionTTL <= 0 {
-		sessionTTL = defaultSessionTTL
+		sessionTTL = FixedSessionTTL
 	}
 
 	watchInterval := options.WatchInterval
 	if watchInterval == 0 {
-		watchInterval = defaultWatchInterval
+		watchInterval = FixedWatchInterval
 	}
 
 	manager := &Manager{

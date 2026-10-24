@@ -43,7 +43,7 @@ go build -o ./frpc.exe ./cmd/frpc
 .\frpc.exe --server 127.0.0.1:7000 --key <key>
 ```
 
-这里的 `7000` 是 `frps control_listen_addr` 对应的代理端口，部署时可以修改。连接 `tls_required` 分组时必须显式添加 `--tls`。
+这里的 `7000` 是 `frps control_listen_addr` 对应的代理端口，部署时可以修改。服务端全局启用 `frpc_tls` 时必须显式添加 `--tls`；未启用时不能添加。
 
 日志级别：
 

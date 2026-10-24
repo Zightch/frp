@@ -3,7 +3,6 @@ package groupconfig
 import (
 	"net/http"
 
-	"github.com/zightch/frp/frps/internal/proxygroups"
 	"github.com/zightch/frp/frps/internal/settings/entrycerts"
 	"github.com/zightch/frp/frps/internal/storage"
 	"github.com/zightch/frp/frps/internal/system"
@@ -77,7 +76,6 @@ type ProxyGroupView struct {
 	ClientID                 string `json:"client_id"`
 	EffectiveIP              string `json:"effective_ip"`
 	Enabled                  bool   `json:"enabled"`
-	ControlTransportSecurity string `json:"control_transport_security"`
 	Status                   string `json:"status"`
 	StatusReason             string `json:"status_reason,omitempty"`
 	CreatedAt                string `json:"created_at"`
@@ -117,17 +115,15 @@ type TunnelView struct {
 }
 
 type ProxyGroupCreateRequest struct {
-	Name                     string `json:"name"`
-	EffectiveIP              string `json:"effective_ip"`
-	Enabled                  *bool  `json:"enabled"`
-	ControlTransportSecurity string `json:"control_transport_security"`
+	Name        string `json:"name"`
+	EffectiveIP string `json:"effective_ip"`
+	Enabled     *bool  `json:"enabled"`
 }
 
 type ProxyGroupPatchRequest struct {
-	Name                     *string `json:"name"`
-	EffectiveIP              *string `json:"effective_ip"`
-	Enabled                  *bool   `json:"enabled"`
-	ControlTransportSecurity *string `json:"control_transport_security"`
+	Name        *string `json:"name"`
+	EffectiveIP *string `json:"effective_ip"`
+	Enabled     *bool   `json:"enabled"`
 }
 
 type TunnelRequest struct {
@@ -160,10 +156,9 @@ type LocalIPView struct {
 }
 
 type normalizedProxyGroup struct {
-	Name                     string
-	EffectiveIP              string
-	Enabled                  bool
-	ControlTransportSecurity proxygroups.ControlTransportSecurity
+	Name        string
+	EffectiveIP string
+	Enabled     bool
 }
 
 type normalizedTunnel struct {

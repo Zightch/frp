@@ -1,6 +1,7 @@
 package wiring
 
 import (
+	"crypto/subtle"
 	"net"
 	"sync"
 	"time"
@@ -62,7 +63,7 @@ func (s *sessionState) MatchTCPWorkSecret(secret [32]byte) bool {
 	}
 	s.tcpWorkMu.RLock()
 	defer s.tcpWorkMu.RUnlock()
-	return s.tcpWorkSecret == secret
+	return subtle.ConstantTimeCompare(s.tcpWorkSecret[:], secret[:]) == 1
 }
 
 func (s *sessionState) RegisterTCPWorkConn(conn net.Conn) (*tcpWorkConnHandle, error) {

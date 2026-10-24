@@ -1,10 +1,6 @@
 package groupconfig
 
 import (
-	"context"
-	"fmt"
-
-	"github.com/zightch/frp/frps/internal/proxygroups"
 	"github.com/zightch/frp/frps/internal/settings/entrycerts"
 	"github.com/zightch/frp/frps/internal/system"
 )
@@ -49,21 +45,6 @@ func (s *Service) ListLocalIPs() ([]LocalIPView, error) {
 	}
 
 	return items, nil
-}
-
-func (s *Service) CountTLSRequiredProxyGroups(ctx context.Context) (int64, error) {
-	if s == nil || s.store == nil {
-		return 0, fmt.Errorf("management store is unavailable")
-	}
-	row, err := s.store.QueryOneContext(
-		ctx,
-		`SELECT COUNT(1) AS count FROM proxy_groups WHERE control_transport_security = ?`,
-		string(proxygroups.ControlTransportSecurityTLSRequired),
-	)
-	if err != nil {
-		return 0, fmt.Errorf("count tls required proxy groups: %w", err)
-	}
-	return rowInt64(row, "count")
 }
 
 func (s *Service) refreshGroups(groupIDs ...int64) {

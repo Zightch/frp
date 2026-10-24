@@ -79,7 +79,7 @@ type Options struct {
 	UDPCloser         UDPCloser
 	Clock             Clock
 	Events            EventDispatcher
-	HeartbeatInterval time.Duration
+	HeartbeatInterval func() time.Duration
 	Version           string
 }
 
@@ -166,14 +166,14 @@ func (e Executor) Execute(_ context.Context, state controlsession.SessionState, 
 
 type HelloSender struct {
 	Frames            FrameSender
-	HeartbeatInterval time.Duration
+	HeartbeatInterval func() time.Duration
 	Version           string
 }
 
 func (h HelloSender) Handle(runtime Runtime, state controlsession.SessionState, action controlsession.ActionSendServerHello) []controlsession.Event {
 	workPoolSize, workSecret := runtime.TCPWorkConfig()
 	body, err := protocol.MarshalServerHello(protocol.ServerHello{
-		HeartbeatIntervalMs: uint32(h.HeartbeatInterval.Milliseconds()),
+		HeartbeatIntervalMs: uint32(h.heartbeatInterval().Milliseconds()),
 		SessionID:           state.SessionID,
 		CapabilityBits:      0,
 		ServerVersion:       h.Version,
@@ -188,6 +188,15 @@ func (h HelloSender) Handle(runtime Runtime, state controlsession.SessionState, 
 		RequestID: action.RequestID,
 		Body:      body,
 	})
+}
+
+func (h HelloSender) heartbeatInterval() time.Duration {
+	if h.HeartbeatInterval != nil {
+		if interval := h.HeartbeatInterval(); interval > 0 {
+			return interval
+		}
+	}
+	return 15 * time.Second
 }
 
 func (h HelloSender) write(runtime Runtime, frame protocol.Frame) []controlsession.Event {

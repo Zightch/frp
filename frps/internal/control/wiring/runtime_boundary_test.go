@@ -431,7 +431,7 @@ func TestServerPlanSessionRuntimeStartSeparatesActiveAndPendingTunnels(t *testin
 	session.RuntimeMu.Unlock()
 
 	server := NewServer(
-		Options{WriteTimeout: 0},
+		Options{},
 		slog.New(slog.NewTextHandler(io.Discard, nil)),
 		"test-server",
 	)
@@ -549,7 +549,7 @@ func TestSessionPreparePublicUDPDatagramForwardReusesSessionAndTracksConnectionM
 	}
 	remotePort := uint16(listener.LocalAddr().(*net.UDPAddr).Port)
 	firstNow := time.Unix(1_700_000_100, 0).UTC()
-	firstForward, err := session.preparePublicUDPDatagramForward(4, tunnel, remotePort, listener, clientAddr, []byte("hello"), firstNow)
+	firstForward, err := session.preparePublicUDPDatagramForward(testUDPIdleTimeout, 4, tunnel, remotePort, listener, clientAddr, []byte("hello"), firstNow)
 	if err != nil {
 		t.Fatalf("prepare first udp forward: %v", err)
 	}
@@ -567,7 +567,7 @@ func TestSessionPreparePublicUDPDatagramForwardReusesSessionAndTracksConnectionM
 	}
 
 	secondNow := firstNow.Add(time.Second)
-	secondForward, err := session.preparePublicUDPDatagramForward(4, tunnel, remotePort, listener, clientAddr, []byte("again"), secondNow)
+	secondForward, err := session.preparePublicUDPDatagramForward(testUDPIdleTimeout, 4, tunnel, remotePort, listener, clientAddr, []byte("again"), secondNow)
 	if err != nil {
 		t.Fatalf("prepare second udp forward: %v", err)
 	}
@@ -601,7 +601,7 @@ func TestSessionPreparePublicUDPDatagramForwardReusesSessionAndTracksConnectionM
 	if connection.OpenedAtMs != uint64(firstNow.UnixMilli()) || connection.LastActiveAtMs != uint64(secondNow.UnixMilli()) {
 		t.Fatalf("unexpected observed udp timestamps: %#v", connection)
 	}
-	if connection.IdleTimeoutMs != uint32(defaultUDPIdleTimeout/time.Millisecond) {
+	if connection.IdleTimeoutMs != uint32(testUDPIdleTimeout/time.Millisecond) {
 		t.Fatalf("unexpected observed udp idle timeout: %#v", connection)
 	}
 }

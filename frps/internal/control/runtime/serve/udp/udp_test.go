@@ -245,7 +245,7 @@ func TestServeIdleCleanupUsesManualScheduler(t *testing.T) {
 	done := make(chan struct{})
 	go func() {
 		defer close(done)
-		(Handler{Scheduler: manual, IdleSweep: time.Second}).ServeIdleCleanup(ctx, writer, discardLogger{}, session)
+		(Handler{Scheduler: manual, IdleSweep: func() time.Duration { return time.Second }}).ServeIdleCleanup(ctx, writer, discardLogger{}, session)
 	}()
 
 	waitForManualJob(t, manual, "control.udp_idle_cleanup")

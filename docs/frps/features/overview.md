@@ -16,7 +16,7 @@
 - WebUI：初始化、登录、`proxy_group` 管理、隧道管理、证书资产管理
 - `proxy_group` 管理：`name`、`effective_ip`、`enabled`、登录 `key` 重置
 - 隧道管理：TCP/UDP 单端口和范围映射
-- 控制面：`client_id + client_secret` challenge/response 登录、心跳、`config.push / config.ack`
+- 控制面：`client_id + client_secret` 无条件 challenge + HMAC-SHA512 proof 登录、心跳、`config.push / config.ack`、proof 通过后按分组升级 TLS
 - 在线热重载：整组冻结、整组完整快照下发、`ack` 后 listener 重建
 - 证书资产：上传、粘贴、生成、编辑名称/备注、删除影响分析、下载选项和下载产物
 - 证书绑定：`webui_https`、`frpc_tls`、tunnel 监听侧 TLS、tunnel backend TLS

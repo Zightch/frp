@@ -283,7 +283,7 @@ func StartRuntimeIssuePolling(op RuntimeScannerDeps, parent context.Context) {
 	pollCtx, cancel := context.WithCancel(parent)
 	op.SetRuntimeScanCancel(cancel)
 
-	task := op.Scheduler().Every(pollCtx, "control.runtime_scan_poll", op.RuntimeScanPoll(), func(ctx context.Context, _ time.Time) {
+	task := op.Scheduler().EveryDynamic(pollCtx, "control.runtime_scan_poll", op.RuntimeScanPoll, func(ctx context.Context, _ time.Time) {
 		if err := ScanNonListeningTunnelRuntimeIssues(op, ctx); err != nil && !errors.Is(err, context.Canceled) {
 			op.Logger().Warn("scan non-listening tunnel runtime issues failed", "error", err)
 		}

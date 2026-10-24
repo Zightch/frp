@@ -141,11 +141,9 @@
 
 - 名称必填。
 - `effective_ip` 必选。
-- `control_transport_security` 必选。
 - 下拉选项只来自服务端当前本机 IPv4、服务端当前本机 IPv6，以及特殊值 `any`、`0.0.0.0`、`::`。
 - `any` 显示为 `any (IPv4 + IPv6)`，提交值保持为 `any`；服务端会同时监听 `0.0.0.0` 和 `::`。
 - 编辑已有分组时，如果数据库中的 `effective_ip` 当前已失效，表单会以“已失效”选项回显原值。
-- 当前若还没有绑定 `frpc_tls`，表单会展示提示；真正保存校验以后端为准。
 
 ### 6.2 新建/编辑隧道
 
@@ -222,7 +220,6 @@ interface ProxyGroup {
   client_id: string
   effective_ip: string
   enabled: boolean
-  control_transport_security: 'plain' | 'tls_required'
   status: string
   status_reason?: string
   created_at: string
@@ -302,7 +299,7 @@ Tunnel TLS 表单仅在 `protocol='tcp'` 且 `remote_type='single'` 时展示；
 当前 `warnings` 主要用于提示：
 
 - backend TLS 需要向 `frpc` 下发自定义 CA 或客户端证书
-- 但该分组 `control_transport_security=plain`
+- 但控制端口当前未启用全局 `frpc_tls`
 
 ## 10. 当前状态展示边界
 

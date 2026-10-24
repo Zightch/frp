@@ -6,7 +6,6 @@ import (
 	"net"
 
 	controlprotocolerrors "github.com/zightch/frp/frps/internal/control/protocol/errors"
-	controlhandshake "github.com/zightch/frp/frps/internal/control/protocol/handshake"
 	"github.com/zightch/frp/frps/pkg/protocol"
 )
 
@@ -59,32 +58,11 @@ func (s *Server) negotiateTCPWork(conn net.Conn, initialFrame protocol.Frame) (*
 
 	runtime := s.runtimeExecutor(hello.SessionID)
 	if runtime == nil || runtime.session == nil {
-		return nil, nil, s.replyError(
-			conn,
-			initialFrame.RequestID,
-			0,
-			protocol.ErrorCodeAuthSessionNotFound,
-			"session %d not found",
-			hello.SessionID,
-		)
+		return nil, nil, s.replyWorkAuthFailed(conn, initialFrame.RequestID)
 	}
 	session := runtime.session
-	group := session.CurrentGroup()
-	conn, err = controlhandshake.PrepareGroupTransport(controlhandshake.PrepareGroupTransportOptions{
-		Conn:         conn,
-		Group:        group,
-		Writer:       s.frameWriter(conn, session),
-		RequestID:    initialFrame.RequestID,
-		StreamID:     initialFrame.StreamID,
-		ReadTimeout:  s.options.ReadTimeout,
-		Clock:        s.clock,
-		Certificates: s.controlTLS,
-	})
-	if err != nil {
-		return nil, nil, err
-	}
 
-	registerFrame, err := s.readFrameWithSessionTimeout(conn, session, s.options.ReadTimeout)
+	registerFrame, err := s.readFrameWithSessionTimeout(conn, session, s.timeouts().ControlRead)
 	if err != nil {
 		return nil, nil, s.replyProtocolErrorWithSession(conn, session, registerFrame, err)
 	}
@@ -111,14 +89,7 @@ func (s *Server) negotiateTCPWork(conn net.Conn, initialFrame protocol.Frame) (*
 		return nil, nil, s.replyProtocolErrorWithSession(conn, session, registerFrame, err)
 	}
 	if !session.MatchTCPWorkSecret(register.WorkSecret) {
-		return nil, nil, s.replyErrorWithSession(
-			conn,
-			session,
-			registerFrame.RequestID,
-			0,
-			protocol.ErrorCodeAuthWorkSecretMismatch,
-			"tcp work secret mismatch",
-		)
+		return nil, nil, s.replyWorkAuthFailed(conn, registerFrame.RequestID)
 	}
 
 	readyBody, err := protocol.MarshalTCPWorkReady(protocol.TCPWorkReady{})
@@ -138,6 +109,10 @@ func (s *Server) negotiateTCPWork(conn net.Conn, initialFrame protocol.Frame) (*
 		return nil, nil, err
 	}
 	return handle, session, nil
+}
+
+func (s *Server) replyWorkAuthFailed(conn net.Conn, requestID uint32) error {
+	return s.replyError(conn, requestID, 0, protocol.ErrorCodeAuthWorkFailed, "tcp work auth failed")
 }
 
 func (s *Server) replyTCPWorkRegisterError(conn net.Conn, session *sessionState, frame protocol.Frame, err error) error {

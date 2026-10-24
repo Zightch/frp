@@ -108,28 +108,34 @@ session loop 和 runtime IO。session 写锁仍在 wiring 的 session 适配层�
 
 - `pkg/transport` 负责长度前缀收发
 - `pkg/protocol` 负责业务帧解析
-- 默认读写超时 `5s`
+超时不在 `config.json` 中配置，统一来自数据库 `timeout_settings`，由 WebUI「系统设置 → 超时设置」热更新。默认值：
+
+- 读写超时 `5s`
 - challenge TTL `30s`
 - heartbeat 间隔 `15s`
 
-会话读超时当前按下面规则计算：
+会话读超时在认证时按当时的值计算一次并固定到会话：
 
 ```text
-max(3 * heartbeat_interval, minimum_read_timeout)
+max(3 * heartbeat_interval, control_read)
 ```
+
+已有会话不会因设置变化而重新计算，因为 `frpc` 仍按登录时下发的间隔发送心跳。
 
 ## 当前登录握手
 
-`frpc` 登录监听口是代理端口，由 `control_listen_addr` 配置，默认端口为 `7000`。连接先发送携带 `client_id` 的明文 hello，服务端解析分组后，双方按各自已经确定的配置直接进入 TLS 或明文阶段，不进行 TLS 模式协商：
+`frpc` 登录监听口是代理端口，由 `control_listen_addr` 配置，默认端口为 `7000`。控制端口只有一个统一的传输模式，由全局 `frpc_tls` 入口证书是否启用决定；启用时 TLS 握手发生在任何业务帧之前：
 
 ```text
-frpc -> transport.client_hello(client_id)
-frps -> resolve proxy_group
-if frpc --tls and group tls_required:
+if 控制端口启用 TLS:
     TLS handshake
-frpc -> auth.begin
-frps -> auth.challenge
-frpc -> auth.finish
+frpc -> transport.client_hello(client_id)
+frpc -> auth.begin(client_id, metadata)
+frps -> auth.challenge(salt, token)          # 不查数据库
+frpc -> auth.finish(token, proof)
+frps -> resolve proxy_group + verify proof
+if failed:
+    frps -> error(1110 auth_failed)          # 先随机延迟 2-5 秒
 frps -> server.hello
 frps -> config.push
 frpc -> config.ack
@@ -138,18 +144,19 @@ frps -> start listeners
 
 服务端登录阶段当前会做：
 
-1. 读取 `transport.client_hello`
-2. 按 `client_id` 读取 `GroupRuntime`
-3. 按 `proxy_group` `control_transport_security` 决定 `plain` 还是 `tls`
-4. 如需 TLS，则在同一 TCP 连接上升级到 TLS
-5. 读取 `auth.begin`，并校验其中 `client_id` 与 hello 一致
-6. 签发 challenge
-7. 常量时间校验 challenge 响应
-8. 以 `group_id + client_id + session_id` 认领单 `proxy_group` 单客户端槽位
-9. 如果槽位属于相同 `client_id`，则原子切换到新 session 并关闭旧 session
-10. 如果槽位属于不同 `client_id`，则返回 `1107 auth_client_limit_reached`，错误消息尽量携带当前在线 `frpc` 的 `ip:port`，并立即结束登录
-11. 槽位认领成功后返回 `server.hello`
-12. 下发首次 `config.push`
+1. 按全局 `frpc_tls` 状态决定是否在接受连接后立即完成 TLS 服务端握手；未启用时保持明文
+2. 读取 `transport.client_hello`，只记录 `client_id`，不查分组
+3. 读取 `auth.begin`，并校验其中 `client_id` 与 hello 一致
+4. 无条件签发自包含 challenge token；token 绑定连接、`client_id`、salt 和过期时间
+5. 读取 `auth.finish`，常量时间校验 token 签名、过期和绑定关系
+6. 按 `client_id` 读取 `GroupRuntime`；不存在时统一失败
+7. 使用数据库中的 `client_secret_hash` 和 challenge `salt` 计算 HMAC-SHA512，常量时间比较 proof
+8. 统一失败路径先随机等待 `[auth_fail_delay_min, auth_fail_delay_max]`，再返回 `1110 auth_failed`
+9. proof 正确后判断分组禁用（`1103`）
+10. 以 `group_id + client_id + session_id` 认领单 `proxy_group` 单客户端槽位
+11. 如果槽位属于相同 `client_id`，则原子切换到新 session 并关闭旧 session
+12. 如果槽位属于不同 `client_id`，则返回 `1107 auth_client_limit_reached`，错误消息尽量携带当前在线 `frpc` 的 `ip:port`，并立即结束登录
+13. 返回 `server.hello` 并下发首次 `config.push`
 
 ## 首轮扫描门闩
 
@@ -204,11 +211,12 @@ facade 暴露 app/api 需要的稳定 API，`wiring` 通过 alias 连接 repo、
 
 ## 当前 TLS 边界
 
-当前 `frpc` 登录传输已支持 `proxy_group` 级 TLS 策略。
+控制端口 `7000` 只有一个全局传输模式，控制连接和 worker 连接共用。
 
-- `transport.client_hello` 必须前置携带 `client_id`
-- `frps` 先按 `proxy_group` 的 `control_transport_security` 决定返回明文还是 TLS
-- `proxy_group` 要求 TLS 时，TLS 成功后才进入现有 `auth.begin` 链路
+- 全局 `frpc_tls` 入口证书启用时，`frps` 在接受连接后立即完成 TLS 服务端握手，之后才读取 `transport.client_hello` 或 `tcp.work.hello`
+- 未启用时所有连接保持明文
+- `frpc --tls` 必须与服务端状态一致；不一致时在传输层直接失败，不发送 `1053` / `1054` 业务错误帧
 - 服务端证书来源于 `certificate_asset_usages.frpc_tls`
+- TLS 状态变更只影响新建连接，已建立的连接继续使用原传输
 
 相关设计见 [../design/certificate-binding.md](../design/certificate-binding.md)。

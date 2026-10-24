@@ -61,7 +61,7 @@ type SnapshotReader interface {
 }
 
 type Options struct {
-	PollInterval time.Duration
+	PollInterval func() time.Duration
 	Collector    collector
 	Clock        clock.Clock
 	Scheduler    clock.Scheduler
@@ -70,7 +70,7 @@ type Options struct {
 type NetworkSnapshotService struct {
 	logger       *slog.Logger
 	collector    collector
-	pollInterval time.Duration
+	pollInterval func() time.Duration
 	clock        clock.Clock
 	scheduler    clock.Scheduler
 
@@ -94,9 +94,6 @@ type collector interface {
 func NewNetworkSnapshotService(options Options, logger *slog.Logger) *NetworkSnapshotService {
 	if logger == nil {
 		logger = slog.Default()
-	}
-	if options.PollInterval <= 0 {
-		options.PollInterval = defaultPollInterval
 	}
 	if options.Collector == nil {
 		options.Collector = newPlatformCollector()
@@ -153,7 +150,7 @@ func (s *NetworkSnapshotService) Start(parent context.Context) error {
 		"address_count", len(initialSnapshot.AvailableIPs),
 	)
 
-	task := s.scheduler.Every(ctx, "system.network_snapshot_poll", s.pollInterval, func(ctx context.Context, _ time.Time) {
+	task := s.scheduler.EveryDynamic(ctx, "system.network_snapshot_poll", s.currentPollInterval, func(ctx context.Context, _ time.Time) {
 		s.pollOnce(ctx)
 	})
 	s.wg.Add(1)
@@ -162,6 +159,15 @@ func (s *NetworkSnapshotService) Start(parent context.Context) error {
 		<-task.Done()
 	}()
 	return nil
+}
+
+func (s *NetworkSnapshotService) currentPollInterval() time.Duration {
+	if s.pollInterval != nil {
+		if interval := s.pollInterval(); interval > 0 {
+			return interval
+		}
+	}
+	return defaultPollInterval
 }
 
 func (s *NetworkSnapshotService) Current() Snapshot {

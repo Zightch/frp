@@ -20,7 +20,9 @@ import (
 const (
 	defaultDialTimeout = 5 * time.Second
 	defaultReadTimeout = 5 * time.Second
-	reconnectInterval  = 5 * time.Second
+	// loginReadTimeout covers the server's maximum auth failure delay plus handshake time.
+	loginReadTimeout  = 15 * time.Second
+	reconnectInterval = 5 * time.Second
 )
 
 type dialFunc func(context.Context, string, string) (net.Conn, error)

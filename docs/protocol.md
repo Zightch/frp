@@ -91,7 +91,7 @@ offset  size  field
 约束如下：
 
 - 除传输层最外侧的 `4` 字节长度前缀外，业务帧内部所有多字节整数都使用大端序。
-- `version` 首版固定为 `1`。
+- `version` 当前固定为 `2`；收到其他版本按 `protocol_invalid_version` 拒绝。
 - `type` 表示业务消息类型。
 - `flags` 首版保留，发送时必须为 `0`；接收端若看到非 `0`，直接返回协议错误并关闭连接。
 - `requestId` 为当前 `connection` 内的请求响应关联 ID。
@@ -239,7 +239,7 @@ CPU 架构：
 用途：
 
 - `frpc` 在认证前以明文发送 `client_id`。
-- `frps` 用 `client_id` 加载 `proxy_group` 运行态，随后按该分组配置等待 TLS 或继续读取明文认证帧。
+- `frps` 只记录 `client_id` 并继续读取明文认证帧；此阶段不查分组、不升级 TLS，避免形成 `client_id` 存在性 oracle。
 
 头字段要求：
 
@@ -251,9 +251,14 @@ body：
 | 顺序 | 字段 | 类型 | 说明 |
 | --- | --- | --- | --- |
 | 1 | `clientId` | `bytes16` | `client_id` 的原始 16 字节，不传 32 位 hex 文本 |
-| 2 | `capabilityBits` | `u32` | 当前固定为 `0` |
+| 2 | `capabilityBits` | `u32` | 保留，发送时必须为 `0` |
 
-`transport.client_hello` 之后不再发送安全模式协商消息。`frpc` 是否启动 TLS 由本地 `--tls` 决定，`frps` 是否等待 TLS 由 `proxy_group.control_transport_security` 决定。
+控制端口 `7000` 只有一个统一的传输模式，由服务端全局 `frpc_tls` 入口证书是否启用决定：
+
+- 启用：`frps` 在接受连接后、读取任何业务帧之前完成 TLS 服务端握手；`transport.client_hello`、登录和 worker 握手全部在 TLS 内进行。
+- 未启用：所有连接保持明文，不读取也不发送任何 TLS 记录。
+
+`frpc --tls` 只表达“客户端按 TLS 连接 7000”。两侧模式不一致时在传输层直接失败，不发送 `1053` / `1054` 这类业务错误帧。
 
 ## 6.2 `auth.begin`
 
@@ -275,13 +280,14 @@ body：
 | 3 | `hostname` | `shortstr` | 客户端主机名 |
 | 4 | `os` | `u8` | 操作系统枚举 |
 | 5 | `arch` | `u8` | CPU 架构枚举 |
-| 6 | `capabilityBits` | `u32` | 首版固定为 `0`，后续能力协商使用 |
+| 6 | `capabilityBits` | `u32` | 保留，发送时必须为 `0` |
 
 ## 6.3 `auth.challenge`
 
 用途：
 
-- `frps` 返回一次性 challenge。
+- `frps` 无条件返回一次性 challenge。
+- 签发阶段不查数据库；`client_id` 不存在、分组禁用、已有客户端在线时返回的 challenge 形态完全一致。
 
 头字段要求：
 
@@ -292,15 +298,29 @@ body：
 
 | 顺序 | 字段 | 类型 | 说明 |
 | --- | --- | --- | --- |
-| 1 | `challengeId` | `u32` | 服务端内存中的一次性 challenge ID |
-| 2 | `nonce` | `bytes16` | 一次性随机数 |
-| 3 | `expiresInMs` | `u32` | challenge 有效期 |
+| 1 | `salt` | `bytes16` | 一次性随机盐 |
+| 2 | `expiresInMs` | `u32` | challenge 有效期 |
+| 3 | `tokenLen` | `u16` | `token` 字节数 |
+| 4 | `token` | `bytes[tokenLen]` | 服务端签名的不透明 token，客户端只原样回传 |
+
+token 由服务端的进程级随机密钥签名，布局如下：
+
+```text
+version       u8    = 1
+expiresAtMs   u64   big-endian
+connectionID  [8]byte
+clientID      [16]byte
+salt          [16]byte
+mac           [32]byte  HMAC-SHA256(serverTokenKey, 前面所有字段)
+```
+
+token 绑定当前连接、`client_id` 和过期时间；服务端重启后旧 token 自动失效。
 
 ## 6.4 `auth.finish`
 
 用途：
 
-- `frpc` 提交 challenge 响应。
+- `frpc` 回传 challenge token 并提交 proof。
 
 头字段要求：
 
@@ -311,8 +331,11 @@ body：
 
 | 顺序 | 字段 | 类型 | 说明 |
 | --- | --- | --- | --- |
-| 1 | `challengeId` | `u32` | 对应 `auth.challenge.challengeId` |
-| 2 | `response` | `bytes32` | `sha256(client_secret_hash + challenge_nonce)` 的原始 32 字节 |
+| 1 | `tokenLen` | `u16` | `token` 字节数 |
+| 2 | `token` | `bytes[tokenLen]` | `auth.challenge.token` 原样回传 |
+| 3 | `proof` | `bytes64` | `HMAC-SHA512(client_secret_hash, salt)` |
+
+服务端先校验 token 的签名、过期、连接绑定和 `client_id` 绑定；校验通过后才加载分组并比较 proof。proof 比较使用常量时间实现。
 
 ## 6.5 `server.hello`
 
@@ -343,16 +366,27 @@ body：
 ## 6.6 登录时序
 
 ```text
-frpc -> transport.client_hello
-if frpc --tls:
+if 控制端口启用 TLS:
     TLS handshake
+frpc -> transport.client_hello
 frpc -> auth.begin
-frps -> auth.challenge
-frpc -> auth.finish
+frps -> auth.challenge（无条件签发，不查数据库）
+frpc -> auth.finish（token + HMAC-SHA512 proof）
+frps:  校验 token；查分组；校验 proof
+if proof 校验失败 / token 无效 / 分组不存在:
+    frps: 随机延迟 2-5 秒
+    frps -> error(1110 auth_failed)
+if 分组禁用:
+    frps -> error(1103 auth_group_disabled)
 frps -> server.hello
 frps -> config.push
 frpc -> config.ack
 ```
+
+- 控制端口启用 TLS 时，`transport.client_hello`、`auth.begin`、`auth.challenge`、`auth.finish` 全部在 TLS 内传输；未启用时全部明文。
+- TLS 模式是端口级统一行为，不依赖 `client_id`，`frpc --tls` 与服务端模式不一致时连接在握手阶段直接失败。
+- proof 是一次性 HMAC，绑定连接与随机盐；服务端只有 proof 校验通过后才加载分组状态。
+- 统一失败 `1110` 的错误消息固定为 `login failed`，内部原因只写日志。
 
 ## 7. 心跳协议
 
@@ -785,15 +819,15 @@ body：
 | `1003` | `protocol_invalid_version` |
 | `1004` | `protocol_invalid_flags` |
 | `1005` | `protocol_bad_body` |
-| `1052` | `transport_tls_unavailable` |
-| `1053` | `transport_tls_required` |
-| `1054` | `transport_tls_not_expected` |
 | `1101` | `auth_invalid_client` |
 | `1102` | `auth_denied_by_ip` |
 | `1103` | `auth_group_disabled` |
 | `1104` | `auth_challenge_expired` |
 | `1105` | `auth_challenge_replayed` |
 | `1107` | `auth_client_limit_reached` |
+| `1108` | `auth_session_not_found` |
+| `1110` | `auth_failed` |
+| `1111` | `auth_work_failed` |
 | `1201` | `config_apply_failed` |
 | `1301` | `stream_tunnel_not_found` |
 | `1302` | `stream_local_dial_failed` |
@@ -808,6 +842,18 @@ body：
 - 相同 `client_id` 完成认证后的重连会原子接管旧 session，不返回 `1107`。
 - 服务端返回 `error(retryable=false)` 后立即关闭连接。
 - 错误消息应尽量带当前在线 `frpc` 的 `ip:port`，便于诊断。
+
+`1110 auth_failed` 是控制连接登录的统一失败码：
+
+- token 无效、过期、连接或 `client_id` 绑定不匹配、分组不存在、proof 不匹配都返回该码。
+- 错误消息固定为 `login failed`；服务端在写错误前随机等待 `[auth_fail_delay_min, auth_fail_delay_max]`。
+- 客户端登录阶段读取超时固定为 15 秒，覆盖服务端允许的最大失败延迟。
+
+`1111 auth_work_failed` 是 worker 连接握手的统一失败码：
+
+- `tcp.work.hello` 的 `session_id` 不存在，以及 `tcp.work.register` 的 work secret 不匹配，都返回该码和固定消息 `tcp work auth failed`。
+- 不区分两种失败，避免通过 worker 连接枚举控制会话。
+- work secret 比较使用常量时间实现。
 
 ## 11.4 关闭原因码
 

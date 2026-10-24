@@ -31,8 +31,6 @@ func TestLoadAppliesCustomConfig(t *testing.T) {
 	content := []byte(`{
 		"control_listen_addr":"127.0.0.1:7000",
 		"management_listen_addr":"127.0.0.1:7080",
-		"read_header_timeout":"3s",
-		"shutdown_timeout":"8s",
 		"database":{"type":"mysql","dsn":"user:pass@tcp(127.0.0.1:3306)/frps?parseTime=true"},
 		"webui":{"dist_dir":"./webui-dist","path_prefix":"frps/admin/"},
 		"log":{"level":"debug","format":"json"}

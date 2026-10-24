@@ -75,7 +75,7 @@ func TestServerScenarioRecoversNonListeningTunnelAfterPollingSeesOccupancyGone(t
 			Clock:           manual,
 			Scheduler:       manual,
 			ListenerFactory: listenerFactory,
-			RuntimeScanPoll: time.Second,
+			Timeouts: testTimeouts(withRuntimeScanPoll(time.Second)),
 		},
 		slog.New(slog.NewTextHandler(io.Discard, nil)),
 		"test-server",
@@ -841,8 +841,8 @@ func TestServerScenarioUsesFreshSnapshotWhenRepositoryChangesDuringLoginHandshak
 	}
 
 	authFinishBody, err := protocol.MarshalAuthFinish(protocol.AuthFinish{
-		ChallengeID: challenge.ChallengeID,
-		Response:    protocol.ChallengeResponse(tokenHash, challenge.Nonce),
+		Token: challenge.Token,
+		Proof: protocol.ComputeAuthProof(tokenHash, challenge.Salt),
 	})
 	if err != nil {
 		t.Fatalf("marshal auth.finish: %v", err)

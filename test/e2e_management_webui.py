@@ -609,8 +609,6 @@ def write_config_file(config_path: Path, control_port: int, management_port: int
     config = {
         "control_listen_addr": f"127.0.0.1:{control_port}",
         "management_listen_addr": f"127.0.0.1:{management_port}",
-        "read_header_timeout": "5s",
-        "shutdown_timeout": "10s",
         "database": {
             "type": "sqlite",
             "path": "./frps.db",

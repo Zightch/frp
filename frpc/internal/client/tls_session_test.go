@@ -4,7 +4,6 @@ import (
 	"context"
 	"crypto/rand"
 	"crypto/rsa"
-	"crypto/sha256"
 	"crypto/tls"
 	"crypto/x509"
 	"crypto/x509/pkix"
@@ -21,7 +20,7 @@ import (
 	"github.com/zightch/frp/frps/pkg/protocol"
 )
 
-func TestClientRunSessionKeepsTLSConnAfterLogin(t *testing.T) {
+func TestClientRunSessionUsesTLSBeforeHello(t *testing.T) {
 	credentials := testCredentials(t)
 
 	certPEM, pair := newTLSServerCertificate(t)
@@ -51,21 +50,6 @@ func TestClientRunSessionKeepsTLSConnAfterLogin(t *testing.T) {
 		defer close(serverDone)
 		defer serverConn.Close()
 
-		helloFrame := readFrame(t, serverConn)
-		if helloFrame.Type != protocol.TypeTransportClientHello {
-			t.Errorf("expected transport.client_hello, got %s", helloFrame.Type.String())
-			return
-		}
-		hello, err := protocol.UnmarshalTransportClientHello(helloFrame.Body)
-		if err != nil {
-			t.Errorf("unmarshal transport.client_hello: %v", err)
-			return
-		}
-		if hello.ClientID != credentials.ClientID {
-			t.Error("unexpected client id in transport.client_hello")
-			return
-		}
-
 		tlsServer := tls.Server(serverConn, &tls.Config{
 			MinVersion:   tls.VersionTLS12,
 			Certificates: []tls.Certificate{pair},
@@ -75,44 +59,14 @@ func TestClientRunSessionKeepsTLSConnAfterLogin(t *testing.T) {
 			return
 		}
 
+		performPlainTransportHello(t, tlsServer, credentials.ClientID)
+
 		frame := readFrame(t, tlsServer)
 		if frame.Type != protocol.TypeAuthBegin {
 			t.Errorf("expected auth.begin, got %s", frame.Type.String())
 			return
 		}
-
-		challenge := protocol.AuthChallenge{
-			ChallengeID: 7,
-			ExpiresInMs: 5000,
-		}
-		copy(challenge.Nonce[:], []byte("nonce-1234567890"))
-		challengeBody, err := protocol.MarshalAuthChallenge(challenge)
-		if err != nil {
-			t.Errorf("marshal auth.challenge: %v", err)
-			return
-		}
-		writeFrame(t, tlsServer, protocol.Frame{
-			Type:      protocol.TypeAuthChallenge,
-			RequestID: frame.RequestID,
-			Body:      challengeBody,
-		})
-
-		frame = readFrame(t, tlsServer)
-		if frame.Type != protocol.TypeAuthFinish {
-			t.Errorf("expected auth.finish, got %s", frame.Type.String())
-			return
-		}
-		finish, err := protocol.UnmarshalAuthFinish(frame.Body)
-		if err != nil {
-			t.Errorf("unmarshal auth.finish: %v", err)
-			return
-		}
-		secretHash := sha256.Sum256(credentials.ClientSecret[:])
-		expected := protocol.ChallengeResponse(secretHash, challenge.Nonce)
-		if finish.Response != expected {
-			t.Error("unexpected auth response")
-			return
-		}
+		frame = serveAuthChallenge(t, tlsServer, frame, credentials)
 
 		helloBody, err := protocol.MarshalServerHello(protocol.ServerHello{
 			HeartbeatIntervalMs: 50,
@@ -189,68 +143,6 @@ func TestClientRunSessionKeepsTLSConnAfterLogin(t *testing.T) {
 	}
 }
 
-func TestClientTLSHandshakeSurfacesPlainGroupDiagnostic(t *testing.T) {
-	credentials := testCredentials(t)
-	listener, err := net.Listen("tcp", "127.0.0.1:0")
-	if err != nil {
-		t.Fatalf("listen test server: %v", err)
-	}
-	defer listener.Close()
-
-	clientConn, dialErr := net.Dial("tcp", listener.Addr().String())
-	if dialErr != nil {
-		t.Fatalf("dial test server: %v", dialErr)
-	}
-	serverConn, acceptErr := listener.Accept()
-	if acceptErr != nil {
-		t.Fatalf("accept test client: %v", acceptErr)
-	}
-	defer clientConn.Close()
-	defer serverConn.Close()
-
-	client := New(testConfig(), slog.New(slog.NewTextHandler(io.Discard, nil)), "test-client")
-	client.config.TLS = true
-
-	serverDone := make(chan struct{})
-	go func() {
-		defer close(serverDone)
-
-		hello := readFrame(t, serverConn)
-		if hello.Type != protocol.TypeTransportClientHello {
-			t.Errorf("expected transport.client_hello, got %s", hello.Type.String())
-			return
-		}
-
-		body, err := protocol.MarshalErrorBody(protocol.ErrorBody{
-			ErrorCode: protocol.ErrorCodeTransportTLSNotExpected,
-			Message:   "代理分组未启用 TLS，请移除 --tls 参数后重试",
-		})
-		if err != nil {
-			t.Errorf("marshal tls mismatch error: %v", err)
-			return
-		}
-		writeFrame(t, serverConn, protocol.Frame{
-			Type: protocol.TypeError,
-			Body: body,
-		})
-	}()
-
-	err = client.runSession(context.Background(), clientConn, credentials)
-	var remote *remoteError
-	if !errors.As(err, &remote) {
-		t.Fatalf("expected remote tls mismatch error, got %T %[1]v", err)
-	}
-	if remote.Code != protocol.ErrorCodeTransportTLSNotExpected {
-		t.Fatalf("unexpected remote error code: got %d want %d", remote.Code, protocol.ErrorCodeTransportTLSNotExpected)
-	}
-
-	select {
-	case <-serverDone:
-	case <-time.After(2 * time.Second):
-		t.Fatal("mock plain server did not exit")
-	}
-}
-
 func TestClientTLSHandshakePreservesCertificateError(t *testing.T) {
 	credentials := testCredentials(t)
 	_, pair := newTLSServerCertificate(t)
@@ -271,12 +163,6 @@ func TestClientTLSHandshakePreservesCertificateError(t *testing.T) {
 		defer close(serverDone)
 		defer serverConn.Close()
 
-		hello := readFrame(t, serverConn)
-		if hello.Type != protocol.TypeTransportClientHello {
-			t.Errorf("expected transport.client_hello, got %s", hello.Type.String())
-			return
-		}
-
 		tlsServer := tls.Server(serverConn, &tls.Config{
 			MinVersion:   tls.VersionTLS12,
 			Certificates: []tls.Certificate{pair},
@@ -292,7 +178,7 @@ func TestClientTLSHandshakePreservesCertificateError(t *testing.T) {
 		t.Fatalf("certificate failure was misclassified as remote error: %v", err)
 	}
 	if err == nil || !strings.Contains(err.Error(), "certificate") {
-		t.Fatalf("expected certificate error, got %T %[1]v", err)
+		t.Fatalf("expected certificate error, got %T %[1]v", err, err)
 	}
 
 	select {

@@ -34,11 +34,6 @@ function statusType(group: ProxyGroup): 'success' | 'info' | 'danger' {
     <el-descriptions :column="1" class="detail-list">
       <el-descriptions-item label="Client ID"><code>{{ group.client_id }}</code></el-descriptions-item>
       <el-descriptions-item label="生效 IP">{{ group.effective_ip }}</el-descriptions-item>
-      <el-descriptions-item label="frpc TLS">
-        <el-tag size="small" :type="group.control_transport_security === 'tls_required' ? 'success' : 'info'">
-          {{ group.control_transport_security === 'tls_required' ? '启用' : '禁用' }}
-        </el-tag>
-      </el-descriptions-item>
     </el-descriptions>
 
     <div class="summary-actions">

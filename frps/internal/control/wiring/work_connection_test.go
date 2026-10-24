@@ -53,10 +53,7 @@ func TestServerAcceptsTCPWorkConnection(t *testing.T) {
 					},
 				},
 			},
-			ReadTimeout:       time.Second,
-			WriteTimeout:      time.Second,
-			ChallengeTTL:      5 * time.Second,
-			HeartbeatInterval: 2 * time.Second,
+			Timeouts: testTimeouts(standardTimeouts()),
 		},
 		slog.New(slog.NewTextHandler(io.Discard, nil)),
 		"test-server",
@@ -111,11 +108,8 @@ func TestServerAcceptsTCPWorkConnection(t *testing.T) {
 func TestServerRejectsTCPWorkConnectionWhenSessionMissing(t *testing.T) {
 	server := NewServer(
 		Options{
-			Repository:        stubRepository{},
-			ReadTimeout:       time.Second,
-			WriteTimeout:      time.Second,
-			ChallengeTTL:      5 * time.Second,
-			HeartbeatInterval: 2 * time.Second,
+			Repository: stubRepository{},
+			Timeouts:   testTimeouts(standardTimeouts()),
 		},
 		slog.New(slog.NewTextHandler(io.Discard, nil)),
 		"test-server",
@@ -160,8 +154,100 @@ func TestServerRejectsTCPWorkConnectionWhenSessionMissing(t *testing.T) {
 	if err != nil {
 		t.Fatalf("unmarshal error body: %v", err)
 	}
-	if errorBody.ErrorCode != protocol.ErrorCodeAuthSessionNotFound {
-		t.Fatalf("unexpected error code: got %d want %d", errorBody.ErrorCode, protocol.ErrorCodeAuthSessionNotFound)
+	if errorBody.ErrorCode != protocol.ErrorCodeAuthWorkFailed {
+		t.Fatalf("unexpected error code: got %d want %d", errorBody.ErrorCode, protocol.ErrorCodeAuthWorkFailed)
+	}
+	if errorBody.Message != "tcp work auth failed" {
+		t.Fatalf("unexpected error message: %q", errorBody.Message)
+	}
+
+	select {
+	case <-done:
+	case <-time.After(2 * time.Second):
+		t.Fatal("server connection did not exit")
+	}
+}
+
+func TestServerRejectsTCPWorkConnectionWhenSecretMismatch(t *testing.T) {
+	var tokenID [16]byte
+	copy(tokenID[:], []byte("token-id-1234567"))
+
+	var tokenSecret [32]byte
+	copy(tokenSecret[:], []byte("0123456789abcdef0123456789abcdef"))
+	tokenHash := sha256.Sum256(tokenSecret[:])
+
+	server := NewServer(
+		Options{
+			Repository: stubRepository{
+				group: GroupRuntime{
+					ID:               1,
+					Name:             "group-a",
+					Enabled:          true,
+					EffectiveIP:      system.AnyIPv4,
+					ClientSecretHash: tokenHash,
+					Snapshot: ConfigSnapshot{
+						Version:       1,
+						GeneratedAtMs: 100,
+					},
+				},
+			},
+			Timeouts: testTimeouts(standardTimeouts()),
+		},
+		slog.New(slog.NewTextHandler(io.Discard, nil)),
+		"test-server",
+	)
+	controlConn, _, hello, _ := loginControlSessionForTCPWorkTest(t, server, tokenID, tokenHash)
+	defer controlConn.Close()
+
+	clientRaw, serverRaw := net.Pipe()
+	clientConn := &connWithRemoteAddr{
+		Conn:   clientRaw,
+		remote: &net.TCPAddr{IP: net.ParseIP("127.0.0.1"), Port: 10004},
+	}
+	serverConn := &connWithRemoteAddr{
+		Conn:   serverRaw,
+		remote: &net.TCPAddr{IP: net.ParseIP("127.0.0.1"), Port: 20004},
+	}
+	defer clientConn.Close()
+
+	done := make(chan struct{})
+	server.registerConn(serverConn)
+	server.connWG.Add(1)
+	go func() {
+		defer close(done)
+		server.handleConnection(serverConn)
+	}()
+
+	workHelloBody, err := protocol.MarshalTCPWorkHello(protocol.TCPWorkHello{SessionID: hello.SessionID})
+	if err != nil {
+		t.Fatalf("marshal tcp.work.hello: %v", err)
+	}
+	writeMessage(t, clientConn, protocol.Frame{
+		Type:      protocol.TypeTCPWorkHello,
+		RequestID: 1,
+		Body:      workHelloBody,
+	})
+
+	registerBody, err := protocol.MarshalTCPWorkRegister(protocol.TCPWorkRegister{WorkSecret: [32]byte{1, 2, 3}})
+	if err != nil {
+		t.Fatalf("marshal tcp.work.register: %v", err)
+	}
+	writeMessage(t, clientConn, protocol.Frame{
+		Type:      protocol.TypeTCPWorkRegister,
+		RequestID: 2,
+		Body:      registerBody,
+	})
+
+	errorFrame := readMessage(t, clientConn)
+	if errorFrame.Type != protocol.TypeError {
+		t.Fatalf("expected error frame, got %s", errorFrame.Type.String())
+	}
+	errorBody, err := protocol.UnmarshalErrorBody(errorFrame.Body)
+	if err != nil {
+		t.Fatalf("unmarshal error body: %v", err)
+	}
+	if errorBody.ErrorCode != protocol.ErrorCodeAuthWorkFailed || errorBody.Message != "tcp work auth failed" {
+		t.Fatalf("unexpected error body: %#v", errorBody)
 	}
 
 	select {
@@ -211,10 +297,7 @@ func TestServerShutdownSessionClosesBusyTCPWorkConnection(t *testing.T) {
 					},
 				},
 			},
-			ReadTimeout:       time.Second,
-			WriteTimeout:      time.Second,
-			ChallengeTTL:      5 * time.Second,
-			HeartbeatInterval: 2 * time.Second,
+			Timeouts: testTimeouts(standardTimeouts()),
 		},
 		slog.New(slog.NewTextHandler(io.Discard, nil)),
 		"test-server",
@@ -410,10 +493,7 @@ func TestServerDoesNotExposeTCPWorkConnBeforeReadyWriteCompletes(t *testing.T) {
 					},
 				},
 			},
-			ReadTimeout:       time.Second,
-			WriteTimeout:      time.Second,
-			ChallengeTTL:      5 * time.Second,
-			HeartbeatInterval: 2 * time.Second,
+			Timeouts: testTimeouts(standardTimeouts()),
 		},
 		slog.New(slog.NewTextHandler(io.Discard, nil)),
 		"test-server",
@@ -563,8 +643,8 @@ func loginControlSessionForTCPWorkTest(t *testing.T, server *Server, tokenID [16
 	}
 
 	authFinishBody, err := protocol.MarshalAuthFinish(protocol.AuthFinish{
-		ChallengeID: challenge.ChallengeID,
-		Response:    protocol.ChallengeResponse(tokenHash, challenge.Nonce),
+		Token: challenge.Token,
+		Proof: protocol.ComputeAuthProof(tokenHash, challenge.Salt),
 	})
 	if err != nil {
 		t.Fatalf("marshal auth.finish: %v", err)

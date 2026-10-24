@@ -76,12 +76,13 @@
 
 ```text
 connect
+opt 带 --tls
+   -> TLS client handshake
+end
 -> transport.client_hello(client_id)
-if --tls:
-   TLS handshake on the same TCP connection
 -> auth.begin(client_id, runtime info)
-<- auth.challenge
--> auth.finish(sha256(client_secret_hash + nonce))
+<- auth.challenge(salt, token)
+-> auth.finish(token, HMAC-SHA512(client_secret_hash, salt))
 <- server.hello
 <- config.push
 -> config.ack
@@ -90,10 +91,11 @@ if --tls:
 当前关键点：
 
 - `client_secret_hash = sha256(client_secret)`
-- challenge 响应通过 `protocol.ChallengeResponse` 计算
-- `--tls` 决定控制连接是否在 hello 后升级到 TLS
-- 服务端按 `proxy_group.control_transport_security` 等待 TLS 或继续明文
-- 模式错配使用 `1053/1054` 专用错误帧并立即关闭；TLS 证书和协议错误保留原始错误
+- challenge proof 通过 `protocol.ComputeAuthProof` 计算，算法为 HMAC-SHA512
+- `--tls` 表示客户端按 TLS 连接控制端口，必须与服务端全局 `frpc_tls` 状态一致
+- TLS 握手发生在发送任何业务帧之前；控制连接和 worker 连接使用同一模式
+- 模式错配在传输层直接失败，不发送 `1053/1054` 业务错误帧；TLS 证书和协议错误保留原始错误
+- 登录阶段读取超时固定为 `15s`；其他控制帧仍使用 `5s` 默认读超时
 - 登录成功后立刻应用首次配置
 - 相同 `client_id` 重连时，`frps` 会在 `auth.finish` 后接管尚未清理的旧 session
 - 同 `proxy_group` 如果已有不同 `client_id` 的在线 `frpc`，`frps` 会返回 `1107 auth_client_limit_reached`

@@ -34,7 +34,7 @@ func TestCertificateAssetsLifecycle(t *testing.T) {
 	server, err := NewServer(
 		Options{
 			Addr:              "127.0.0.1:7080",
-			ReadHeaderTimeout: 5 * time.Second,
+			
 			Store:             store,
 			Auth:              manager,
 		},
@@ -185,7 +185,7 @@ func TestCertificateAssetsExpiredAssetStillListsAndDeletes(t *testing.T) {
 	server, err := NewServer(
 		Options{
 			Addr:              "127.0.0.1:7080",
-			ReadHeaderTimeout: 5 * time.Second,
+			
 			Store:             store,
 			Auth:              manager,
 		},
@@ -296,7 +296,7 @@ func TestCertificateAssetsGenerateSupportsCustomKeySpec(t *testing.T) {
 	server, err := NewServer(
 		Options{
 			Addr:              "127.0.0.1:7080",
-			ReadHeaderTimeout: 5 * time.Second,
+			
 			Store:             store,
 			Auth:              manager,
 		},
@@ -421,7 +421,7 @@ func TestCertificateAssetsGenerateRejectsInvalidKeyBits(t *testing.T) {
 	server, err := NewServer(
 		Options{
 			Addr:              "127.0.0.1:7080",
-			ReadHeaderTimeout: 5 * time.Second,
+			
 			Store:             store,
 			Auth:              manager,
 		},
@@ -471,7 +471,7 @@ func TestCertificateAssetsUpdateMetadata(t *testing.T) {
 	server, err := NewServer(
 		Options{
 			Addr:              "127.0.0.1:7080",
-			ReadHeaderTimeout: 5 * time.Second,
+			
 			Store:             store,
 			Auth:              manager,
 		},
@@ -547,7 +547,7 @@ func TestCertificateAssetsUpdateMetadataRejectsNameConflict(t *testing.T) {
 	server, err := NewServer(
 		Options{
 			Addr:              "127.0.0.1:7080",
-			ReadHeaderTimeout: 5 * time.Second,
+			
 			Store:             store,
 			Auth:              manager,
 		},
@@ -614,7 +614,7 @@ func TestCertificateAssetsPasteRejectsInvalidContent(t *testing.T) {
 	server, err := NewServer(
 		Options{
 			Addr:              "127.0.0.1:7080",
-			ReadHeaderTimeout: 5 * time.Second,
+			
 			Store:             store,
 			Auth:              manager,
 		},
@@ -661,7 +661,7 @@ func TestCertificateAssetsPasteAutoDetectsTypeAndIssuer(t *testing.T) {
 	server, err := NewServer(
 		Options{
 			Addr:              "127.0.0.1:7080",
-			ReadHeaderTimeout: 5 * time.Second,
+			
 			Store:             store,
 			Auth:              manager,
 		},
@@ -762,7 +762,7 @@ func TestCertificateAssetsUploadRejectsDuplicateContent(t *testing.T) {
 	server, err := NewServer(
 		Options{
 			Addr:              "127.0.0.1:7080",
-			ReadHeaderTimeout: 5 * time.Second,
+			
 			Store:             store,
 			Auth:              manager,
 		},
@@ -833,7 +833,7 @@ func TestCertificateAssetsDeleteCascadeIncludesUploadedDependencyChain(t *testin
 	server, err := NewServer(
 		Options{
 			Addr:              "127.0.0.1:7080",
-			ReadHeaderTimeout: 5 * time.Second,
+			
 			Store:             store,
 			Auth:              manager,
 		},
@@ -990,7 +990,7 @@ func TestCertificateAssetDownloadOptionsDifferentiateGeneratedAndUploadedAssets(
 	server, err := NewServer(
 		Options{
 			Addr:              "127.0.0.1:7080",
-			ReadHeaderTimeout: 5 * time.Second,
+			
 			Store:             store,
 			Auth:              manager,
 		},
@@ -1107,7 +1107,7 @@ func TestCertificateAssetDownloadGeneratedLeafSingleAndChain(t *testing.T) {
 	server, err := NewServer(
 		Options{
 			Addr:              "127.0.0.1:7080",
-			ReadHeaderTimeout: 5 * time.Second,
+			
 			Store:             store,
 			Auth:              manager,
 		},
@@ -1215,7 +1215,7 @@ func TestCertificateAssetDownloadGeneratedCATree(t *testing.T) {
 	server, err := NewServer(
 		Options{
 			Addr:              "127.0.0.1:7080",
-			ReadHeaderTimeout: 5 * time.Second,
+			
 			Store:             store,
 			Auth:              manager,
 		},
@@ -1308,7 +1308,7 @@ func TestCertificateAssetDownloadUploadedAssetOriginalOnly(t *testing.T) {
 	server, err := NewServer(
 		Options{
 			Addr:              "127.0.0.1:7080",
-			ReadHeaderTimeout: 5 * time.Second,
+			
 			Store:             store,
 			Auth:              manager,
 		},

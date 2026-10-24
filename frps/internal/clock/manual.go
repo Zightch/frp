@@ -17,13 +17,14 @@ type Manual struct {
 }
 
 type manualJob struct {
-	id       int
-	name     string
-	ctx      context.Context
-	interval time.Duration
-	next     time.Time
-	fn       func(context.Context, time.Time)
-	task     *task
+	id         int
+	name       string
+	ctx        context.Context
+	interval   time.Duration
+	intervalFn func() time.Duration
+	next       time.Time
+	fn         func(context.Context, time.Time)
+	task       *task
 }
 
 func NewManual(start time.Time) *Manual {
@@ -61,21 +62,33 @@ func (m *Manual) Every(ctx context.Context, name string, interval time.Duration,
 	if interval <= 0 {
 		panic("manual scheduler interval must be positive")
 	}
+	return m.every(ctx, name, interval, nil, fn)
+}
 
+func (m *Manual) EveryDynamic(ctx context.Context, name string, interval func() time.Duration, fn func(context.Context, time.Time)) Task {
+	if interval == nil {
+		panic("manual scheduler interval function is required")
+	}
+	return m.every(ctx, name, 0, interval, fn)
+}
+
+func (m *Manual) every(ctx context.Context, name string, interval time.Duration, intervalFn func() time.Duration, fn func(context.Context, time.Time)) Task {
 	task := newTask()
 
 	m.mu.Lock()
 	m.nextID++
 	jobID := m.nextID
-	m.jobs[jobID] = &manualJob{
-		id:       jobID,
-		name:     name,
-		ctx:      ctx,
-		interval: interval,
-		next:     m.now.Add(interval),
-		fn:       fn,
-		task:     task,
+	job := &manualJob{
+		id:         jobID,
+		name:       name,
+		ctx:        ctx,
+		interval:   interval,
+		intervalFn: intervalFn,
+		fn:         fn,
+		task:       task,
 	}
+	job.next = m.now.Add(job.currentInterval())
+	m.jobs[jobID] = job
 	m.mu.Unlock()
 
 	go func() {
@@ -87,6 +100,18 @@ func (m *Manual) Every(ctx context.Context, name string, interval time.Duration,
 	}()
 
 	return task
+}
+
+func (j *manualJob) currentInterval() time.Duration {
+	if j.intervalFn != nil {
+		if interval := j.intervalFn(); interval > 0 {
+			return interval
+		}
+	}
+	if j.interval > 0 {
+		return j.interval
+	}
+	return time.Second
 }
 
 func (m *Manual) Advance(d time.Duration) {
@@ -105,7 +130,7 @@ func (m *Manual) Advance(d time.Duration) {
 		}
 
 		firedAt := job.next
-		job.next = m.now.Add(job.interval)
+		job.next = m.now.Add(job.currentInterval())
 		m.active++
 		m.mu.Unlock()
 

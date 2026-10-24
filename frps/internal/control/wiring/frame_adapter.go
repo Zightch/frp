@@ -10,7 +10,7 @@ import (
 )
 
 func (s *Server) readFrame(conn net.Conn) (protocol.Frame, error) {
-	return s.readFrameWithTimeout(conn, s.options.ReadTimeout)
+	return s.readFrameWithTimeout(conn, s.timeouts().ControlRead)
 }
 
 func (s *Server) readFrameWithTimeout(conn net.Conn, timeout time.Duration) (protocol.Frame, error) {
@@ -29,7 +29,7 @@ func (s *Server) frameWriter(conn net.Conn, session *sessionState) controlframei
 	return controlframeio.Writer{
 		Frames:       s.frames,
 		Conn:         conn,
-		WriteTimeout: s.options.WriteTimeout,
+		WriteTimeout: s.timeouts().ControlWrite,
 		Context:      s.frameContext(conn, session),
 	}
 }
