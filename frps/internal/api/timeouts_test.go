@@ -48,7 +48,14 @@ func TestTimeoutSettingsUpdateHistoryAndReset(t *testing.T) {
 
 	unknown := cloneValues(initialValues)
 	unknown["extra_ms"] = 1
-	performRequest(t, handler, http.MethodPut, settings.TimeoutsPath, map[string]any{"values": unknown}, http.StatusBadRequest, cookie)
+	performRequest(t, handler, http.MethodPut, settings.TimeoutsPath, map[string]any{"values": unknown}, http.StatusOK, cookie)
+	if got := service.Provider().Current().ControlRead; got != 5*time.Second {
+		t.Fatalf("unknown field must be ignored without touching values: %v", got)
+	}
+
+	wrongType := cloneValues(initialValues)
+	wrongType[timeouts.KeyControlRead] = "5000"
+	performRequest(t, handler, http.MethodPut, settings.TimeoutsPath, map[string]any{"values": wrongType}, http.StatusBadRequest, cookie)
 
 	outOfRange := cloneValues(initialValues)
 	outOfRange[timeouts.KeyControlRead] = 100

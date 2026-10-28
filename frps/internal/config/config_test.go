@@ -13,15 +13,39 @@ func TestDefaultConfigIsValid(t *testing.T) {
 	}
 }
 
-func TestLoadRejectsUnknownFields(t *testing.T) {
+func TestLoadIgnoresUnknownFields(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "config.json")
-	content := []byte(`{"control_listen_addr":"0.0.0.0:7000","unknown":true}`)
+	content := []byte(`{
+		"control_listen_addr":"127.0.0.1:7000",
+		"unknown":true,
+		"database":{"type":"sqlite","path":"./frps.db","extra":"kept-untouched"},
+		"log":{"level":"debug","format":"text","sample_rate":0.5}
+	}`)
+	if err := os.WriteFile(path, content, 0o644); err != nil {
+		t.Fatalf("write config file: %v", err)
+	}
+
+	cfg, err := Load(path)
+	if err != nil {
+		t.Fatalf("unknown fields must be ignored: %v", err)
+	}
+	if cfg.ControlListenAddr != "127.0.0.1:7000" {
+		t.Fatalf("unexpected control listen addr: %s", cfg.ControlListenAddr)
+	}
+	if cfg.Log.Level != "debug" {
+		t.Fatalf("unexpected log level: %s", cfg.Log.Level)
+	}
+}
+
+func TestLoadRejectsKnownFieldsWithWrongType(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "config.json")
+	content := []byte(`{"control_listen_addr":10}`)
 	if err := os.WriteFile(path, content, 0o644); err != nil {
 		t.Fatalf("write config file: %v", err)
 	}
 
 	if _, err := Load(path); err == nil {
-		t.Fatal("expected unknown field error")
+		t.Fatal("expected type mismatch error")
 	}
 }
 

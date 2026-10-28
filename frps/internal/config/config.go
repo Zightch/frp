@@ -80,7 +80,6 @@ func Load(path string) (Config, error) {
 	defer file.Close()
 
 	decoder := json.NewDecoder(file)
-	decoder.DisallowUnknownFields()
 	if err := decoder.Decode(&cfg); err != nil {
 		return Config{}, fmt.Errorf("decode config file: %w", err)
 	}

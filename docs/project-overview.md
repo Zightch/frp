@@ -48,6 +48,7 @@
   - 当前主管理页已经接入 `effective_ip` 下拉、`proxy_group` / 隧道状态展示和一次性 `key` 展示弹窗
 - 存储层已支持 SQLite 和 MySQL 两种数据库。
 - 启动时会自动建当前必需表，并对现有表结构做严格校验；不做 schema 迁移兼容。
+- 字段处理口径：数据库要求 schema 完全匹配；`config.json` 等配置文件和 HTTP JSON 报文只校验并使用我们声明的字段，未知字段直接忽略（不报错、不改写），已知字段类型不符仍然拒绝。
 - 限速策略当前已经具备持久化、管理 API 闸口和控制面快照投影：
   - 独立资源 `rate_policies`
   - 独立绑定层 `rate_policy_bindings`

@@ -2,10 +2,8 @@ package settings
 
 import (
 	"context"
-	"encoding/json"
 	"errors"
 	"fmt"
-	"io"
 	"net/http"
 	"strings"
 	"time"
@@ -116,7 +114,7 @@ func (h *TimeoutsHandler) handleCollection(writer http.ResponseWriter, request *
 		httpx.WriteJSON(writer, http.StatusOK, state)
 	case http.MethodPut:
 		var payload timeoutUpdateRequest
-		if err := decodeStrictJSONBody(request, &payload); err != nil {
+		if err := httpx.DecodeJSONBody(request, &payload); err != nil {
 			httpx.WriteError(writer, err)
 			return
 		}
@@ -401,24 +399,3 @@ func (p timeoutValuesPayload) missing() []string {
 	return missing
 }
 
-func decodeStrictJSONBody(request *http.Request, target any) error {
-	if request.Body == nil {
-		return &httpx.Error{Status: http.StatusBadRequest, Message: "request body is required"}
-	}
-	defer request.Body.Close()
-
-	decoder := json.NewDecoder(request.Body)
-	decoder.DisallowUnknownFields()
-	if err := decoder.Decode(target); err != nil {
-		if errors.Is(err, io.EOF) {
-			return &httpx.Error{Status: http.StatusBadRequest, Message: "request body is required"}
-		}
-		return &httpx.Error{Status: http.StatusBadRequest, Message: "invalid json body: " + err.Error()}
-	}
-
-	var trailing any
-	if err := decoder.Decode(&trailing); err != io.EOF {
-		return &httpx.Error{Status: http.StatusBadRequest, Message: "request body must contain a single JSON object"}
-	}
-	return nil
-}
