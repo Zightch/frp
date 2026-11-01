@@ -65,6 +65,8 @@ type Server struct {
 	timeouts   *timeouts.Provider
 	controlTLS ControlTLSRuntime
 
+	entryCertificates *apisettings.Service
+
 	mu      sync.RWMutex
 	visible bool
 
@@ -143,9 +145,10 @@ func NewServer(options Options, logger *slog.Logger, version string) (*Server, e
 	apicertassets.NewHandler(certificateAssetService, srv.requireManagementSession).RegisterRoutes(apiMux)
 
 	entryCertificateService := apisettings.NewService(apisettings.Options{
-		Store:             options.Store,
-		Runtime:           srv,
+		Store:   options.Store,
+		Runtime: srv,
 	})
+	srv.entryCertificates = entryCertificateService
 	apisettings.NewHandler(entryCertificateService, srv.requireManagementSession).RegisterRoutes(apiMux)
 
 	timeoutSettingsService := apisettings.NewTimeoutsService(apisettings.TimeoutsOptions{
@@ -354,6 +357,15 @@ func (s *Server) ClearControlTLS() error {
 		return fmt.Errorf("control tls runtime is unavailable")
 	}
 	return s.controlTLS.ClearControlTLS()
+}
+
+// RevalidateEntryCertificates recomputes the global entry certificate sets and
+// hot-swaps the ones that changed.
+func (s *Server) RevalidateEntryCertificates(ctx context.Context) error {
+	if s == nil || s.entryCertificates == nil {
+		return nil
+	}
+	return s.entryCertificates.RevalidateGlobalUsages(ctx)
 }
 
 func (s *Server) EnableWebUIHTTPS(entries []tlscerts.Entry) error {

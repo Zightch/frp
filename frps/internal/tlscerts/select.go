@@ -4,6 +4,7 @@
 package tlscerts
 
 import (
+	"bytes"
 	"crypto/tls"
 	"crypto/x509"
 	"net"
@@ -103,6 +104,35 @@ func EffectiveNames(entries []Entry) map[int64][]string {
 		}
 	}
 	return result
+}
+
+// SameSet reports whether two certificate sets would serve identically, so a
+// periodic revalidation can skip replacing an unchanged runtime set.
+func SameSet(left, right []Entry) bool {
+	if len(left) != len(right) {
+		return false
+	}
+	for i := range left {
+		if left[i].AssetID != right[i].AssetID ||
+			left[i].BindingID != right[i].BindingID ||
+			left[i].Healthy != right[i].Healthy ||
+			!sameCertificate(left[i].Certificate, right[i].Certificate) {
+			return false
+		}
+	}
+	return true
+}
+
+func sameCertificate(left, right tls.Certificate) bool {
+	if len(left.Certificate) != len(right.Certificate) {
+		return false
+	}
+	for i := range left.Certificate {
+		if !bytes.Equal(left.Certificate[i], right.Certificate[i]) {
+			return false
+		}
+	}
+	return true
 }
 
 func defaultEntry(entries []Entry) (*Entry, bool) {

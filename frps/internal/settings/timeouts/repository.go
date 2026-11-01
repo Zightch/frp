@@ -28,6 +28,7 @@ SELECT
 	udp_idle_sweep_ms,
 	runtime_scan_poll_ms,
 	network_snapshot_poll_ms,
+	cert_validate_interval_ms,
 	management_reload_ms,
 	shutdown_ms,
 	http_read_header_ms,
@@ -50,6 +51,7 @@ SET
 	udp_idle_sweep_ms = ?,
 	runtime_scan_poll_ms = ?,
 	network_snapshot_poll_ms = ?,
+	cert_validate_interval_ms = ?,
 	management_reload_ms = ?,
 	shutdown_ms = ?,
 	http_read_header_ms = ?,
@@ -71,13 +73,14 @@ INSERT INTO timeout_settings (
 	udp_idle_sweep_ms,
 	runtime_scan_poll_ms,
 	network_snapshot_poll_ms,
+	cert_validate_interval_ms,
 	management_reload_ms,
 	shutdown_ms,
 	http_read_header_ms,
 	auth_fail_delay_min_ms,
 	auth_fail_delay_max_ms,
 	updated_at
-) VALUES (1, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+) VALUES (1, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
 `
 
 type HistoryEntry struct {
@@ -234,6 +237,7 @@ func valuesArgs(values Values, updatedAt string) []any {
 		values.UDPIdleSweep.Milliseconds(),
 		values.RuntimeScanPoll.Milliseconds(),
 		values.NetworkSnapshotPoll.Milliseconds(),
+		values.CertValidatePoll.Milliseconds(),
 		values.ManagementReload.Milliseconds(),
 		values.Shutdown.Milliseconds(),
 		values.HTTPReadHeader.Milliseconds(),
@@ -258,6 +262,7 @@ func decodeValuesRow(row storage.Row) (Values, error) {
 		{name: "udp_idle_sweep_ms", dest: &view.UDPIdleSweepMS},
 		{name: "runtime_scan_poll_ms", dest: &view.RuntimeScanPollMS},
 		{name: "network_snapshot_poll_ms", dest: &view.NetworkSnapshotPollMS},
+		{name: "cert_validate_interval_ms", dest: &view.CertValidatePollMS},
 		{name: "management_reload_ms", dest: &view.ManagementReloadMS},
 		{name: "shutdown_ms", dest: &view.ShutdownMS},
 		{name: "http_read_header_ms", dest: &view.HTTPReadHeaderMS},

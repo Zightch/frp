@@ -29,6 +29,7 @@ type App struct {
 	certs          *certassets.Runtime
 	timeoutService *timeouts.Service
 	timeouts       *timeouts.Provider
+	certificates   certificateRevalidator
 }
 
 var newControlServer = control.NewServer
@@ -113,6 +114,7 @@ func (a *App) Run(parent context.Context) error {
 		return fmt.Errorf("init management api: %w", err)
 	}
 	a.api = apiServer
+	a.certificates = apiServer
 	if err := a.initEntryCertificates(ctx, entrycerts.NewService(a.store, entrycerts.ServiceOptions{})); err != nil {
 		_ = a.closeLocalNetwork(context.Background())
 		a.closeCertificateAssets()
@@ -122,6 +124,8 @@ func (a *App) Run(parent context.Context) error {
 	}
 
 	errCh := make(chan error, 2)
+
+	go a.runCertificateRefresh(ctx)
 
 	go func() {
 		if err := a.api.ListenAndServe(); err != nil {

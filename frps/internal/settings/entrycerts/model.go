@@ -36,7 +36,6 @@ type Usage struct {
 	UsageType  UsageType
 	TargetID   int64
 	AssetID    int64
-	Enabled    bool
 	CreatedAt  time.Time
 	UpdatedAt  time.Time
 }
@@ -47,7 +46,6 @@ type DescribedBinding struct {
 	AssetID             int64
 	AssetName           string
 	Asset               *certassets.DescribedAsset
-	Enabled             bool
 	Status              string
 	StatusReason        string
 	ResolvedChainLength int
@@ -132,14 +130,5 @@ func NormalizeUsageType(value string) UsageType {
 		return UsageTypeTunnelBackendCA
 	default:
 		return ""
-	}
-}
-
-func IsMultiBindingUsage(value UsageType) bool {
-	switch value {
-	case UsageTypeWebUIHTTPS, UsageTypeFrpcTLS, UsageTypeTunnelListenClientCA, UsageTypeTunnelBackendCA:
-		return true
-	default:
-		return false
 	}
 }

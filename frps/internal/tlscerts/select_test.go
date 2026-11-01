@@ -144,3 +144,27 @@ func newEntry(t *testing.T, assetID, bindingID int64, healthy bool, dnsNames ...
 		Healthy: healthy,
 	}
 }
+
+func TestSameSetDetectsHealthAndBindingChanges(t *testing.T) {
+	first := newEntry(t, 1, 100, true, "a.example.com")
+	second := newEntry(t, 2, 200, true, "b.example.com")
+
+	if !SameSet([]Entry{second, first}, []Entry{second, first}) {
+		t.Fatal("identical sets must compare equal")
+	}
+	if SameSet([]Entry{second, first}, []Entry{second}) {
+		t.Fatal("different lengths must not compare equal")
+	}
+
+	unhealthy := second
+	unhealthy.Healthy = false
+	if SameSet([]Entry{second, first}, []Entry{unhealthy, first}) {
+		t.Fatal("health change must not compare equal")
+	}
+
+	rebound := second
+	rebound.BindingID = 201
+	if SameSet([]Entry{second, first}, []Entry{rebound, first}) {
+		t.Fatal("binding change must not compare equal")
+	}
+}

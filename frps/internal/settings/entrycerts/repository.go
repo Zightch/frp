@@ -26,7 +26,6 @@ SELECT
 	usage_type,
 	target_id,
 	asset_id,
-	enabled,
 	created_at,
 	updated_at
 FROM certificate_asset_usages
@@ -62,7 +61,6 @@ SELECT
 	usage_type,
 	target_id,
 	asset_id,
-	enabled,
 	created_at,
 	updated_at
 FROM certificate_asset_usages
@@ -101,7 +99,6 @@ SELECT
 	usage_type,
 	target_id,
 	asset_id,
-	enabled,
 	created_at,
 	updated_at
 FROM certificate_asset_usages
@@ -141,7 +138,6 @@ SELECT
 	usage_type,
 	target_id,
 	asset_id,
-	enabled,
 	created_at,
 	updated_at
 FROM certificate_asset_usages
@@ -184,16 +180,14 @@ INSERT INTO certificate_asset_usages (
 	usage_type,
 	target_id,
 	asset_id,
-	enabled,
 	created_at,
 	updated_at
-) VALUES (?, ?, ?, ?, ?, ?, ?)
+) VALUES (?, ?, ?, ?, ?, ?)
 `,
 		string(TargetTypeGlobal),
 		string(usageType),
 		globalTargetID,
 		assetID,
-		1,
 		nowText,
 		nowText,
 	)
@@ -207,7 +201,6 @@ INSERT INTO certificate_asset_usages (
 		UsageType:  usageType,
 		TargetID:   globalTargetID,
 		AssetID:    assetID,
-		Enabled:    true,
 		CreatedAt:  now.UTC(),
 		UpdatedAt:  now.UTC(),
 	}, nil
@@ -252,7 +245,7 @@ func DeleteUsageByType(ctx context.Context, conn storage.Conn, usageType UsageTy
 	return nil
 }
 
-func ReplaceTargetUsages(ctx context.Context, conn storage.Conn, targetType TargetType, targetID int64, usageType UsageType, assetIDs []int64, enabled bool, now time.Time) error {
+func ReplaceTargetUsages(ctx context.Context, conn storage.Conn, targetType TargetType, targetID int64, usageType UsageType, assetIDs []int64, now time.Time) error {
 	if conn == nil {
 		return fmt.Errorf("usage connection is nil")
 	}
@@ -300,16 +293,14 @@ INSERT INTO certificate_asset_usages (
 	usage_type,
 	target_id,
 	asset_id,
-	enabled,
 	created_at,
 	updated_at
-) VALUES (?, ?, ?, ?, ?, ?, ?)
+) VALUES (?, ?, ?, ?, ?, ?)
 `,
 			string(targetType),
 			string(usageType),
 			targetID,
 			assetID,
-			boolToInt(enabled),
 			nowText,
 			nowText,
 		); err != nil {
@@ -341,9 +332,6 @@ func decodeUsageRow(row storage.Row) (Usage, error) {
 	}
 	if item.AssetID, err = rowInt64(row, "asset_id"); err != nil {
 		return Usage{}, fmt.Errorf("asset_id: %w", err)
-	}
-	if item.Enabled, err = rowBool(row, "enabled"); err != nil {
-		return Usage{}, fmt.Errorf("enabled: %w", err)
 	}
 	item.CreatedAt = rowTime(row, "created_at")
 	item.UpdatedAt = rowTime(row, "updated_at")
@@ -409,22 +397,6 @@ func rowInt64(row storage.Row, key string) (int64, error) {
 	}
 }
 
-func rowBool(row storage.Row, key string) (bool, error) {
-	value, err := rowInt64(row, key)
-	if err == nil {
-		return value != 0, nil
-	}
-
-	switch strings.ToLower(strings.TrimSpace(rowString(row, key))) {
-	case "", "0", "false", "no":
-		return false, nil
-	case "1", "true", "yes":
-		return true, nil
-	default:
-		return false, err
-	}
-}
-
 func rowTime(row storage.Row, key string) time.Time {
 	value, ok := rowValue(row, key)
 	if !ok || value == nil {
@@ -471,11 +443,4 @@ func rowValue(row storage.Row, key string) (any, bool) {
 		}
 	}
 	return nil, false
-}
-
-func boolToInt(value bool) int {
-	if value {
-		return 1
-	}
-	return 0
 }

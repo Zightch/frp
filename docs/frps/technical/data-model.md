@@ -192,7 +192,6 @@
 - `usage_type`
 - `target_id`
 - `asset_id`
-- `enabled`
 - `created_at`
 - `updated_at`
 
@@ -230,5 +229,6 @@
 - `frpc` backend TLS 所需 CA / client cert 会从这张绑定表解析后投影进 `ConfigSnapshot.Tunnels`
 - 控制端口 TLS 由全局 `frpc_tls` 是否存在可用证书决定，不属于 `proxy_groups` 或隧道表字段
 - 入口证书集合在握手阶段按 SNI 选择：精确域名优先、无警告优先、最近绑定兜底
+- 入口证书集合按超时设置 `cert_validate_interval_ms` 周期重算，证书过期后不再被优先选择
 
 详见 [../design/certificate-binding.md](../design/certificate-binding.md)。

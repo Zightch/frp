@@ -232,7 +232,7 @@ func (s *Service) activeEntryCertificateConflicts(ctx context.Context, assetIDs 
 
 	conflicts := make([]entryCertificateView, 0)
 	for _, usage := range usages {
-		if usage.TargetType != entrycerts.TargetTypeGlobal || usage.AssetID <= 0 || !usage.Enabled {
+		if usage.TargetType != entrycerts.TargetTypeGlobal || usage.AssetID <= 0 {
 			continue
 		}
 		if _, ok := seen[usage.AssetID]; !ok {
@@ -242,8 +242,6 @@ func (s *Service) activeEntryCertificateConflicts(ctx context.Context, assetIDs 
 		conflicts = append(conflicts, entryCertificateView{
 			UsageType: string(usage.UsageType),
 			AssetID:   &assetID,
-			Enabled:   usage.Enabled,
-			Status:    "enabled",
 			UpdatedAt: usage.UpdatedAt.UTC().Format(schemaTimestampLayout),
 		})
 	}

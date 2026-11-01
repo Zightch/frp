@@ -123,9 +123,8 @@ function bindingStatusLabel(status: CertificateUsageBinding['status']): string {
       return '警告'
     case 'broken':
       return '证书无效'
-    case 'disabled':
     default:
-      return '已禁用'
+      return '未知状态'
   }
 }
 

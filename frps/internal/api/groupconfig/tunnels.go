@@ -507,16 +507,16 @@ func normalizeTunnel(payload TunnelRequest) (normalizedTunnel, error) {
 
 func (s *Service) replaceTunnelCertificateUsages(ctx context.Context, conn storage.Conn, tunnelID int64, tunnel normalizedTunnel) error {
 	now := time.Now().UTC()
-	if err := entrycerts.ReplaceTargetUsages(ctx, conn, entrycerts.TargetTypeTunnel, tunnelID, entrycerts.UsageTypeTunnelListenServerCert, optionalAssetIDSlice(tunnel.ListenTLSServerCertAssetID), true, now); err != nil {
+	if err := entrycerts.ReplaceTargetUsages(ctx, conn, entrycerts.TargetTypeTunnel, tunnelID, entrycerts.UsageTypeTunnelListenServerCert, optionalAssetIDSlice(tunnel.ListenTLSServerCertAssetID), now); err != nil {
 		return fmt.Errorf("save tunnel listen server certificate binding: %w", err)
 	}
-	if err := entrycerts.ReplaceTargetUsages(ctx, conn, entrycerts.TargetTypeTunnel, tunnelID, entrycerts.UsageTypeTunnelListenClientCA, tunnel.ListenTLSClientCAAssetIDs, true, now); err != nil {
+	if err := entrycerts.ReplaceTargetUsages(ctx, conn, entrycerts.TargetTypeTunnel, tunnelID, entrycerts.UsageTypeTunnelListenClientCA, tunnel.ListenTLSClientCAAssetIDs, now); err != nil {
 		return fmt.Errorf("save tunnel listen client ca bindings: %w", err)
 	}
-	if err := entrycerts.ReplaceTargetUsages(ctx, conn, entrycerts.TargetTypeTunnel, tunnelID, entrycerts.UsageTypeTunnelBackendClientCert, optionalAssetIDSlice(tunnel.BackendTLSClientCertAssetID), true, now); err != nil {
+	if err := entrycerts.ReplaceTargetUsages(ctx, conn, entrycerts.TargetTypeTunnel, tunnelID, entrycerts.UsageTypeTunnelBackendClientCert, optionalAssetIDSlice(tunnel.BackendTLSClientCertAssetID), now); err != nil {
 		return fmt.Errorf("save tunnel backend client certificate binding: %w", err)
 	}
-	if err := entrycerts.ReplaceTargetUsages(ctx, conn, entrycerts.TargetTypeTunnel, tunnelID, entrycerts.UsageTypeTunnelBackendCA, tunnel.BackendTLSCAAssetIDs, true, now); err != nil {
+	if err := entrycerts.ReplaceTargetUsages(ctx, conn, entrycerts.TargetTypeTunnel, tunnelID, entrycerts.UsageTypeTunnelBackendCA, tunnel.BackendTLSCAAssetIDs, now); err != nil {
 		return fmt.Errorf("save tunnel backend ca bindings: %w", err)
 	}
 	return nil
@@ -530,7 +530,7 @@ func (s *Service) deleteTunnelCertificateUsages(ctx context.Context, conn storag
 		entrycerts.UsageTypeTunnelBackendClientCert,
 		entrycerts.UsageTypeTunnelBackendCA,
 	} {
-		if err := entrycerts.ReplaceTargetUsages(ctx, conn, entrycerts.TargetTypeTunnel, tunnelID, usageType, nil, true, now); err != nil {
+		if err := entrycerts.ReplaceTargetUsages(ctx, conn, entrycerts.TargetTypeTunnel, tunnelID, usageType, nil, now); err != nil {
 			return fmt.Errorf("delete tunnel certificate bindings: %w", err)
 		}
 	}
@@ -544,7 +544,7 @@ func (s *Service) loadTunnelUsageMap(ctx context.Context, conn storage.Conn) (ma
 	}
 	result := make(map[int64]map[entrycerts.UsageType][]int64)
 	for _, usage := range usages {
-		if usage.TargetType != entrycerts.TargetTypeTunnel || !usage.Enabled {
+		if usage.TargetType != entrycerts.TargetTypeTunnel {
 			continue
 		}
 		byUsage, ok := result[usage.TargetID]

@@ -99,15 +99,9 @@ type downloadTreeView struct {
 }
 
 type entryCertificateView struct {
-	UsageType           string     `json:"usage_type"`
-	AssetID             *int64     `json:"asset_id,omitempty"`
-	AssetName           string     `json:"asset_name,omitempty"`
-	Enabled             bool       `json:"enabled"`
-	Status              string     `json:"status"`
-	StatusReason        string     `json:"status_reason,omitempty"`
-	ResolvedChainLength int        `json:"resolved_chain_length"`
-	UpdatedAt           string     `json:"updated_at,omitempty"`
-	Asset               *AssetView `json:"asset,omitempty"`
+	UsageType string `json:"usage_type"`
+	AssetID   *int64 `json:"asset_id,omitempty"`
+	UpdatedAt string `json:"updated_at,omitempty"`
 }
 
 type Handler struct {

@@ -53,6 +53,7 @@ type timeoutValuesPayload struct {
 	UDPIdleSweepMS        *int64 `json:"udp_idle_sweep_ms"`
 	RuntimeScanPollMS     *int64 `json:"runtime_scan_poll_ms"`
 	NetworkSnapshotPollMS *int64 `json:"network_snapshot_poll_ms"`
+	CertValidatePollMS    *int64 `json:"cert_validate_interval_ms"`
 	ManagementReloadMS    *int64 `json:"management_reload_ms"`
 	ShutdownMS            *int64 `json:"shutdown_ms"`
 	HTTPReadHeaderMS      *int64 `json:"http_read_header_ms"`
@@ -360,6 +361,7 @@ func (p timeoutValuesPayload) toValues() (timeouts.Values, error) {
 		UDPIdleSweepMS:        *p.UDPIdleSweepMS,
 		RuntimeScanPollMS:     *p.RuntimeScanPollMS,
 		NetworkSnapshotPollMS: *p.NetworkSnapshotPollMS,
+		CertValidatePollMS:    *p.CertValidatePollMS,
 		ManagementReloadMS:    *p.ManagementReloadMS,
 		ShutdownMS:            *p.ShutdownMS,
 		HTTPReadHeaderMS:      *p.HTTPReadHeaderMS,
@@ -383,6 +385,7 @@ func (p timeoutValuesPayload) missing() []string {
 		{timeouts.KeyUDPIdleSweep, p.UDPIdleSweepMS},
 		{timeouts.KeyRuntimeScanPoll, p.RuntimeScanPollMS},
 		{timeouts.KeyNetworkSnapshotPoll, p.NetworkSnapshotPollMS},
+		{timeouts.KeyCertValidatePoll, p.CertValidatePollMS},
 		{timeouts.KeyManagementReload, p.ManagementReloadMS},
 		{timeouts.KeyShutdown, p.ShutdownMS},
 		{timeouts.KeyHTTPReadHeader, p.HTTPReadHeaderMS},

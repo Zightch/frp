@@ -89,7 +89,7 @@ func (s *Service) describeSet(ctx context.Context, usageType UsageType) (Describ
 	for _, usage := range usages {
 		binding := describeBinding(usage, describedByID)
 		bindings = append(bindings, binding)
-		if binding.Enabled && binding.Asset != nil && binding.Asset.Status != certassets.AssetStatusBroken {
+		if binding.Asset != nil && binding.Asset.Status != certassets.AssetStatusBroken {
 			assetIDs = append(assetIDs, usage.AssetID)
 		}
 	}
@@ -102,7 +102,7 @@ func (s *Service) describeSet(ctx context.Context, usageType UsageType) (Describ
 			return DescribedUsageSet{}, ResolvedCertificateSet{}, err
 		}
 		for _, binding := range bindings {
-			if !binding.Enabled || binding.Status == "broken" {
+			if binding.Status == "broken" {
 				continue
 			}
 			resolved, err := s.resolveCertificateAssetFromState(binding.AssetID, prepared, described)
@@ -240,7 +240,7 @@ func (s *Service) ReplaceTargetUsages(ctx context.Context, targetType TargetType
 	if s == nil || s.store == nil {
 		return fmt.Errorf("entry certificate service store is nil")
 	}
-	return ReplaceTargetUsages(ctx, s.store, targetType, targetID, usageType, assetIDs, true, s.now())
+	return ReplaceTargetUsages(ctx, s.store, targetType, targetID, usageType, assetIDs, s.now())
 }
 
 func (s *Service) ResolveTargetCertificate(ctx context.Context, targetType TargetType, targetID int64, usageType UsageType) (ResolvedBinding, bool, error) {
@@ -251,8 +251,7 @@ func (s *Service) ResolveTargetCertificate(ctx context.Context, targetType Targe
 	if err != nil {
 		return ResolvedBinding{}, false, err
 	}
-	enabled := enabledUsages(usages)
-	switch len(enabled) {
+	switch len(usages) {
 	case 0:
 		return ResolvedBinding{}, false, nil
 	case 1:
@@ -260,7 +259,7 @@ func (s *Service) ResolveTargetCertificate(ctx context.Context, targetType Targe
 		return ResolvedBinding{}, false, fmt.Errorf("usage %q allows only one bound asset", usageType)
 	}
 
-	binding, err := s.Resolve(ctx, usageType, enabled[0].AssetID)
+	binding, err := s.Resolve(ctx, usageType, usages[0].AssetID)
 	if err != nil {
 		return ResolvedBinding{}, false, err
 	}
@@ -275,9 +274,8 @@ func (s *Service) ResolveTargetCAPool(ctx context.Context, targetType TargetType
 	if err != nil {
 		return ResolvedCAPool{}, err
 	}
-	enabled := enabledUsages(usages)
-	assetIDs := make([]int64, 0, len(enabled))
-	for _, usage := range enabled {
+	assetIDs := make([]int64, 0, len(usages))
+	for _, usage := range usages {
 		assetIDs = append(assetIDs, usage.AssetID)
 	}
 	pool, err := s.ResolveCAPoolAssets(ctx, assetIDs)
@@ -292,7 +290,6 @@ func describeBinding(usage Usage, describedByID map[int64]certassets.DescribedAs
 	binding := DescribedBinding{
 		BindingID: usage.ID,
 		AssetID:   usage.AssetID,
-		Enabled:   usage.Enabled,
 		CreatedAt: usage.CreatedAt,
 		UpdatedAt: usage.UpdatedAt,
 	}
@@ -306,8 +303,6 @@ func describeBinding(usage Usage, describedByID map[int64]certassets.DescribedAs
 	}
 
 	switch {
-	case !usage.Enabled:
-		binding.Status = "disabled"
 	case !ok:
 		binding.Status = "broken"
 		binding.StatusReason = "bound asset not found"
@@ -619,15 +614,4 @@ func isKnownUsageType(value UsageType) bool {
 	default:
 		return false
 	}
-}
-
-func enabledUsages(usages []Usage) []Usage {
-	items := make([]Usage, 0, len(usages))
-	for _, usage := range usages {
-		if !usage.Enabled {
-			continue
-		}
-		items = append(items, usage)
-	}
-	return items
 }

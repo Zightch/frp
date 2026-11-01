@@ -1,6 +1,7 @@
 package api
 
 import (
+	"context"
 	"io"
 	"log/slog"
 	"net/http"
@@ -8,6 +9,7 @@ import (
 	"strconv"
 	"testing"
 
+	"github.com/zightch/frp/frps/internal/settings/entrycerts"
 	"github.com/zightch/frp/frps/internal/tlscerts"
 )
 
@@ -106,6 +108,53 @@ func TestEntryCertificatesBindMultipleCertificates(t *testing.T) {
 	}
 	if runtime.clearCount == 0 {
 		t.Fatal("expected control tls to be cleared")
+	}
+}
+
+func TestEntryCertificatesRevalidateAppliesOnlyChanges(t *testing.T) {
+	store := newTestStore(t)
+	manager := newTestAuthManager(t, true)
+	runtime := &recordingControlTLSRuntime{}
+
+	server, err := NewServer(
+		Options{
+			Addr:              "127.0.0.1:7080",
+			Store:             store,
+			Auth:              manager,
+			ControlTLSRuntime: runtime,
+		},
+		slog.New(slog.NewTextHandler(io.Discard, nil)),
+		"test",
+	)
+	if err != nil {
+		t.Fatalf("new server: %v", err)
+	}
+	sessionCookie := authenticatedManagementCookie(t, manager)
+
+	firstID := createBindableEntryCertificateAsset(t, server, sessionCookie, "first.example.com")
+	bindEntryCertificate(t, server, sessionCookie, "frpc_tls", firstID, http.StatusOK)
+	if runtime.configureCount != 1 {
+		t.Fatalf("expected one control tls apply, got %d", runtime.configureCount)
+	}
+
+	if err := server.RevalidateEntryCertificates(context.Background()); err != nil {
+		t.Fatalf("revalidate unchanged set: %v", err)
+	}
+	if runtime.configureCount != 1 {
+		t.Fatalf("unchanged set must not be reapplied, got %d applies", runtime.configureCount)
+	}
+
+	secondID := createBindableEntryCertificateAsset(t, server, sessionCookie, "second.example.com")
+	service := entrycerts.NewService(store, entrycerts.ServiceOptions{})
+	if _, err := service.AddBinding(context.Background(), entrycerts.UsageTypeFrpcTLS, secondID); err != nil {
+		t.Fatalf("bind second certificate outside the api path: %v", err)
+	}
+
+	if err := server.RevalidateEntryCertificates(context.Background()); err != nil {
+		t.Fatalf("revalidate changed set: %v", err)
+	}
+	if runtime.configureCount != 2 {
+		t.Fatalf("changed set must be applied once, got %d applies", runtime.configureCount)
 	}
 }
 

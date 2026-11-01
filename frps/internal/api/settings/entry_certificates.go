@@ -7,6 +7,7 @@ import (
 	"net/http"
 	"strconv"
 	"strings"
+	"sync"
 
 	"github.com/zightch/frp/frps/internal/api/httpx"
 	"github.com/zightch/frp/frps/internal/settings/entrycerts"
@@ -35,6 +36,12 @@ type Options struct {
 type Service struct {
 	entryCerts *entrycerts.Service
 	runtime    Runtime
+
+	// mu serializes runtime application so a periodic revalidation cannot
+	// overwrite a newer set written by an API mutation.
+	mu sync.Mutex
+	// applied records the certificate set currently serving each usage.
+	applied map[entrycerts.UsageType][]tlscerts.Entry
 }
 
 type entryCertificateUsageView struct {
@@ -79,6 +86,7 @@ func NewService(options Options) *Service {
 	return &Service{
 		entryCerts: entrycerts.NewService(options.Store, entrycerts.ServiceOptions{}),
 		runtime:    options.Runtime,
+		applied:    make(map[entrycerts.UsageType][]tlscerts.Entry),
 	}
 }
 
@@ -211,6 +219,9 @@ func (s *Service) AddEntryCertificate(ctx context.Context, usageType entrycerts.
 		return entryCertificateUsageView{}, &httpx.Error{Status: http.StatusServiceUnavailable, Message: "entry certificate service is unavailable"}
 	}
 
+	s.mu.Lock()
+	defer s.mu.Unlock()
+
 	if _, err := s.entryCerts.AddBinding(ctx, usageType, assetID); err != nil {
 		return entryCertificateUsageView{}, mapEntryCertificateError(err)
 	}
@@ -228,6 +239,9 @@ func (s *Service) RemoveEntryCertificate(ctx context.Context, usageType entrycer
 		return entryCertificateUsageView{}, &httpx.Error{Status: http.StatusServiceUnavailable, Message: "entry certificate service is unavailable"}
 	}
 
+	s.mu.Lock()
+	defer s.mu.Unlock()
+
 	removed, err := s.entryCerts.RemoveBinding(ctx, usageType, assetID)
 	if err != nil {
 		return entryCertificateUsageView{}, mapEntryCertificateError(err)
@@ -244,13 +258,36 @@ func (s *Service) ClearEntryCertificates(ctx context.Context, usageType entrycer
 		return entryCertificateUsageView{}, &httpx.Error{Status: http.StatusServiceUnavailable, Message: "entry certificate service is unavailable"}
 	}
 
+	s.mu.Lock()
+	defer s.mu.Unlock()
+
 	if err := s.entryCerts.RemoveAllBindings(ctx, usageType); err != nil {
 		return entryCertificateUsageView{}, mapEntryCertificateError(err)
 	}
 	if err := s.clearBinding(usageType); err != nil {
 		return entryCertificateUsageView{}, mapEntryCertificateError(err)
 	}
+	s.applied[usageType] = nil
 	return s.describeUsageSet(ctx, usageType)
+}
+
+// RevalidateGlobalUsages recomputes every global usage and hot-swaps the runtime
+// certificate sets that changed. It runs on the certificate validation interval.
+func (s *Service) RevalidateGlobalUsages(ctx context.Context) error {
+	if s == nil || s.entryCerts == nil || s.runtime == nil {
+		return nil
+	}
+
+	s.mu.Lock()
+	defer s.mu.Unlock()
+
+	errs := make([]error, 0, 2)
+	for _, usageType := range entrycerts.GlobalUsageTypes() {
+		if _, err := s.applyUsageSet(ctx, usageType); err != nil {
+			errs = append(errs, err)
+		}
+	}
+	return errors.Join(errs...)
 }
 
 func (s *Service) applyUsageSet(ctx context.Context, usageType entrycerts.UsageType) (entryCertificateUsageView, error) {
@@ -259,12 +296,19 @@ func (s *Service) applyUsageSet(ctx context.Context, usageType entrycerts.UsageT
 		return entryCertificateUsageView{}, mapEntryCertificateError(err)
 	}
 
+	if tlscerts.SameSet(s.applied[usageType], set.Entries) {
+		return s.describeUsageSet(ctx, usageType)
+	}
+
 	if len(set.Entries) == 0 {
 		if err := s.clearBinding(usageType); err != nil {
 			return entryCertificateUsageView{}, mapEntryCertificateError(err)
 		}
+		s.applied[usageType] = nil
 	} else if err := s.applyBinding(usageType, set.Entries); err != nil {
 		return entryCertificateUsageView{}, mapEntryCertificateError(err)
+	} else {
+		s.applied[usageType] = append([]tlscerts.Entry(nil), set.Entries...)
 	}
 
 	return s.describeUsageSet(ctx, usageType)

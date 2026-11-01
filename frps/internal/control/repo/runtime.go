@@ -358,7 +358,7 @@ func (r *SQLRepository) loadTunnelUsageMap(ctx context.Context) (map[int64]map[e
 	}
 	result := make(map[int64]map[entrycerts.UsageType][]int64)
 	for _, usage := range usages {
-		if usage.TargetType != entrycerts.TargetTypeTunnel || !usage.Enabled {
+		if usage.TargetType != entrycerts.TargetTypeTunnel {
 			continue
 		}
 		byUsage, ok := result[usage.TargetID]

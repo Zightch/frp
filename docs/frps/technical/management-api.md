@@ -208,6 +208,7 @@ Tunnel TLS 仅支持 `protocol=tcp` 且 `remote_type=single` 的单端口 TCP �
 - 绑定前必须能解析出可用的 `tls.Certificate`，否则返回 `422 certificate_usage_validation_failed`
 - 移除不存在的绑定返回 `404 certificate_usage_not_found`
 - 全部绑定都不可加载时，`frpc_tls` 控制端口退回明文，`webui_https` 退回 HTTP
+- 服务端按 `cert_validate_interval_ms` 周期重算两个使用点，集合变化才热替换，集合不变不触发 reload
 
 ## 超时设置接口
 
@@ -219,6 +220,8 @@ Tunnel TLS 仅支持 `protocol=tcp` 且 `remote_type=single` 的单端口 TCP �
 - `POST /api/v1/settings/timeouts/history/{version}/restore`
 
 值统一使用整数毫秒。响应同时返回当前值、默认值、每项范围、固定项和更新时间。所有写操作都要求管理会话，并通过 `timeouts.Service` 更新数据库、历史和运行时 `Provider`。
+
+入口证书校验间隔由 `cert_validate_interval_ms` 控制：默认 `600000`（10 分钟），允许范围 `30000` 到 `86400000`（30 秒到 1 天），修改后刷新循环立即按新间隔计时。
 
 ## 路径前缀
 

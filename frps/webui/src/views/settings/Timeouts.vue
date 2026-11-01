@@ -34,6 +34,7 @@ const fields: TimeoutField[] = [
   { key: 'udp_idle_sweep_ms', label: 'UDP 空闲扫描间隔', unit: 's', step: 0.1, effective: '下一轮清理' },
   { key: 'runtime_scan_poll_ms', label: '运行时扫描间隔', unit: 's', step: 1, effective: '下一轮扫描' },
   { key: 'network_snapshot_poll_ms', label: '网络快照间隔', unit: 's', step: 1, effective: '下一轮采集' },
+  { key: 'cert_validate_interval_ms', label: '入口证书校验间隔', unit: 's', step: 60, effective: '下一次校验' },
   { key: 'management_reload_ms', label: '管理面重载等待', unit: 's', step: 0.5, effective: '下一次重载' },
   { key: 'shutdown_ms', label: '进程关闭等待', unit: 's', step: 1, effective: '下一次关闭' },
   { key: 'http_read_header_ms', label: 'HTTP 头读取超时', unit: 's', step: 0.5, effective: '下次管理面重载' },

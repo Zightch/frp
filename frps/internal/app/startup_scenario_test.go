@@ -360,7 +360,7 @@ func TestAppStartupAllowsExpiredCertificateAssetWhenEnabledForEntryUsage(t *test
 
 	seedStartupScenarioDatabase(t, dbPath, freeTCPPortExcept(t, controlPort, managementPort))
 	expiredID := insertExpiredCertificateAsset(t, dbPath, "expired-entry.example.com", true)
-	bindGlobalEntryCertificateUsage(t, dbPath, "frpc_tls", expiredID, true)
+	bindGlobalEntryCertificateUsage(t, dbPath, "frpc_tls", expiredID)
 
 	application := New(config.Config{
 		ControlListenAddr:    net.JoinHostPort("127.0.0.1", strconv.Itoa(controlPort)),
@@ -654,7 +654,7 @@ func insertExpiredCertificateAsset(t *testing.T, dbPath string, commonName strin
 	return result.LastInsertID
 }
 
-func bindGlobalEntryCertificateUsage(t *testing.T, dbPath string, usageType string, assetID int64, enabled bool) {
+func bindGlobalEntryCertificateUsage(t *testing.T, dbPath string, usageType string, assetID int64) {
 	t.Helper()
 
 	db, err := openDatabase(context.Background(), config.DatabaseConfig{
@@ -674,12 +674,11 @@ func bindGlobalEntryCertificateUsage(t *testing.T, dbPath string, usageType stri
 
 	nowText := time.Now().UTC().Format("2006-01-02 15:04:05.000000")
 	if _, err := store.Exec(
-		`INSERT INTO certificate_asset_usages (target_type, usage_type, target_id, asset_id, enabled, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?)`,
+		`INSERT INTO certificate_asset_usages (target_type, usage_type, target_id, asset_id, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?)`,
 		"global",
 		usageType,
 		0,
 		assetID,
-		boolToInt(enabled),
 		nowText,
 		nowText,
 	); err != nil {
@@ -795,11 +794,4 @@ func issueStartupScenarioCertificate(t *testing.T, spec startupScenarioCertifica
 
 func computeStartupScenarioCRTHash(crt string) (string, error) {
 	return certassets.ComputeCRTHash(crt)
-}
-
-func boolToInt(value bool) int {
-	if value {
-		return 1
-	}
-	return 0
 }

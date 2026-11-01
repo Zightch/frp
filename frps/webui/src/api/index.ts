@@ -384,7 +384,7 @@ export interface CertificateAssetGeneratePayload {
 
 export type CertificateUsageType = 'webui_https' | 'frpc_tls'
 
-export type CertificateBindingStatus = 'enabled' | 'disabled' | 'warning' | 'broken'
+export type CertificateBindingStatus = 'enabled' | 'warning' | 'broken'
 
 export interface CertificateUsageBinding {
   asset_id: number
@@ -528,6 +528,7 @@ export interface TimeoutSettingsValues {
   udp_idle_sweep_ms: number
   runtime_scan_poll_ms: number
   network_snapshot_poll_ms: number
+  cert_validate_interval_ms: number
   management_reload_ms: number
   shutdown_ms: number
   http_read_header_ms: number

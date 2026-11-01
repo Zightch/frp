@@ -15,6 +15,7 @@ const (
 	KeyUDPIdleSweep        = "udp_idle_sweep_ms"
 	KeyRuntimeScanPoll     = "runtime_scan_poll_ms"
 	KeyNetworkSnapshotPoll = "network_snapshot_poll_ms"
+	KeyCertValidatePoll    = "cert_validate_interval_ms"
 	KeyManagementReload    = "management_reload_ms"
 	KeyShutdown            = "shutdown_ms"
 	KeyHTTPReadHeader      = "http_read_header_ms"
@@ -32,6 +33,7 @@ var orderedKeys = []string{
 	KeyUDPIdleSweep,
 	KeyRuntimeScanPoll,
 	KeyNetworkSnapshotPoll,
+	KeyCertValidatePoll,
 	KeyManagementReload,
 	KeyShutdown,
 	KeyHTTPReadHeader,
@@ -50,6 +52,7 @@ type Values struct {
 	UDPIdleSweep        time.Duration
 	RuntimeScanPoll     time.Duration
 	NetworkSnapshotPoll time.Duration
+	CertValidatePoll    time.Duration
 	ManagementReload    time.Duration
 	Shutdown            time.Duration
 	HTTPReadHeader      time.Duration
@@ -73,6 +76,7 @@ func Defaults() Values {
 		UDPIdleSweep:        time.Second,
 		RuntimeScanPoll:     5 * time.Second,
 		NetworkSnapshotPoll: 5 * time.Second,
+		CertValidatePoll:    10 * time.Minute,
 		ManagementReload:    5 * time.Second,
 		Shutdown:            10 * time.Second,
 		HTTPReadHeader:      5 * time.Second,
@@ -96,6 +100,7 @@ func Bounds() map[string]Bound {
 		KeyUDPIdleSweep:        {Min: 100 * time.Millisecond, Max: 30 * time.Second},
 		KeyRuntimeScanPoll:     {Min: time.Second, Max: 5 * time.Minute},
 		KeyNetworkSnapshotPoll: {Min: time.Second, Max: 5 * time.Minute},
+		KeyCertValidatePoll:    {Min: 30 * time.Second, Max: 24 * time.Hour},
 		KeyManagementReload:    {Min: time.Second, Max: time.Minute},
 		KeyShutdown:            {Min: time.Second, Max: 5 * time.Minute},
 		KeyHTTPReadHeader:      {Min: time.Second, Max: time.Minute},
@@ -172,6 +177,7 @@ func (v Values) boundValues() []boundValue {
 		{key: KeyUDPIdleSweep, value: v.UDPIdleSweep},
 		{key: KeyRuntimeScanPoll, value: v.RuntimeScanPoll},
 		{key: KeyNetworkSnapshotPoll, value: v.NetworkSnapshotPoll},
+		{key: KeyCertValidatePoll, value: v.CertValidatePoll},
 		{key: KeyManagementReload, value: v.ManagementReload},
 		{key: KeyShutdown, value: v.Shutdown},
 		{key: KeyHTTPReadHeader, value: v.HTTPReadHeader},
@@ -191,6 +197,7 @@ type View struct {
 	UDPIdleSweepMS        int64 `json:"udp_idle_sweep_ms"`
 	RuntimeScanPollMS     int64 `json:"runtime_scan_poll_ms"`
 	NetworkSnapshotPollMS int64 `json:"network_snapshot_poll_ms"`
+	CertValidatePollMS    int64 `json:"cert_validate_interval_ms"`
 	ManagementReloadMS    int64 `json:"management_reload_ms"`
 	ShutdownMS            int64 `json:"shutdown_ms"`
 	HTTPReadHeaderMS      int64 `json:"http_read_header_ms"`
@@ -209,6 +216,7 @@ func (v Values) ToView() View {
 		UDPIdleSweepMS:        durationMS(v.UDPIdleSweep),
 		RuntimeScanPollMS:     durationMS(v.RuntimeScanPoll),
 		NetworkSnapshotPollMS: durationMS(v.NetworkSnapshotPoll),
+		CertValidatePollMS:    durationMS(v.CertValidatePoll),
 		ManagementReloadMS:    durationMS(v.ManagementReload),
 		ShutdownMS:            durationMS(v.Shutdown),
 		HTTPReadHeaderMS:      durationMS(v.HTTPReadHeader),
@@ -228,6 +236,7 @@ func (s View) Values() Values {
 		UDPIdleSweep:        time.Duration(s.UDPIdleSweepMS) * time.Millisecond,
 		RuntimeScanPoll:     time.Duration(s.RuntimeScanPollMS) * time.Millisecond,
 		NetworkSnapshotPoll: time.Duration(s.NetworkSnapshotPollMS) * time.Millisecond,
+		CertValidatePoll:    time.Duration(s.CertValidatePollMS) * time.Millisecond,
 		ManagementReload:    time.Duration(s.ManagementReloadMS) * time.Millisecond,
 		Shutdown:            time.Duration(s.ShutdownMS) * time.Millisecond,
 		HTTPReadHeader:      time.Duration(s.HTTPReadHeaderMS) * time.Millisecond,

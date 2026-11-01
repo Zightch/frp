@@ -254,7 +254,6 @@ CREATE TABLE certificate_asset_usages (
 	usage_type TEXT NOT NULL,
 	target_id INTEGER NOT NULL DEFAULT 0,
 	asset_id INTEGER NOT NULL,
-	enabled INTEGER NOT NULL DEFAULT 1,
 	created_at TEXT NOT NULL,
 	updated_at TEXT NOT NULL
 );
