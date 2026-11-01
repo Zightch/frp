@@ -6,13 +6,21 @@ import (
 	"crypto/tls"
 	"crypto/x509"
 	"database/sql"
+	"errors"
 	"fmt"
 	"strings"
 	"time"
 
 	"github.com/zightch/frp/frps/internal/certassets"
 	"github.com/zightch/frp/frps/internal/storage"
+	"github.com/zightch/frp/frps/internal/tlscerts"
 )
+
+// ErrBindingExists is returned when the asset is already bound to the usage.
+var ErrBindingExists = errors.New("certificate is already bound to this usage")
+
+// ErrBindingNotFound is returned when the usage has no binding for the asset.
+var ErrBindingNotFound = errors.New("certificate binding not found")
 
 type ServiceOptions struct {
 	Prepare certassets.PrepareOptions
@@ -37,104 +45,150 @@ func NewService(store *storage.SQL, options ServiceOptions) *Service {
 	}
 }
 
-func (s *Service) List(ctx context.Context) ([]DescribedUsage, error) {
+func (s *Service) ListSets(ctx context.Context) ([]DescribedUsageSet, error) {
 	if s == nil || s.store == nil {
 		return nil, fmt.Errorf("entry certificate service store is nil")
 	}
 
-	usageRows, err := ListUsagesWithConn(ctx, s.store)
-	if err != nil {
-		return nil, err
-	}
-	usageByType := make(map[UsageType]Usage, len(usageRows))
-	for _, item := range usageRows {
-		if item.TargetType != TargetTypeGlobal {
-			continue
-		}
-		usageByType[item.UsageType] = item
-	}
-
-	_, describedByID, err := s.loadDescribedState(ctx)
-	if err != nil {
-		return nil, err
-	}
-
-	items := make([]DescribedUsage, 0, len(GlobalUsageTypes()))
+	sets := make([]DescribedUsageSet, 0, len(GlobalUsageTypes()))
 	for _, usageType := range GlobalUsageTypes() {
-		usage, ok := usageByType[usageType]
-		if !ok {
-			items = append(items, DescribedUsage{
-				UsageType: usageType,
-				Status:    "unbound",
-			})
-			continue
+		set, _, err := s.describeSet(ctx, usageType)
+		if err != nil {
+			return nil, err
 		}
-		item := describeUsage(usage, describedByID)
-		switch {
-		case !usage.Enabled:
-			item.Status = "disabled"
-		case item.Asset == nil:
-			item.Status = "broken"
-			item.StatusReason = "bound asset not found"
-		case item.Asset.Status == certassets.AssetStatusBroken:
-			item.Status = "broken"
-			item.StatusReason = item.Asset.StatusReason
-		case item.Asset.Status == certassets.AssetStatusWarning:
-			item.Status = "warning"
-			item.StatusReason = item.Asset.StatusReason
-			item.ResolvedChainLength = item.Asset.ChainLength
-		default:
-			item.Status = "enabled"
-			item.ResolvedChainLength = item.Asset.ChainLength
-		}
-		items = append(items, item)
+		sets = append(sets, set)
 	}
-	return items, nil
+	return sets, nil
 }
 
-func (s *Service) Describe(ctx context.Context, usageType UsageType) (DescribedUsage, error) {
+func (s *Service) ResolveSet(ctx context.Context, usageType UsageType) (ResolvedCertificateSet, error) {
 	if s == nil || s.store == nil {
-		return DescribedUsage{}, fmt.Errorf("entry certificate service store is nil")
+		return ResolvedCertificateSet{}, fmt.Errorf("entry certificate service store is nil")
 	}
 
-	usage, err := LoadUsageByType(ctx, s.store, usageType)
+	_, resolved, err := s.describeSet(ctx, usageType)
 	if err != nil {
-		if err == sql.ErrNoRows {
-			return DescribedUsage{
-				UsageType: usageType,
-				Status:    "unbound",
-			}, nil
-		}
-		return DescribedUsage{}, err
+		return ResolvedCertificateSet{}, err
+	}
+	return resolved, nil
+}
+
+func (s *Service) describeSet(ctx context.Context, usageType UsageType) (DescribedUsageSet, ResolvedCertificateSet, error) {
+	usages, err := ListGlobalUsagesByType(ctx, s.store, usageType)
+	if err != nil {
+		return DescribedUsageSet{}, ResolvedCertificateSet{}, err
 	}
 
 	_, describedByID, err := s.loadDescribedState(ctx)
 	if err != nil {
-		return DescribedUsage{}, err
+		return DescribedUsageSet{}, ResolvedCertificateSet{}, err
 	}
-	item := describeUsage(usage, describedByID)
-	if !usage.Enabled {
-		item.Status = "disabled"
-		return item, nil
+
+	bindings := make([]DescribedBinding, 0, len(usages))
+	assetIDs := make([]int64, 0, len(usages))
+	for _, usage := range usages {
+		binding := describeBinding(usage, describedByID)
+		bindings = append(bindings, binding)
+		if binding.Enabled && binding.Asset != nil && binding.Asset.Status != certassets.AssetStatusBroken {
+			assetIDs = append(assetIDs, usage.AssetID)
+		}
 	}
-	if item.Asset == nil {
-		item.Status = "broken"
-		item.StatusReason = "bound asset not found"
-		return item, nil
+	reverseBindings(bindings)
+
+	entries := make([]tlscerts.Entry, 0, len(bindings))
+	if len(assetIDs) > 0 {
+		prepared, described, err := s.loadPreparedStateForAssetIDs(ctx, assetIDs)
+		if err != nil {
+			return DescribedUsageSet{}, ResolvedCertificateSet{}, err
+		}
+		for _, binding := range bindings {
+			if !binding.Enabled || binding.Status == "broken" {
+				continue
+			}
+			resolved, err := s.resolveCertificateAssetFromState(binding.AssetID, prepared, described)
+			if err != nil {
+				continue
+			}
+			asset, ok := described[binding.AssetID]
+			entries = append(entries, tlscerts.Entry{
+				AssetID:     binding.AssetID,
+				BindingID:   binding.BindingID,
+				Certificate: resolved.TLSCertificate,
+				Healthy:     ok && asset.Status == certassets.AssetStatusNormal,
+			})
+		}
 	}
-	switch item.Asset.Status {
-	case certassets.AssetStatusBroken:
-		item.Status = "broken"
-		item.StatusReason = item.Asset.StatusReason
-	case certassets.AssetStatusWarning:
-		item.Status = "warning"
-		item.StatusReason = item.Asset.StatusReason
-		item.ResolvedChainLength = item.Asset.ChainLength
-	default:
-		item.Status = "enabled"
-		item.ResolvedChainLength = item.Asset.ChainLength
+
+	defaultEntry, hasDefault := tlscerts.Select(entries, "")
+	effective := tlscerts.EffectiveNames(entries)
+	for i := range bindings {
+		bindings[i].EffectiveNames = effective[bindings[i].BindingID]
+		if bindings[i].EffectiveNames == nil {
+			bindings[i].EffectiveNames = []string{}
+		}
+		if hasDefault && bindings[i].BindingID == defaultEntry.BindingID {
+			bindings[i].IsDefault = true
+		}
 	}
-	return item, nil
+
+	return DescribedUsageSet{
+			UsageType: usageType,
+			Status:    aggregateUsageStatus(bindings),
+			Bindings:  bindings,
+		}, ResolvedCertificateSet{
+			UsageType: usageType,
+			Entries:   entries,
+		}, nil
+}
+
+// AddBinding binds one more certificate to a global entry certificate usage.
+func (s *Service) AddBinding(ctx context.Context, usageType UsageType, assetID int64) (Usage, error) {
+	if s == nil || s.store == nil {
+		return Usage{}, fmt.Errorf("entry certificate service store is nil")
+	}
+	if !IsGlobalUsageType(usageType) {
+		return Usage{}, fmt.Errorf("usage %q does not accept entry certificate bindings", usageType)
+	}
+	if _, err := s.Resolve(ctx, usageType, assetID); err != nil {
+		return Usage{}, err
+	}
+
+	usages, err := ListGlobalUsagesByType(ctx, s.store, usageType)
+	if err != nil {
+		return Usage{}, err
+	}
+	for _, usage := range usages {
+		if usage.AssetID == assetID {
+			return Usage{}, ErrBindingExists
+		}
+	}
+
+	return InsertGlobalUsage(ctx, s.store, usageType, assetID, s.now())
+}
+
+// RemoveBinding removes one certificate binding. It reports whether a row was deleted.
+func (s *Service) RemoveBinding(ctx context.Context, usageType UsageType, assetID int64) (bool, error) {
+	if s == nil || s.store == nil {
+		return false, fmt.Errorf("entry certificate service store is nil")
+	}
+	return DeleteGlobalUsageByAsset(ctx, s.store, usageType, assetID)
+}
+
+// RemoveAllBindings removes every certificate bound to a global usage.
+func (s *Service) RemoveAllBindings(ctx context.Context, usageType UsageType) error {
+	if s == nil || s.store == nil {
+		return fmt.Errorf("entry certificate service store is nil")
+	}
+	return DeleteUsageByType(ctx, s.store, usageType)
+}
+
+// HasUsable reports whether the usage currently has at least one loadable certificate.
+func (s *Service) HasUsable(ctx context.Context, usageType UsageType) (bool, error) {
+	set, err := s.ResolveSet(ctx, usageType)
+	if err != nil {
+		return false, err
+	}
+	return len(set.Entries) > 0, nil
 }
 
 func (s *Service) Resolve(ctx context.Context, usageType UsageType, assetID int64) (ResolvedBinding, error) {
@@ -173,45 +227,6 @@ func (s *Service) ResolveCAPoolAssets(ctx context.Context, assetIDs []int64) (Re
 		return ResolvedCAPool{}, err
 	}
 	return s.resolveCAPoolAssetsFromState(assetIDs, prepared, describedByID)
-}
-
-func (s *Service) LoadUsage(ctx context.Context, usageType UsageType) (Usage, bool, error) {
-	if s == nil || s.store == nil {
-		return Usage{}, false, fmt.Errorf("entry certificate service store is nil")
-	}
-	item, err := LoadUsageByType(ctx, s.store, usageType)
-	if err != nil {
-		if err == sql.ErrNoRows {
-			return Usage{}, false, nil
-		}
-		return Usage{}, false, err
-	}
-	return item, true, nil
-}
-
-func (s *Service) SaveUsage(ctx context.Context, usageType UsageType, assetID int64, enabled bool) (Usage, error) {
-	if s == nil || s.store == nil {
-		return Usage{}, fmt.Errorf("entry certificate service store is nil")
-	}
-	return UpsertUsage(ctx, s.store, usageType, assetID, enabled, s.now())
-}
-
-func (s *Service) RestoreUsage(ctx context.Context, usage Usage) error {
-	if s == nil || s.store == nil {
-		return fmt.Errorf("entry certificate service store is nil")
-	}
-	if usage.ID == 0 {
-		return DeleteUsageByType(ctx, s.store, usage.UsageType)
-	}
-	_, err := UpsertUsage(ctx, s.store, usage.UsageType, usage.AssetID, usage.Enabled, usage.UpdatedAt)
-	return err
-}
-
-func (s *Service) DeleteUsage(ctx context.Context, usageType UsageType) error {
-	if s == nil || s.store == nil {
-		return fmt.Errorf("entry certificate service store is nil")
-	}
-	return DeleteUsageByType(ctx, s.store, usageType)
 }
 
 func (s *Service) ListTargetUsages(ctx context.Context, targetType TargetType, targetID int64) ([]Usage, error) {
@@ -273,29 +288,81 @@ func (s *Service) ResolveTargetCAPool(ctx context.Context, targetType TargetType
 	return pool, nil
 }
 
-func (s *Service) IsEnabled(ctx context.Context, usageType UsageType) (bool, error) {
-	item, ok, err := s.LoadUsage(ctx, usageType)
-	if err != nil || !ok {
-		return false, err
-	}
-	return item.Enabled, nil
-}
-
-func describeUsage(usage Usage, describedByID map[int64]certassets.DescribedAsset) DescribedUsage {
-	item := DescribedUsage{
-		UsageType: usage.UsageType,
+func describeBinding(usage Usage, describedByID map[int64]certassets.DescribedAsset) DescribedBinding {
+	binding := DescribedBinding{
+		BindingID: usage.ID,
+		AssetID:   usage.AssetID,
 		Enabled:   usage.Enabled,
+		CreatedAt: usage.CreatedAt,
 		UpdatedAt: usage.UpdatedAt,
 	}
-	assetID := usage.AssetID
-	item.AssetID = &assetID
-	if asset, ok := describedByID[usage.AssetID]; ok {
+
+	asset, ok := describedByID[usage.AssetID]
+	if ok {
 		assetCopy := asset
-		item.AssetName = asset.Name
-		item.Asset = &assetCopy
-		item.ResolvedChainLength = asset.ChainLength
+		binding.AssetName = asset.Name
+		binding.Asset = &assetCopy
+		binding.ResolvedChainLength = asset.ChainLength
 	}
-	return item
+
+	switch {
+	case !usage.Enabled:
+		binding.Status = "disabled"
+	case !ok:
+		binding.Status = "broken"
+		binding.StatusReason = "bound asset not found"
+	case asset.Status == certassets.AssetStatusBroken:
+		binding.Status = "broken"
+		binding.StatusReason = asset.StatusReason
+	case asset.Status == certassets.AssetStatusWarning:
+		binding.Status = "warning"
+		binding.StatusReason = asset.StatusReason
+	default:
+		binding.Status = "enabled"
+	}
+	return binding
+}
+
+func aggregateUsageStatus(bindings []DescribedBinding) string {
+	if len(bindings) == 0 {
+		return "unbound"
+	}
+
+	usable := 0
+	warned := 0
+	for _, binding := range bindings {
+		switch binding.Status {
+		case "enabled":
+			usable++
+		case "warning":
+			usable++
+			warned++
+		}
+	}
+
+	switch {
+	case usable == 0:
+		return "broken"
+	case warned > 0:
+		return "warning"
+	default:
+		return "enabled"
+	}
+}
+
+func reverseBindings(bindings []DescribedBinding) {
+	for left, right := 0, len(bindings)-1; left < right; left, right = left+1, right-1 {
+		bindings[left], bindings[right] = bindings[right], bindings[left]
+	}
+}
+
+func IsGlobalUsageType(value UsageType) bool {
+	switch value {
+	case UsageTypeWebUIHTTPS, UsageTypeFrpcTLS:
+		return true
+	default:
+		return false
+	}
 }
 
 func (s *Service) loadDescribedState(ctx context.Context) ([]certassets.Asset, map[int64]certassets.DescribedAsset, error) {

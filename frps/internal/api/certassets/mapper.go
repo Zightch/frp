@@ -8,7 +8,6 @@ import (
 
 	"github.com/zightch/frp/frps/internal/api/httpx"
 	domaincertassets "github.com/zightch/frp/frps/internal/certassets"
-	"github.com/zightch/frp/frps/internal/settings/entrycerts"
 )
 
 const schemaTimestampLayout = "2006-01-02 15:04:05.000000"
@@ -175,26 +174,6 @@ func mapDownloadOptionsView(options domaincertassets.DownloadOptions) downloadOp
 		ChainItems: chainItems,
 		TreeItems:  treeItems,
 	}
-}
-
-func mapEntryCertificateView(item entrycerts.DescribedUsage) entryCertificateView {
-	view := entryCertificateView{
-		UsageType:           string(item.UsageType),
-		AssetID:             item.AssetID,
-		AssetName:           item.AssetName,
-		Enabled:             item.Enabled,
-		Status:              item.Status,
-		StatusReason:        item.StatusReason,
-		ResolvedChainLength: item.ResolvedChainLength,
-	}
-	if !item.UpdatedAt.IsZero() {
-		view.UpdatedAt = item.UpdatedAt.UTC().Format(schemaTimestampLayout)
-	}
-	if item.Asset != nil {
-		assetView := MapAssetView(*item.Asset)
-		view.Asset = &assetView
-	}
-	return view
 }
 
 func mapEntryCertificateError(err error) error {

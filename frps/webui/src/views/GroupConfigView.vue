@@ -145,7 +145,7 @@ const frpcTLSUsage = computed(() =>
 const backendTLSWarning = computed(() => {
   if (!selectedGroup.value) return null
   if (!tunnelFormSupportsTLS.value) return null
-  if (frpcTLSUsage.value?.enabled) return null
+  if (frpcTLSUsage.value?.status === 'enabled' || frpcTLSUsage.value?.status === 'warning') return null
   if (tunnelForm.value.backend_tls_mode === 'off') return null
   if (!tunnelForm.value.backend_tls_client_cert_asset_id && tunnelForm.value.backend_tls_ca_asset_ids.length === 0) return null
   return '当前控制端口未启用 TLS，backend TLS 证书或 CA 会通过明文控制连接下发给 frpc，建议在证书资产中启用 frpc_tls。'

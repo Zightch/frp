@@ -14,7 +14,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/zightch/frp/frps/internal/settings/entrycerts"
+	"github.com/zightch/frp/frps/internal/tlscerts"
 	"github.com/zightch/frp/frps/pkg/protocol"
 )
 
@@ -27,7 +27,9 @@ func TestServerControlTLSUsesGlobalCertificate(t *testing.T) {
 		slog.New(slog.NewTextHandler(io.Discard, nil)),
 		"test-server",
 	)
-	if err := server.ConfigureControlTLS(&entrycerts.ResolvedBinding{TLSCertificate: newControlTestCertificate(t)}); err != nil {
+	if err := server.ConfigureControlTLS([]tlscerts.Entry{
+		{Certificate: newControlTestCertificate(t), Healthy: true},
+	}); err != nil {
 		t.Fatalf("configure control tls: %v", err)
 	}
 
@@ -92,7 +94,9 @@ func TestServerControlTLSRejectsPlaintextWhenEnabled(t *testing.T) {
 		slog.New(slog.NewTextHandler(io.Discard, nil)),
 		"test-server",
 	)
-	if err := server.ConfigureControlTLS(&entrycerts.ResolvedBinding{TLSCertificate: newControlTestCertificate(t)}); err != nil {
+	if err := server.ConfigureControlTLS([]tlscerts.Entry{
+		{Certificate: newControlTestCertificate(t), Healthy: true},
+	}); err != nil {
 		t.Fatalf("configure control tls: %v", err)
 	}
 
@@ -127,7 +131,72 @@ func TestServerControlTLSRejectsPlaintextWhenEnabled(t *testing.T) {
 	}
 }
 
+func TestServerControlTLSSelectsCertificateBySNI(t *testing.T) {
+	server := NewServer(
+		Options{
+			Repository: stubRepository{},
+			Timeouts:   testTimeouts(standardTimeouts()),
+		},
+		slog.New(slog.NewTextHandler(io.Discard, nil)),
+		"test-server",
+	)
+	first := newControlTestCertificateForNames(t, "first.example.com")
+	second := newControlTestCertificateForNames(t, "second.example.com")
+	if err := server.ConfigureControlTLS([]tlscerts.Entry{
+		{Certificate: second, Healthy: true},
+		{Certificate: first, Healthy: true},
+	}); err != nil {
+		t.Fatalf("configure control tls: %v", err)
+	}
+
+	clientRaw, serverRaw := net.Pipe()
+	serverConn := &connWithRemoteAddr{
+		Conn:   serverRaw,
+		remote: &net.TCPAddr{IP: net.ParseIP("127.0.0.1"), Port: 20001},
+	}
+	defer clientRaw.Close()
+
+	done := make(chan struct{})
+	server.registerConn(serverConn)
+	server.connWG.Add(1)
+	go func() {
+		defer close(done)
+		server.handleConnection(serverConn)
+	}()
+
+	var presented []string
+	tlsClient := tls.Client(clientRaw, &tls.Config{
+		MinVersion:         tls.VersionTLS12,
+		ServerName:         "first.example.com",
+		InsecureSkipVerify: true,
+		VerifyConnection: func(state tls.ConnectionState) error {
+			if len(state.PeerCertificates) > 0 {
+				presented = state.PeerCertificates[0].DNSNames
+			}
+			return nil
+		},
+	})
+	if err := tlsClient.Handshake(); err != nil {
+		t.Fatalf("client tls handshake: %v", err)
+	}
+	if len(presented) != 1 || presented[0] != "first.example.com" {
+		t.Fatalf("server presented the wrong certificate: %#v", presented)
+	}
+
+	_ = tlsClient.Close()
+	select {
+	case <-done:
+	case <-time.After(2 * time.Second):
+		t.Fatal("server connection did not exit")
+	}
+}
+
 func newControlTestCertificate(t *testing.T) tls.Certificate {
+	t.Helper()
+	return newControlTestCertificateForNames(t, "frps-control-test")
+}
+
+func newControlTestCertificateForNames(t *testing.T, dnsNames ...string) tls.Certificate {
 	t.Helper()
 
 	key, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
@@ -136,10 +205,10 @@ func newControlTestCertificate(t *testing.T) tls.Certificate {
 	}
 	template := &x509.Certificate{
 		SerialNumber: big.NewInt(1),
-		Subject:      pkix.Name{CommonName: "frps-control-test"},
+		Subject:      pkix.Name{CommonName: dnsNames[0]},
 		NotBefore:    time.Now().Add(-time.Hour),
 		NotAfter:     time.Now().Add(time.Hour),
-		DNSNames:     []string{"frps-control-test"},
+		DNSNames:     dnsNames,
 	}
 	der, err := x509.CreateCertificate(rand.Reader, template, template, &key.PublicKey, key)
 	if err != nil {

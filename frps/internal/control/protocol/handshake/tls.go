@@ -6,6 +6,8 @@ import (
 	"net"
 	"sync"
 	"time"
+
+	"github.com/zightch/frp/frps/internal/tlscerts"
 )
 
 type Clock interface {
@@ -13,25 +15,25 @@ type Clock interface {
 }
 
 type TLSCertificateProvider interface {
-	CurrentCertificate() (*tls.Certificate, bool)
+	CurrentCertificates() ([]tlscerts.Entry, bool)
 }
 
 type ControlTLSStore struct {
-	mu          sync.RWMutex
-	certificate *tls.Certificate
+	mu      sync.RWMutex
+	entries []tlscerts.Entry
 }
 
 func NewControlTLSStore() *ControlTLSStore {
 	return &ControlTLSStore{}
 }
 
-func (s *ControlTLSStore) Set(certificate tls.Certificate) {
+func (s *ControlTLSStore) Set(entries []tlscerts.Entry) {
 	if s == nil {
 		return
 	}
-	certCopy := certificate
+	copied := append([]tlscerts.Entry(nil), entries...)
 	s.mu.Lock()
-	s.certificate = &certCopy
+	s.entries = copied
 	s.mu.Unlock()
 }
 
@@ -40,21 +42,20 @@ func (s *ControlTLSStore) Clear() {
 		return
 	}
 	s.mu.Lock()
-	s.certificate = nil
+	s.entries = nil
 	s.mu.Unlock()
 }
 
-func (s *ControlTLSStore) CurrentCertificate() (*tls.Certificate, bool) {
+func (s *ControlTLSStore) CurrentCertificates() ([]tlscerts.Entry, bool) {
 	if s == nil {
 		return nil, false
 	}
 	s.mu.RLock()
 	defer s.mu.RUnlock()
-	if s.certificate == nil {
+	if len(s.entries) == 0 {
 		return nil, false
 	}
-	certCopy := *s.certificate
-	return &certCopy, true
+	return append([]tlscerts.Entry(nil), s.entries...), true
 }
 
 func UpgradeControlConnToTLS(conn net.Conn, clock Clock, readTimeout time.Duration, certificates TLSCertificateProvider) (net.Conn, error) {
@@ -64,14 +65,20 @@ func UpgradeControlConnToTLS(conn net.Conn, clock Clock, readTimeout time.Durati
 	if certificates == nil {
 		return nil, fmt.Errorf("control tls certificate is unavailable")
 	}
-	cert, ok := certificates.CurrentCertificate()
-	if !ok {
+	entries, ok := certificates.CurrentCertificates()
+	if !ok || len(entries) == 0 {
 		return nil, fmt.Errorf("control tls certificate is unavailable")
 	}
 
 	tlsConn := tls.Server(conn, &tls.Config{
-		MinVersion:   tls.VersionTLS12,
-		Certificates: []tls.Certificate{*cert},
+		MinVersion: tls.VersionTLS12,
+		GetCertificate: func(hello *tls.ClientHelloInfo) (*tls.Certificate, error) {
+			entry, ok := tlscerts.Select(entries, hello.ServerName)
+			if !ok {
+				return nil, fmt.Errorf("control tls certificate is unavailable")
+			}
+			return &entry.Certificate, nil
+		},
 	})
 	now := time.Now().UTC()
 	if clock != nil {

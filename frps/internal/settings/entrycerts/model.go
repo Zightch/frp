@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"github.com/zightch/frp/frps/internal/certassets"
+	"github.com/zightch/frp/frps/internal/tlscerts"
 )
 
 type TargetType string
@@ -40,16 +41,34 @@ type Usage struct {
 	UpdatedAt  time.Time
 }
 
-type DescribedUsage struct {
-	UsageType           UsageType
-	AssetID             *int64
+// DescribedBinding is one certificate bound to a global entry certificate usage.
+type DescribedBinding struct {
+	BindingID           int64
+	AssetID             int64
 	AssetName           string
 	Asset               *certassets.DescribedAsset
 	Enabled             bool
 	Status              string
 	StatusReason        string
 	ResolvedChainLength int
+	IsDefault           bool
+	EffectiveNames      []string
+	CreatedAt           time.Time
 	UpdatedAt           time.Time
+}
+
+// DescribedUsageSet is one global entry certificate usage with all its bindings.
+type DescribedUsageSet struct {
+	UsageType UsageType
+	Status    string
+	Bindings  []DescribedBinding
+}
+
+// ResolvedCertificateSet is the usable certificate list of one global usage,
+// ordered newest binding first.
+type ResolvedCertificateSet struct {
+	UsageType UsageType
+	Entries   []tlscerts.Entry
 }
 
 type ResolvedBinding struct {
@@ -118,7 +137,7 @@ func NormalizeUsageType(value string) UsageType {
 
 func IsMultiBindingUsage(value UsageType) bool {
 	switch value {
-	case UsageTypeTunnelListenClientCA, UsageTypeTunnelBackendCA:
+	case UsageTypeWebUIHTTPS, UsageTypeFrpcTLS, UsageTypeTunnelListenClientCA, UsageTypeTunnelBackendCA:
 		return true
 	default:
 		return false

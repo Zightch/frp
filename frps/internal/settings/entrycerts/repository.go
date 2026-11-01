@@ -2,7 +2,6 @@ package entrycerts
 
 import (
 	"context"
-	"database/sql"
 	"fmt"
 	"strconv"
 	"strings"
@@ -128,12 +127,12 @@ ORDER BY asset_id
 	return items, nil
 }
 
-func LoadUsageByType(ctx context.Context, conn storage.Conn, usageType UsageType) (Usage, error) {
+func ListGlobalUsagesByType(ctx context.Context, conn storage.Conn, usageType UsageType) ([]Usage, error) {
 	if conn == nil {
-		return Usage{}, fmt.Errorf("usage connection is nil")
+		return nil, fmt.Errorf("usage connection is nil")
 	}
 
-	row, err := conn.QueryOneContext(
+	result, err := conn.QueryContext(
 		ctx,
 		`
 SELECT
@@ -147,55 +146,39 @@ SELECT
 	updated_at
 FROM certificate_asset_usages
 WHERE target_type = ? AND usage_type = ? AND target_id = ?
-ORDER BY updated_at DESC, id DESC
-LIMIT 1
+ORDER BY id ASC
 `,
 		string(TargetTypeGlobal),
 		string(usageType),
 		globalTargetID,
 	)
 	if err != nil {
-		if err == sql.ErrNoRows {
-			return Usage{}, err
-		}
-		return Usage{}, fmt.Errorf("load entry certificate: %w", err)
+		return nil, fmt.Errorf("list entry certificates: %w", err)
 	}
 
-	item, err := decodeUsageRow(row)
-	if err != nil {
-		return Usage{}, fmt.Errorf("decode entry certificate: %w", err)
+	items := make([]Usage, 0, len(result.Rows))
+	for _, row := range result.Rows {
+		item, err := decodeUsageRow(row)
+		if err != nil {
+			return nil, fmt.Errorf("decode entry certificate: %w", err)
+		}
+		items = append(items, item)
 	}
-	return item, nil
+	return items, nil
 }
 
-func UpsertUsage(ctx context.Context, conn storage.Conn, usageType UsageType, assetID int64, enabled bool, now time.Time) (Usage, error) {
+func InsertGlobalUsage(ctx context.Context, conn storage.Conn, usageType UsageType, assetID int64, now time.Time) (Usage, error) {
 	if conn == nil {
 		return Usage{}, fmt.Errorf("usage connection is nil")
 	}
+	if assetID <= 0 {
+		return Usage{}, fmt.Errorf("asset_id must be greater than zero")
+	}
 
 	nowText := formatTimestamp(now)
-	current, err := LoadUsageByType(ctx, conn, usageType)
-	switch {
-	case err == nil:
-		if _, err := conn.ExecContext(
-			ctx,
-			`
-UPDATE certificate_asset_usages
-SET target_type = ?, asset_id = ?, enabled = ?, updated_at = ?
-WHERE id = ?
-`,
-			string(TargetTypeGlobal),
-			assetID,
-			boolToInt(enabled),
-			nowText,
-			current.ID,
-		); err != nil {
-			return Usage{}, fmt.Errorf("update entry certificate: %w", err)
-		}
-	case err == sql.ErrNoRows:
-		result, execErr := conn.ExecContext(
-			ctx,
-			`
+	result, err := conn.ExecContext(
+		ctx,
+		`
 INSERT INTO certificate_asset_usages (
 	target_type,
 	usage_type,
@@ -206,32 +189,50 @@ INSERT INTO certificate_asset_usages (
 	updated_at
 ) VALUES (?, ?, ?, ?, ?, ?, ?)
 `,
-			string(TargetTypeGlobal),
-			string(usageType),
-			globalTargetID,
-			assetID,
-			boolToInt(enabled),
-			nowText,
-			nowText,
-		)
-		if execErr != nil {
-			return Usage{}, fmt.Errorf("insert entry certificate: %w", execErr)
-		}
-		return Usage{
-			ID:         result.LastInsertID,
-			TargetType: TargetTypeGlobal,
-			UsageType:  usageType,
-			TargetID:   globalTargetID,
-			AssetID:    assetID,
-			Enabled:    enabled,
-			CreatedAt:  now.UTC(),
-			UpdatedAt:  now.UTC(),
-		}, nil
-	default:
-		return Usage{}, err
+		string(TargetTypeGlobal),
+		string(usageType),
+		globalTargetID,
+		assetID,
+		1,
+		nowText,
+		nowText,
+	)
+	if err != nil {
+		return Usage{}, fmt.Errorf("insert entry certificate: %w", err)
 	}
 
-	return LoadUsageByType(ctx, conn, usageType)
+	return Usage{
+		ID:         result.LastInsertID,
+		TargetType: TargetTypeGlobal,
+		UsageType:  usageType,
+		TargetID:   globalTargetID,
+		AssetID:    assetID,
+		Enabled:    true,
+		CreatedAt:  now.UTC(),
+		UpdatedAt:  now.UTC(),
+	}, nil
+}
+
+func DeleteGlobalUsageByAsset(ctx context.Context, conn storage.Conn, usageType UsageType, assetID int64) (bool, error) {
+	if conn == nil {
+		return false, fmt.Errorf("usage connection is nil")
+	}
+
+	result, err := conn.ExecContext(
+		ctx,
+		`
+DELETE FROM certificate_asset_usages
+WHERE target_type = ? AND usage_type = ? AND target_id = ? AND asset_id = ?
+`,
+		string(TargetTypeGlobal),
+		string(usageType),
+		globalTargetID,
+		assetID,
+	)
+	if err != nil {
+		return false, fmt.Errorf("delete entry certificate: %w", err)
+	}
+	return result.RowsAffected > 0, nil
 }
 
 func DeleteUsageByType(ctx context.Context, conn storage.Conn, usageType UsageType) error {

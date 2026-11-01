@@ -19,11 +19,11 @@ import (
 	apisettings "github.com/zightch/frp/frps/internal/api/settings"
 	authn "github.com/zightch/frp/frps/internal/auth"
 	"github.com/zightch/frp/frps/internal/config"
-	"github.com/zightch/frp/frps/internal/settings/entrycerts"
 	"github.com/zightch/frp/frps/internal/settings/timeouts"
 	"github.com/zightch/frp/frps/internal/storage"
 	"github.com/zightch/frp/frps/internal/system"
 	"github.com/zightch/frp/frps/internal/testhooks"
+	"github.com/zightch/frp/frps/internal/tlscerts"
 )
 
 type Options struct {
@@ -49,7 +49,7 @@ type TunnelRuntimeStatusReader interface {
 }
 
 type ControlTLSRuntime interface {
-	ConfigureControlTLS(binding *entrycerts.ResolvedBinding) error
+	ConfigureControlTLS(entries []tlscerts.Entry) error
 	ClearControlTLS() error
 }
 
@@ -74,9 +74,9 @@ type Server struct {
 	shutdownCh     chan struct{}
 	closeOnce      sync.Once
 
-	webuiTLSMu          sync.RWMutex
-	webuiHTTPSEnabled   bool
-	webuiTLSCertificate *tls.Certificate
+	webuiTLSMu        sync.RWMutex
+	webuiHTTPSEnabled bool
+	webuiTLSEntries   []tlscerts.Entry
 }
 
 func NewServer(options Options, logger *slog.Logger, version string) (*Server, error) {
@@ -342,11 +342,11 @@ func (s *Server) Visible() bool {
 	return s.visible
 }
 
-func (s *Server) ConfigureControlTLS(binding *entrycerts.ResolvedBinding) error {
+func (s *Server) ConfigureControlTLS(entries []tlscerts.Entry) error {
 	if s == nil || s.controlTLS == nil {
 		return fmt.Errorf("control tls runtime is unavailable")
 	}
-	return s.controlTLS.ConfigureControlTLS(binding)
+	return s.controlTLS.ConfigureControlTLS(entries)
 }
 
 func (s *Server) ClearControlTLS() error {
@@ -356,19 +356,19 @@ func (s *Server) ClearControlTLS() error {
 	return s.controlTLS.ClearControlTLS()
 }
 
-func (s *Server) EnableWebUIHTTPS(binding *entrycerts.ResolvedBinding) error {
+func (s *Server) EnableWebUIHTTPS(entries []tlscerts.Entry) error {
 	if s == nil {
 		return fmt.Errorf("management api server is unavailable")
 	}
-	if binding == nil {
-		return fmt.Errorf("webui https binding is nil")
+	if len(entries) == 0 {
+		return fmt.Errorf("webui https certificate set is empty")
 	}
 
-	certCopy := binding.TLSCertificate
+	copied := append([]tlscerts.Entry(nil), entries...)
 	s.webuiTLSMu.Lock()
-	wasEnabled := s.webuiHTTPSEnabled
+	wasEnabled := s.webuiHTTPSEnabled && len(s.webuiTLSEntries) > 0
 	s.webuiHTTPSEnabled = true
-	s.webuiTLSCertificate = &certCopy
+	s.webuiTLSEntries = copied
 	s.webuiTLSMu.Unlock()
 
 	if !wasEnabled {
@@ -383,9 +383,9 @@ func (s *Server) DisableWebUIHTTPS() error {
 	}
 
 	s.webuiTLSMu.Lock()
-	wasEnabled := s.webuiHTTPSEnabled
+	wasEnabled := s.webuiHTTPSEnabled && len(s.webuiTLSEntries) > 0
 	s.webuiHTTPSEnabled = false
-	s.webuiTLSCertificate = nil
+	s.webuiTLSEntries = nil
 	s.webuiTLSMu.Unlock()
 
 	if wasEnabled {
@@ -469,19 +469,30 @@ func (s *Server) webuiHTTPSState() bool {
 	}
 	s.webuiTLSMu.RLock()
 	defer s.webuiTLSMu.RUnlock()
-	return s.webuiHTTPSEnabled && s.webuiTLSCertificate != nil
+	return s.webuiHTTPSEnabled && len(s.webuiTLSEntries) > 0
 }
 
-func (s *Server) currentWebUITLSCertificate(*tls.ClientHelloInfo) (*tls.Certificate, error) {
+func (s *Server) currentWebUITLSCertificate(hello *tls.ClientHelloInfo) (*tls.Certificate, error) {
 	if s == nil {
 		return nil, fmt.Errorf("management api server is unavailable")
 	}
+
+	serverName := ""
+	if hello != nil {
+		serverName = hello.ServerName
+	}
+
 	s.webuiTLSMu.RLock()
 	defer s.webuiTLSMu.RUnlock()
-	if !s.webuiHTTPSEnabled || s.webuiTLSCertificate == nil {
+	if !s.webuiHTTPSEnabled || len(s.webuiTLSEntries) == 0 {
 		return nil, fmt.Errorf("webui https certificate is unavailable")
 	}
-	return s.webuiTLSCertificate, nil
+
+	entry, ok := tlscerts.Select(s.webuiTLSEntries, serverName)
+	if !ok {
+		return nil, fmt.Errorf("webui https certificate is unavailable")
+	}
+	return &entry.Certificate, nil
 }
 
 func (s *Server) handleHealth(writer http.ResponseWriter, request *http.Request) {

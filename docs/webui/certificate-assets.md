@@ -36,7 +36,8 @@
 - `GET /api/v1/certificate-assets/{id}/download-options`
 - `GET /api/v1/certificate-assets/{id}/download`
 - `GET /api/v1/settings/entry-certificates`
-- `PUT /api/v1/settings/entry-certificates/{usage_type}`
+- `POST /api/v1/settings/entry-certificates/{usage_type}`
+- `DELETE /api/v1/settings/entry-certificates/{usage_type}/{asset_id}`
 - `DELETE /api/v1/settings/entry-certificates/{usage_type}`
 
 当前列表项字段以 `src/api/index.ts` 中的 `CertificateAsset` 为准，包含：

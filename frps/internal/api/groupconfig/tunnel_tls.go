@@ -172,8 +172,8 @@ func (s *Service) tunnelMutationWarnings(ctx context.Context, tunnel normalizedT
 		return nil
 	}
 	if s != nil && s.entryCerts != nil {
-		enabled, err := s.entryCerts.IsEnabled(ctx, entrycerts.UsageTypeFrpcTLS)
-		if err == nil && enabled {
+		usable, err := s.entryCerts.HasUsable(ctx, entrycerts.UsageTypeFrpcTLS)
+		if err == nil && usable {
 			return nil
 		}
 	}

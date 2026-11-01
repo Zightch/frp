@@ -5,12 +5,13 @@ import (
 	"database/sql"
 	"errors"
 	"net/http"
+	"strconv"
 	"strings"
 
-	apicertassets "github.com/zightch/frp/frps/internal/api/certassets"
 	"github.com/zightch/frp/frps/internal/api/httpx"
 	"github.com/zightch/frp/frps/internal/settings/entrycerts"
 	"github.com/zightch/frp/frps/internal/storage"
+	"github.com/zightch/frp/frps/internal/tlscerts"
 )
 
 const EntryCertificatesPath = "/api/v1/settings/entry-certificates"
@@ -20,9 +21,9 @@ const schemaTimestampLayout = "2006-01-02 15:04:05.000000"
 type SessionGuard func(http.ResponseWriter, *http.Request) bool
 
 type Runtime interface {
-	EnableWebUIHTTPS(binding *entrycerts.ResolvedBinding) error
+	EnableWebUIHTTPS(entries []tlscerts.Entry) error
 	DisableWebUIHTTPS() error
-	ConfigureControlTLS(binding *entrycerts.ResolvedBinding) error
+	ConfigureControlTLS(entries []tlscerts.Entry) error
 	ClearControlTLS() error
 }
 
@@ -36,25 +37,33 @@ type Service struct {
 	runtime    Runtime
 }
 
-type entryCertificateView struct {
-	UsageType           string                   `json:"usage_type"`
-	AssetID             *int64                   `json:"asset_id,omitempty"`
-	AssetName           string                   `json:"asset_name,omitempty"`
-	Enabled             bool                     `json:"enabled"`
-	Status              string                   `json:"status"`
-	StatusReason        string                   `json:"status_reason,omitempty"`
-	ResolvedChainLength int                      `json:"resolved_chain_length"`
-	UpdatedAt           string                   `json:"updated_at,omitempty"`
-	Asset               *apicertassets.AssetView `json:"asset,omitempty"`
+type entryCertificateUsageView struct {
+	UsageType string                        `json:"usage_type"`
+	Status    string                        `json:"status"`
+	Bindings  []entryCertificateBindingView `json:"bindings"`
 }
 
-type putRequest struct {
+type entryCertificateBindingView struct {
+	AssetID             int64    `json:"asset_id"`
+	AssetName           string   `json:"asset_name"`
+	Status              string   `json:"status"`
+	StatusReason        string   `json:"status_reason,omitempty"`
+	IsDefault           bool     `json:"is_default"`
+	EffectiveNames      []string `json:"effective_names"`
+	DNSNames            []string `json:"dns_names"`
+	IPAddresses         []string `json:"ip_addresses"`
+	NotAfter            string   `json:"not_after,omitempty"`
+	ResolvedChainLength int      `json:"resolved_chain_length"`
+	CreatedAt           string   `json:"created_at,omitempty"`
+}
+
+type bindRequest struct {
 	AssetID int64 `json:"asset_id"`
-	Enabled *bool `json:"enabled"`
 }
 
 type parsedPath struct {
 	UsageType entrycerts.UsageType
+	AssetID   *int64
 }
 
 type Handler struct {
@@ -122,28 +131,38 @@ func (h *Handler) handleResource(writer http.ResponseWriter, request *http.Reque
 		return
 	}
 
-	pathInfo, err := parseUsageTypeFromPath(request.URL.Path)
+	pathInfo, err := parseUsagePath(request.URL.Path)
 	if err != nil {
 		httpx.WriteError(writer, err)
 		return
 	}
 
 	switch request.Method {
-	case http.MethodPut:
-		var payload putRequest
+	case http.MethodPost:
+		if pathInfo.AssetID != nil {
+			httpx.WriteError(writer, &httpx.Error{Status: http.StatusMethodNotAllowed, Message: "method not allowed"})
+			return
+		}
+
+		var payload bindRequest
 		if err := httpx.DecodeJSONBody(request, &payload); err != nil {
 			httpx.WriteError(writer, err)
 			return
 		}
 
-		item, err := service.UpsertEntryCertificate(request.Context(), pathInfo.UsageType, payload)
+		item, err := service.AddEntryCertificate(request.Context(), pathInfo.UsageType, payload.AssetID)
 		if err != nil {
 			httpx.WriteError(writer, err)
 			return
 		}
 		httpx.WriteJSON(writer, http.StatusOK, map[string]any{"item": item})
 	case http.MethodDelete:
-		item, err := service.DeleteEntryCertificate(request.Context(), pathInfo.UsageType)
+		var item entryCertificateUsageView
+		if pathInfo.AssetID == nil {
+			item, err = service.ClearEntryCertificates(request.Context(), pathInfo.UsageType)
+		} else {
+			item, err = service.RemoveEntryCertificate(request.Context(), pathInfo.UsageType, *pathInfo.AssetID)
+		}
 		if err != nil {
 			httpx.WriteError(writer, err)
 			return
@@ -154,137 +173,122 @@ func (h *Handler) handleResource(writer http.ResponseWriter, request *http.Reque
 	}
 }
 
-func (s *Service) ListEntryCertificates(ctx context.Context) ([]entryCertificateView, error) {
+func (h *Handler) requireManagementSession(writer http.ResponseWriter, request *http.Request) bool {
+	if h == nil || h.requireSession == nil {
+		httpx.WriteError(writer, &httpx.Error{Status: http.StatusServiceUnavailable, Message: "management session guard is unavailable"})
+		return false
+	}
+	return h.requireSession(writer, request)
+}
+
+func (h *Handler) requireService(writer http.ResponseWriter) *Service {
+	if h == nil || h.service == nil {
+		httpx.WriteError(writer, &httpx.Error{Status: http.StatusServiceUnavailable, Message: "entry certificate service is unavailable"})
+		return nil
+	}
+	return h.service
+}
+
+func (s *Service) ListEntryCertificates(ctx context.Context) ([]entryCertificateUsageView, error) {
 	if s == nil || s.entryCerts == nil {
 		return nil, &httpx.Error{Status: http.StatusServiceUnavailable, Message: "entry certificate service is unavailable"}
 	}
 
-	items, err := s.entryCerts.List(ctx)
+	sets, err := s.entryCerts.ListSets(ctx)
 	if err != nil {
 		return nil, mapEntryCertificateError(err)
 	}
 
-	result := make([]entryCertificateView, 0, len(items))
-	for _, item := range items {
-		result = append(result, mapEntryCertificateView(item))
+	items := make([]entryCertificateUsageView, 0, len(sets))
+	for _, set := range sets {
+		items = append(items, mapUsageSetView(set))
 	}
-	return result, nil
+	return items, nil
 }
 
-func (s *Service) UpsertEntryCertificate(ctx context.Context, usageType entrycerts.UsageType, payload putRequest) (entryCertificateView, error) {
+func (s *Service) AddEntryCertificate(ctx context.Context, usageType entrycerts.UsageType, assetID int64) (entryCertificateUsageView, error) {
 	if s == nil || s.entryCerts == nil || s.runtime == nil {
-		return entryCertificateView{}, &httpx.Error{Status: http.StatusServiceUnavailable, Message: "entry certificate service is unavailable"}
+		return entryCertificateUsageView{}, &httpx.Error{Status: http.StatusServiceUnavailable, Message: "entry certificate service is unavailable"}
 	}
 
-	enabled := true
-	if payload.Enabled != nil {
-		enabled = *payload.Enabled
-	}
-	if !enabled {
-		return s.DeleteEntryCertificate(ctx, usageType)
-	}
-	if payload.AssetID <= 0 {
-		return entryCertificateView{}, &httpx.Error{Status: http.StatusBadRequest, Message: "asset_id must be greater than zero"}
+	if _, err := s.entryCerts.AddBinding(ctx, usageType, assetID); err != nil {
+		return entryCertificateUsageView{}, mapEntryCertificateError(err)
 	}
 
-	binding, err := s.entryCerts.Resolve(ctx, usageType, payload.AssetID)
+	view, err := s.applyUsageSet(ctx, usageType)
 	if err != nil {
-		return entryCertificateView{}, mapEntryCertificateError(err)
+		_, _ = s.entryCerts.RemoveBinding(ctx, usageType, assetID)
+		return entryCertificateUsageView{}, err
 	}
-
-	previous, previousExists, err := s.entryCerts.LoadUsage(ctx, usageType)
-	if err != nil {
-		return entryCertificateView{}, mapEntryCertificateError(err)
-	}
-
-	if _, err := s.entryCerts.SaveUsage(ctx, usageType, payload.AssetID, true); err != nil {
-		return entryCertificateView{}, mapEntryCertificateError(err)
-	}
-	if err := s.applyBinding(usageType, &binding); err != nil {
-		_ = s.restorePreviousEntryCertificate(ctx, previousExists, previous)
-		return entryCertificateView{}, mapEntryCertificateError(err)
-	}
-
-	item, err := s.entryCerts.Describe(ctx, usageType)
-	if err != nil {
-		return entryCertificateView{}, mapEntryCertificateError(err)
-	}
-	return mapEntryCertificateView(item), nil
+	return view, nil
 }
 
-func (s *Service) DeleteEntryCertificate(ctx context.Context, usageType entrycerts.UsageType) (entryCertificateView, error) {
+func (s *Service) RemoveEntryCertificate(ctx context.Context, usageType entrycerts.UsageType, assetID int64) (entryCertificateUsageView, error) {
 	if s == nil || s.entryCerts == nil || s.runtime == nil {
-		return entryCertificateView{}, &httpx.Error{Status: http.StatusServiceUnavailable, Message: "entry certificate service is unavailable"}
+		return entryCertificateUsageView{}, &httpx.Error{Status: http.StatusServiceUnavailable, Message: "entry certificate service is unavailable"}
 	}
 
-	previous, previousExists, err := s.entryCerts.LoadUsage(ctx, usageType)
+	removed, err := s.entryCerts.RemoveBinding(ctx, usageType, assetID)
 	if err != nil {
-		return entryCertificateView{}, mapEntryCertificateError(err)
+		return entryCertificateUsageView{}, mapEntryCertificateError(err)
 	}
-	if !previousExists {
-		item, describeErr := s.entryCerts.Describe(ctx, usageType)
-		if describeErr != nil {
-			return entryCertificateView{}, mapEntryCertificateError(describeErr)
-		}
-		return mapEntryCertificateView(item), nil
+	if !removed {
+		return entryCertificateUsageView{}, mapEntryCertificateError(entrycerts.ErrBindingNotFound)
 	}
 
-	if err := s.entryCerts.DeleteUsage(ctx, usageType); err != nil {
-		return entryCertificateView{}, mapEntryCertificateError(err)
+	return s.applyUsageSet(ctx, usageType)
+}
+
+func (s *Service) ClearEntryCertificates(ctx context.Context, usageType entrycerts.UsageType) (entryCertificateUsageView, error) {
+	if s == nil || s.entryCerts == nil || s.runtime == nil {
+		return entryCertificateUsageView{}, &httpx.Error{Status: http.StatusServiceUnavailable, Message: "entry certificate service is unavailable"}
+	}
+
+	if err := s.entryCerts.RemoveAllBindings(ctx, usageType); err != nil {
+		return entryCertificateUsageView{}, mapEntryCertificateError(err)
 	}
 	if err := s.clearBinding(usageType); err != nil {
-		_ = s.restorePreviousEntryCertificate(ctx, previousExists, previous)
-		return entryCertificateView{}, mapEntryCertificateError(err)
+		return entryCertificateUsageView{}, mapEntryCertificateError(err)
 	}
+	return s.describeUsageSet(ctx, usageType)
+}
 
-	item, err := s.entryCerts.Describe(ctx, usageType)
+func (s *Service) applyUsageSet(ctx context.Context, usageType entrycerts.UsageType) (entryCertificateUsageView, error) {
+	set, err := s.entryCerts.ResolveSet(ctx, usageType)
 	if err != nil {
-		return entryCertificateView{}, mapEntryCertificateError(err)
+		return entryCertificateUsageView{}, mapEntryCertificateError(err)
 	}
-	return mapEntryCertificateView(item), nil
+
+	if len(set.Entries) == 0 {
+		if err := s.clearBinding(usageType); err != nil {
+			return entryCertificateUsageView{}, mapEntryCertificateError(err)
+		}
+	} else if err := s.applyBinding(usageType, set.Entries); err != nil {
+		return entryCertificateUsageView{}, mapEntryCertificateError(err)
+	}
+
+	return s.describeUsageSet(ctx, usageType)
 }
 
-func parseUsageTypeFromPath(path string) (parsedPath, error) {
-	value, err := trimResourcePath(path)
+func (s *Service) describeUsageSet(ctx context.Context, usageType entrycerts.UsageType) (entryCertificateUsageView, error) {
+	sets, err := s.entryCerts.ListSets(ctx)
 	if err != nil {
-		return parsedPath{}, err
+		return entryCertificateUsageView{}, mapEntryCertificateError(err)
 	}
-	if strings.Contains(value, "/") || strings.TrimSpace(value) == "" {
-		return parsedPath{}, &httpx.Error{Status: http.StatusNotFound, Message: "resource not found"}
+	for _, set := range sets {
+		if set.UsageType == usageType {
+			return mapUsageSetView(set), nil
+		}
 	}
-
-	switch usageType := entrycerts.NormalizeUsageType(value); usageType {
-	case entrycerts.UsageTypeWebUIHTTPS, entrycerts.UsageTypeFrpcTLS:
-		return parsedPath{UsageType: usageType}, nil
-	default:
-		return parsedPath{}, &httpx.Error{Status: http.StatusNotFound, Message: "resource not found"}
-	}
+	return entryCertificateUsageView{}, &httpx.Error{Status: http.StatusNotFound, Message: "resource not found"}
 }
 
-func trimResourcePath(path string) (string, error) {
-	prefix := EntryCertificatesPath + "/"
-	if strings.HasPrefix(path, prefix) {
-		return strings.Trim(strings.TrimPrefix(path, prefix), "/"), nil
-	}
-	return "", &httpx.Error{Status: http.StatusNotFound, Message: "resource not found"}
-}
-
-func (s *Service) restorePreviousEntryCertificate(ctx context.Context, exists bool, usage entrycerts.Usage) error {
-	if s == nil || s.entryCerts == nil {
-		return nil
-	}
-	if !exists {
-		return s.entryCerts.DeleteUsage(ctx, usage.UsageType)
-	}
-	return s.entryCerts.RestoreUsage(ctx, usage)
-}
-
-func (s *Service) applyBinding(usageType entrycerts.UsageType, binding *entrycerts.ResolvedBinding) error {
+func (s *Service) applyBinding(usageType entrycerts.UsageType, entries []tlscerts.Entry) error {
 	switch usageType {
 	case entrycerts.UsageTypeWebUIHTTPS:
-		return s.runtime.EnableWebUIHTTPS(binding)
+		return s.runtime.EnableWebUIHTTPS(entries)
 	case entrycerts.UsageTypeFrpcTLS:
-		return s.runtime.ConfigureControlTLS(binding)
+		return s.runtime.ConfigureControlTLS(entries)
 	default:
 		return errors.New("unsupported entry certificate type")
 	}
@@ -301,22 +305,79 @@ func (s *Service) clearBinding(usageType entrycerts.UsageType) error {
 	}
 }
 
-func mapEntryCertificateView(item entrycerts.DescribedUsage) entryCertificateView {
-	view := entryCertificateView{
-		UsageType:           string(item.UsageType),
-		AssetID:             item.AssetID,
-		AssetName:           item.AssetName,
-		Enabled:             item.Enabled,
-		Status:              item.Status,
-		StatusReason:        item.StatusReason,
-		ResolvedChainLength: item.ResolvedChainLength,
+func parseUsagePath(path string) (parsedPath, error) {
+	value, err := trimResourcePath(path)
+	if err != nil {
+		return parsedPath{}, err
 	}
-	if !item.UpdatedAt.IsZero() {
-		view.UpdatedAt = item.UpdatedAt.UTC().Format(schemaTimestampLayout)
+
+	segments := strings.Split(value, "/")
+	if len(segments) > 2 {
+		return parsedPath{}, &httpx.Error{Status: http.StatusNotFound, Message: "resource not found"}
 	}
-	if item.Asset != nil {
-		assetView := apicertassets.MapAssetView(*item.Asset)
-		view.Asset = &assetView
+
+	usageType := entrycerts.NormalizeUsageType(segments[0])
+	if !entrycerts.IsGlobalUsageType(usageType) {
+		return parsedPath{}, &httpx.Error{Status: http.StatusNotFound, Message: "resource not found"}
+	}
+
+	parsed := parsedPath{UsageType: usageType}
+	if len(segments) == 2 {
+		assetID, err := strconv.ParseInt(strings.TrimSpace(segments[1]), 10, 64)
+		if err != nil || assetID <= 0 {
+			return parsedPath{}, &httpx.Error{Status: http.StatusNotFound, Message: "resource not found"}
+		}
+		parsed.AssetID = &assetID
+	}
+	return parsed, nil
+}
+
+func trimResourcePath(path string) (string, error) {
+	prefix := EntryCertificatesPath + "/"
+	if strings.HasPrefix(path, prefix) {
+		return strings.Trim(strings.TrimPrefix(path, prefix), "/"), nil
+	}
+	return "", &httpx.Error{Status: http.StatusNotFound, Message: "resource not found"}
+}
+
+func mapUsageSetView(set entrycerts.DescribedUsageSet) entryCertificateUsageView {
+	bindings := make([]entryCertificateBindingView, 0, len(set.Bindings))
+	for _, binding := range set.Bindings {
+		bindings = append(bindings, mapBindingView(binding))
+	}
+	return entryCertificateUsageView{
+		UsageType: string(set.UsageType),
+		Status:    set.Status,
+		Bindings:  bindings,
+	}
+}
+
+func mapBindingView(binding entrycerts.DescribedBinding) entryCertificateBindingView {
+	view := entryCertificateBindingView{
+		AssetID:             binding.AssetID,
+		AssetName:           binding.AssetName,
+		Status:              binding.Status,
+		StatusReason:        binding.StatusReason,
+		IsDefault:           binding.IsDefault,
+		EffectiveNames:      binding.EffectiveNames,
+		ResolvedChainLength: binding.ResolvedChainLength,
+	}
+	if view.EffectiveNames == nil {
+		view.EffectiveNames = []string{}
+	}
+	if !binding.CreatedAt.IsZero() {
+		view.CreatedAt = binding.CreatedAt.UTC().Format(schemaTimestampLayout)
+	}
+	if binding.Asset != nil {
+		view.DNSNames = append([]string(nil), binding.Asset.DNSNames...)
+		view.IPAddresses = append([]string(nil), binding.Asset.IPAddresses...)
+		view.NotAfter = binding.Asset.NotAfter
+	}
+	if view.DNSNames == nil {
+		view.DNSNames = []string{}
+	}
+	if view.IPAddresses == nil {
+		view.IPAddresses = []string{}
 	}
 	return view
 }
@@ -324,6 +385,22 @@ func mapEntryCertificateView(item entrycerts.DescribedUsage) entryCertificateVie
 func mapEntryCertificateError(err error) error {
 	if err == nil {
 		return nil
+	}
+
+	if errors.Is(err, entrycerts.ErrBindingExists) {
+		return &httpx.Error{
+			Status:  http.StatusConflict,
+			Message: err.Error(),
+			Code:    "certificate_usage_exists",
+		}
+	}
+
+	if errors.Is(err, entrycerts.ErrBindingNotFound) {
+		return &httpx.Error{
+			Status:  http.StatusNotFound,
+			Message: err.Error(),
+			Code:    "certificate_usage_not_found",
+		}
 	}
 
 	if errors.Is(err, sql.ErrNoRows) {
@@ -345,19 +422,4 @@ func mapEntryCertificateError(err error) error {
 	}
 
 	return err
-}
-
-func (h *Handler) requireManagementSession(writer http.ResponseWriter, request *http.Request) bool {
-	if h == nil || h.requireSession == nil {
-		return true
-	}
-	return h.requireSession(writer, request)
-}
-
-func (h *Handler) requireService(writer http.ResponseWriter) *Service {
-	if h == nil || h.service == nil {
-		httpx.WriteError(writer, &httpx.Error{Status: http.StatusServiceUnavailable, Message: "entry certificate service is unavailable"})
-		return nil
-	}
-	return h.service
 }

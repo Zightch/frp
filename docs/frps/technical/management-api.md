@@ -158,14 +158,56 @@ Tunnel TLS 仅支持 `protocol=tcp` 且 `remote_type=single` 的单端口 TCP �
 
 ## 入口证书接口
 
-- `GET /api/v1/settings/entry-certificates`
-- `PUT /api/v1/settings/entry-certificates/{usage_type}`
-- `DELETE /api/v1/settings/entry-certificates/{usage_type}`
+- `GET /api/v1/settings/entry-certificates`：返回每个使用点的聚合状态和绑定证书列表
+- `POST /api/v1/settings/entry-certificates/{usage_type}`：新增一张绑定，请求体 `{"asset_id": 3}`
+- `DELETE /api/v1/settings/entry-certificates/{usage_type}/{asset_id}`：移除单张绑定
+- `DELETE /api/v1/settings/entry-certificates/{usage_type}`：解绑全部
 
 `usage_type` 取值：
 
-- `webui_https`：WebUI HTTPS 服务端证书
-- `frpc_tls`：frpc 登录监听口 TLS 服务端证书
+- `webui_https`：WebUI HTTPS 服务端证书集合
+- `frpc_tls`：frpc 登录监听口 TLS 服务端证书集合
+
+两个使用点都允许多张绑定，服务端按客户端 SNI 选择证书：
+
+- 精确域名 / IP 优先于通配符匹配
+- 同一匹配级别下，无有效期或链路警告的证书优先
+- 仍然并列时最近绑定的优先
+- 无 SNI 或没有匹配时使用最近绑定的可用证书
+
+`GET` 返回结构：
+
+```json
+{
+  "items": [
+    {
+      "usage_type": "frpc_tls",
+      "status": "enabled",
+      "bindings": [
+        {
+          "asset_id": 3,
+          "asset_name": "staticplant.top",
+          "status": "enabled",
+          "is_default": true,
+          "effective_names": ["staticplant.top", "www.staticplant.top"],
+          "dns_names": ["staticplant.top", "www.staticplant.top"],
+          "ip_addresses": [],
+          "not_after": "2026-11-07 23:59:59.000000",
+          "resolved_chain_length": 1,
+          "created_at": "2026-08-10 14:10:25.000000"
+        }
+      ]
+    }
+  ]
+}
+```
+
+约束：
+
+- 同一资产在同一使用点下只能绑定一次，重复绑定返回 `409 certificate_usage_exists`
+- 绑定前必须能解析出可用的 `tls.Certificate`，否则返回 `422 certificate_usage_validation_failed`
+- 移除不存在的绑定返回 `404 certificate_usage_not_found`
+- 全部绑定都不可加载时，`frpc_tls` 控制端口退回明文，`webui_https` 退回 HTTP
 
 ## 超时设置接口
 

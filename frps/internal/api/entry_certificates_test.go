@@ -5,52 +5,108 @@ import (
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
+	"strconv"
 	"testing"
 
-	"github.com/zightch/frp/frps/internal/settings/entrycerts"
+	"github.com/zightch/frp/frps/internal/tlscerts"
 )
 
 func TestEntryCertificatesSettingsPathUsesCanonicalFrpcTLSUsageType(t *testing.T) {
 	server, sessionCookie, _ := newEntryCertificatesTestServer(t)
-	leafID := createBindableEntryCertificateAsset(t, server, sessionCookie)
+	leafID := createBindableEntryCertificateAsset(t, server, sessionCookie, "entry.example.com")
 
-	bound := performRequest(
-		t,
-		server.Handler(),
-		http.MethodPut,
-		entryCertificatesPathSettings+"/frpc_tls",
-		map[string]any{
-			"asset_id": leafID,
-			"enabled":  true,
-		},
-		http.StatusOK,
-		sessionCookie,
-	)
-	if item := bound.JSON["item"].(map[string]any); item["usage_type"] != "frpc_tls" {
-		t.Fatalf("unexpected bind response: %#v", bound.JSON)
+	bound := bindEntryCertificate(t, server, sessionCookie, "frpc_tls", leafID, http.StatusOK)
+	if bound["usage_type"] != "frpc_tls" {
+		t.Fatalf("unexpected bind response: %#v", bound)
 	}
 
-	listed := performRequest(
-		t,
-		server.Handler(),
-		http.MethodGet,
-		entryCertificatesPathSettings,
-		nil,
-		http.StatusOK,
-		sessionCookie,
-	)
-
-	items := listed.JSON["items"].([]any)
-	if len(items) != 2 {
-		t.Fatalf("unexpected entry certificate count: %#v", items)
-	}
+	items := listEntryCertificateUsages(t, server, sessionCookie)
 	webUIItem := findEntryCertificateUsage(t, items, "webui_https")
 	frpcItem := findEntryCertificateUsage(t, items, "frpc_tls")
 
 	if webUIItem["status"] != "unbound" {
 		t.Fatalf("unexpected webui https item: %#v", webUIItem)
 	}
-	assertEntryCertificateUsageMatchesAsset(t, frpcItem, leafID)
+	assertEntryCertificateUsageHasBinding(t, frpcItem, leafID)
+}
+
+func TestEntryCertificatesBindMultipleCertificates(t *testing.T) {
+	server, sessionCookie, runtime := newEntryCertificatesTestServer(t)
+	firstID := createBindableEntryCertificateAsset(t, server, sessionCookie, "first.example.com")
+	secondID := createBindableEntryCertificateAsset(t, server, sessionCookie, "second.example.com")
+
+	bindEntryCertificate(t, server, sessionCookie, "frpc_tls", firstID, http.StatusOK)
+	bindEntryCertificate(t, server, sessionCookie, "frpc_tls", secondID, http.StatusOK)
+	bindEntryCertificate(t, server, sessionCookie, "frpc_tls", secondID, http.StatusConflict)
+
+	frpcItem := findEntryCertificateUsage(t, listEntryCertificateUsages(t, server, sessionCookie), "frpc_tls")
+	if frpcItem["status"] != "enabled" {
+		t.Fatalf("unexpected usage status: %#v", frpcItem)
+	}
+
+	bindings := frpcItem["bindings"].([]any)
+	if len(bindings) != 2 {
+		t.Fatalf("unexpected binding count: %#v", bindings)
+	}
+
+	newest := bindings[0].(map[string]any)
+	if newest["asset_id"] != float64(secondID) {
+		t.Fatalf("expected newest binding first: %#v", bindings)
+	}
+	if newest["is_default"] != true {
+		t.Fatalf("expected newest binding to be the default: %#v", newest)
+	}
+	if names := newest["effective_names"].([]any); len(names) != 1 || names[0] != "second.example.com" {
+		t.Fatalf("unexpected effective names: %#v", newest)
+	}
+
+	if runtime.configureCount == 0 {
+		t.Fatal("expected control tls to be configured")
+	}
+
+	removed := performRequest(
+		t,
+		server.Handler(),
+		http.MethodDelete,
+		entryCertificatesPathSettings+"/frpc_tls/"+itoa(firstID),
+		nil,
+		http.StatusOK,
+		sessionCookie,
+	)
+	remaining := removed.JSON["item"].(map[string]any)["bindings"].([]any)
+	if len(remaining) != 1 {
+		t.Fatalf("expected one binding left: %#v", remaining)
+	}
+
+	performRequest(
+		t,
+		server.Handler(),
+		http.MethodDelete,
+		entryCertificatesPathSettings+"/frpc_tls/"+itoa(firstID),
+		nil,
+		http.StatusNotFound,
+		sessionCookie,
+	)
+
+	cleared := performRequest(
+		t,
+		server.Handler(),
+		http.MethodDelete,
+		entryCertificatesPathSettings+"/frpc_tls",
+		nil,
+		http.StatusOK,
+		sessionCookie,
+	)
+	clearedItem := cleared.JSON["item"].(map[string]any)
+	if clearedItem["status"] != "unbound" {
+		t.Fatalf("unexpected cleared status: %#v", clearedItem)
+	}
+	if len(clearedItem["bindings"].([]any)) != 0 {
+		t.Fatalf("expected empty bindings: %#v", clearedItem)
+	}
+	if runtime.clearCount == 0 {
+		t.Fatal("expected control tls to be cleared")
+	}
 }
 
 func TestEntryCertificatesLegacyPathReturnsNotFound(t *testing.T) {
@@ -91,7 +147,7 @@ func newEntryCertificatesTestServer(t *testing.T) (*Server, *http.Cookie, *recor
 	return server, authenticatedManagementCookie(t, manager), runtime
 }
 
-func createBindableEntryCertificateAsset(t *testing.T, server *Server, sessionCookie *http.Cookie) int64 {
+func createBindableEntryCertificateAsset(t *testing.T, server *Server, sessionCookie *http.Cookie, dnsName string) int64 {
 	t.Helper()
 
 	root := performRequest(
@@ -100,7 +156,7 @@ func createBindableEntryCertificateAsset(t *testing.T, server *Server, sessionCo
 		http.MethodPost,
 		"/api/v1/certificate-assets/generate",
 		map[string]any{
-			"name":          "entry-root-ca",
+			"name":          "entry-root-ca-" + dnsName,
 			"asset_type":    "ca",
 			"common_name":   "Entry Root CA",
 			"validity_days": 365,
@@ -116,17 +172,50 @@ func createBindableEntryCertificateAsset(t *testing.T, server *Server, sessionCo
 		http.MethodPost,
 		"/api/v1/certificate-assets/generate",
 		map[string]any{
-			"name":            "entry-leaf-cert",
+			"name":            "entry-leaf-cert-" + dnsName,
 			"asset_type":      "certificate",
 			"issuer_asset_id": rootID,
-			"common_name":     "entry.example.com",
+			"common_name":     dnsName,
 			"validity_days":   90,
-			"dns_names":       []string{"entry.example.com"},
+			"dns_names":       []string{dnsName},
 		},
 		http.StatusCreated,
 		sessionCookie,
 	)
 	return int64(leaf.JSON["item"].(map[string]any)["id"].(float64))
+}
+
+func bindEntryCertificate(t *testing.T, server *Server, sessionCookie *http.Cookie, usageType string, assetID int64, wantStatus int) map[string]any {
+	t.Helper()
+
+	response := performRequest(
+		t,
+		server.Handler(),
+		http.MethodPost,
+		entryCertificatesPathSettings+"/"+usageType,
+		map[string]any{"asset_id": assetID},
+		wantStatus,
+		sessionCookie,
+	)
+	if wantStatus != http.StatusOK {
+		return nil
+	}
+	return response.JSON["item"].(map[string]any)
+}
+
+func listEntryCertificateUsages(t *testing.T, server *Server, sessionCookie *http.Cookie) []any {
+	t.Helper()
+
+	listed := performRequest(
+		t,
+		server.Handler(),
+		http.MethodGet,
+		entryCertificatesPathSettings,
+		nil,
+		http.StatusOK,
+		sessionCookie,
+	)
+	return listed.JSON["items"].([]any)
 }
 
 func findEntryCertificateUsage(t *testing.T, items []any, usageType string) map[string]any {
@@ -145,18 +234,31 @@ func findEntryCertificateUsage(t *testing.T, items []any, usageType string) map[
 	return nil
 }
 
-func assertEntryCertificateUsageMatchesAsset(t *testing.T, item map[string]any, assetID int64) {
+func assertEntryCertificateUsageHasBinding(t *testing.T, item map[string]any, assetID int64) {
 	t.Helper()
 
-	if item["asset_id"] != float64(assetID) {
-		t.Fatalf("unexpected asset binding: %#v", item)
-	}
 	if item["status"] != "enabled" {
 		t.Fatalf("unexpected entry certificate status: %#v", item)
 	}
-	if item["enabled"] != true {
-		t.Fatalf("unexpected enabled flag: %#v", item)
+
+	bindings := item["bindings"].([]any)
+	if len(bindings) != 1 {
+		t.Fatalf("unexpected binding count: %#v", bindings)
 	}
+	binding := bindings[0].(map[string]any)
+	if binding["asset_id"] != float64(assetID) {
+		t.Fatalf("unexpected asset binding: %#v", binding)
+	}
+	if binding["status"] != "enabled" {
+		t.Fatalf("unexpected binding status: %#v", binding)
+	}
+	if binding["is_default"] != true {
+		t.Fatalf("unexpected default flag: %#v", binding)
+	}
+}
+
+func itoa(value int64) string {
+	return strconv.FormatInt(value, 10)
 }
 
 type recordingControlTLSRuntime struct {
@@ -164,8 +266,8 @@ type recordingControlTLSRuntime struct {
 	clearCount     int
 }
 
-func (r *recordingControlTLSRuntime) ConfigureControlTLS(binding *entrycerts.ResolvedBinding) error {
-	if binding == nil {
+func (r *recordingControlTLSRuntime) ConfigureControlTLS(entries []tlscerts.Entry) error {
+	if len(entries) == 0 {
 		return nil
 	}
 	r.configureCount++

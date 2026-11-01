@@ -5,7 +5,7 @@ import (
 	"net"
 
 	controlhandshake "github.com/zightch/frp/frps/internal/control/protocol/handshake"
-	"github.com/zightch/frp/frps/internal/settings/entrycerts"
+	"github.com/zightch/frp/frps/internal/tlscerts"
 	"github.com/zightch/frp/frps/pkg/protocol"
 )
 
@@ -16,7 +16,7 @@ func (s *Server) acceptControlTLS(conn net.Conn) (net.Conn, error) {
 	if s == nil || s.controlTLS == nil {
 		return conn, nil
 	}
-	if _, ok := s.controlTLS.CurrentCertificate(); !ok {
+	if _, ok := s.controlTLS.CurrentCertificates(); !ok {
 		return conn, nil
 	}
 	return controlhandshake.UpgradeControlConnToTLS(
@@ -36,15 +36,15 @@ func (s *Server) negotiateTransport(conn net.Conn, initialFrame protocol.Frame) 
 	})
 }
 
-func (s *Server) ConfigureControlTLS(binding *entrycerts.ResolvedBinding) error {
+func (s *Server) ConfigureControlTLS(entries []tlscerts.Entry) error {
 	if s == nil {
 		return fmt.Errorf("control server is unavailable")
 	}
-	if binding == nil {
-		return fmt.Errorf("control tls binding is nil")
+	if len(entries) == 0 {
+		return fmt.Errorf("control tls certificate set is empty")
 	}
 
-	s.ensureControlTLSStore().Set(binding.TLSCertificate)
+	s.ensureControlTLSStore().Set(entries)
 	return nil
 }
 

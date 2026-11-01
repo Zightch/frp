@@ -220,12 +220,15 @@
 - `target_type=tunnel` 时，`target_id = tunnels.id`
 - 服务端证书 / 客户端证书用途只允许绑定 `asset_type=certificate` 且带私钥的资产
 - CA 用途只允许绑定 `asset_type=ca` 的资产
+- `webui_https` 与 `frpc_tls` 允许多条绑定，语义是服务端证书集合
 - CA 用途允许多条绑定，语义是 CA 池
+- 多条绑定的顺序由自增 `id` 决定，表里没有额外的排序或默认标记字段
 
 当前运行时边界：
 
 - `frps` 监听侧 TLS 材料不下发给 `frpc`，而是按 tunnel id 在 `frps` 本地解析
 - `frpc` backend TLS 所需 CA / client cert 会从这张绑定表解析后投影进 `ConfigSnapshot.Tunnels`
-- 控制端口 TLS 是全局 `frpc_tls` 入口证书的启用状态，不属于 `proxy_groups` 或隧道表字段
+- 控制端口 TLS 由全局 `frpc_tls` 是否存在可用证书决定，不属于 `proxy_groups` 或隧道表字段
+- 入口证书集合在握手阶段按 SNI 选择：精确域名优先、无警告优先、最近绑定兜底
 
 详见 [../design/certificate-binding.md](../design/certificate-binding.md)。

@@ -384,16 +384,26 @@ export interface CertificateAssetGeneratePayload {
 
 export type CertificateUsageType = 'webui_https' | 'frpc_tls'
 
+export type CertificateBindingStatus = 'enabled' | 'disabled' | 'warning' | 'broken'
+
+export interface CertificateUsageBinding {
+  asset_id: number
+  asset_name: string
+  status: CertificateBindingStatus
+  status_reason?: string
+  is_default: boolean
+  effective_names: string[]
+  dns_names: string[]
+  ip_addresses: string[]
+  not_after?: string
+  resolved_chain_length: number
+  created_at?: string
+}
+
 export interface CertificateUsage {
   usage_type: CertificateUsageType
-  asset_id?: number
-  asset_name?: string
-  enabled: boolean
-  status: 'enabled' | 'disabled' | 'unbound' | 'warning' | 'broken'
-  status_reason?: string
-  resolved_chain_length: number
-  updated_at?: string
-  asset?: CertificateAsset
+  status: 'enabled' | 'unbound' | 'warning' | 'broken'
+  bindings: CertificateUsageBinding[]
 }
 
 export const certificateAssetsApi = {
@@ -489,13 +499,18 @@ export const certificateUsagesApi = {
     return result as ApiResponse<{ items: CertificateUsage[] }>
   },
 
-  bind: (usageType: CertificateUsageType, assetID: number) =>
+  add: (usageType: CertificateUsageType, assetID: number) =>
     request<{ item: CertificateUsage }>(`/settings/entry-certificates/${usageType}`, {
-      method: 'PUT',
-      body: JSON.stringify({ asset_id: assetID, enabled: true })
+      method: 'POST',
+      body: JSON.stringify({ asset_id: assetID })
     }),
 
-  unbind: (usageType: CertificateUsageType) =>
+  remove: (usageType: CertificateUsageType, assetID: number) =>
+    request<{ item: CertificateUsage }>(`/settings/entry-certificates/${usageType}/${assetID}`, {
+      method: 'DELETE'
+    }),
+
+  clear: (usageType: CertificateUsageType) =>
     request<{ item: CertificateUsage }>(`/settings/entry-certificates/${usageType}`, {
       method: 'DELETE'
     })
