@@ -24,7 +24,7 @@
 ## 2. 非目标
 
 - 不做旧协议兼容层。
-- 不做 SNI 多证书选择。
+- 不做逐域名的独立绑定配置项，也不做证书优先级字段；多证书只按 SNI 自动选择。
 - 不做 UDP tunnel TLS。
 - 不做 TCP range tunnel TLS；tunnel TLS 只收束在单端口 TCP 隧道。
 - 不做 tunnel 级独立资源接口；当前直接复用 `tunnels` 资源承载 TLS 配置。
@@ -71,7 +71,10 @@
 
 - 服务端证书 / 客户端证书用途只能绑定 `asset_type=certificate` 且 `key_present=true`
 - CA 用途只能绑定 `asset_type=ca`
+- `webui_https` 与 `frpc_tls` 允许多条绑定，语义是服务端证书集合，按 SNI 选择
 - `tunnel_listen_client_ca` 与 `tunnel_backend_ca` 允许多条绑定，语义是 CA 池
+- 多条绑定的顺序由 `id` 决定（自增即绑定先后），不引入额外的排序或默认标记字段
+- 同一 usage 下同一资产只能绑定一次，由 `UNIQUE (target_type, target_id, usage_type, asset_id)` 约束
 
 ### 3.2 `tunnels`
 
@@ -158,12 +161,41 @@ CA 池规则：
 - backend TLS 的 CA / client cert 是由 `frps` 下发给 `frpc`
 - 监听侧证书绝不会混入控制面下发
 
+### 4.3 全局入口证书集合（`webui_https` / `frpc_tls`）
+
+`webui_https` 与 `frpc_tls` 都允许在同一个 usage 下绑定多张服务端证书，用于一台主机承载多个域名。表结构不变，多条绑定按 `id` 形成隐式顺序。
+
+#### 4.3.1 选择规则
+
+服务端只在 TLS 握手阶段按客户端 SNI 选证书，规则固定为：
+
+1. 只考虑可加载的绑定；`broken` 的绑定保留在列表里，但不加载、不参与选择。
+2. 精确匹配优先：证书 SAN 中存在与 SNI 完全相同的 DNS 名（或 IP）时，命中该证书。
+3. 通配匹配其次：没有精确命中时，取 `VerifyHostname` 通过的证书（通配符、IP）。
+4. 同级比较：无 `warning`（有效期、链路正常）的证书优先于 `warning` 证书。
+5. 仍然并列：最近绑定的优先（`id` 最大）。
+6. 无 SNI，或没有任何证书匹配：取最近绑定且无 `warning` 的可用证书；全部 `warning` 时取最近绑定的一张。
+
+`frps` 不使用 Go 默认的“按列表顺序取第一张匹配”行为，而是在控制面 TLS 与 WebUI HTTPS 两处共用同一个选择函数，避免精确域名被通配符证书按绑定顺序抢先。
+
+#### 4.3.2 状态与降级
+
+- 每条绑定有独立状态：`enabled` / `warning` / `broken`。
+- usage 聚合状态：
+  - 无绑定：`unbound`
+  - 有可用证书且全部无 warning：`enabled`
+  - 有可用证书但存在 warning：`warning`
+  - 全部不可用：`broken`
+- 部分 `broken`：其余证书照常服务，坏的那条只在 WebUI 标红。
+- 全部不可用：`frpc_tls` 控制端口退回明文，`webui_https` 退回 HTTP；启动日志保持静默（沿用现有策略），状态只体现在 WebUI。
+- 增加 / 移除证书只替换内存快照，不重启 listener；只有 `0 ↔ N` 变化才触发管理面 reload。
+
 ## 5. 控制链路关系
 
 控制端口 TLS 由全局入口证书绑定决定：
 
-- `frpc_tls` 已绑定并启用：`frps` 在接受连接后、首帧之前完成 TLS 握手
-- `frpc_tls` 未启用：控制端口保持明文
+- `frpc_tls` 至少有一张可用证书：`frps` 在接受连接后、首帧之前完成 TLS 握手，按 SNI 选择证书
+- `frpc_tls` 没有任何可用绑定（未绑定或全部 `broken`）：控制端口保持明文
 
 它和 tunnel TLS 的关系是：
 
@@ -183,13 +215,48 @@ CA 池规则：
 继续走：
 
 - `GET /api/v1/settings/entry-certificates`
-- `PUT /api/v1/settings/entry-certificates/{usage_type}`
-- `DELETE /api/v1/settings/entry-certificates/{usage_type}`
+- `POST /api/v1/settings/entry-certificates/{usage_type}`，请求体 `{"asset_id": 3}`，新增一条绑定
+- `DELETE /api/v1/settings/entry-certificates/{usage_type}/{asset_id}`，移除一条绑定
+- `DELETE /api/v1/settings/entry-certificates/{usage_type}`，解绑全部
 
 当前全局 `usage_type`：
 
 - `webui_https`
 - `frpc_tls`
+
+`GET` 返回每个 usage 的聚合状态和绑定列表：
+
+```json
+{
+  "items": [
+    {
+      "usage_type": "frpc_tls",
+      "status": "warning",
+      "bindings": [
+        {
+          "asset_id": 3,
+          "asset_name": "staticplant.top",
+          "status": "enabled",
+          "status_reason": "",
+          "is_default": true,
+          "effective_names": ["staticplant.top", "www.staticplant.top"],
+          "dns_names": ["staticplant.top", "www.staticplant.top"],
+          "ip_addresses": [],
+          "not_after": "2026-11-07T23:59:59Z",
+          "resolved_chain_length": 1,
+          "created_at": "2026-08-10T14:10:25Z"
+        }
+      ]
+    }
+  ]
+}
+```
+
+字段语义：
+
+- `is_default`：无 SNI 或没有任何证书匹配时实际使用的证书，同一 usage 内最多一张
+- `effective_names`：按 4.3.1 规则由这张证书实际承接的域名 / IP；被其他证书覆盖的域名不会出现在这里
+- 原来的 `PUT {asset_id, enabled}` 删除；`enabled=false` 原本就等价于解绑，多绑定下没有独立语义
 
 ### 6.2 Tunnel TLS
 
@@ -235,6 +302,13 @@ CA 池规则：
 - 服务端证书 / 客户端证书用途必须是证书资产且带私钥
 - CA 用途必须是 CA 资产
 
+### 7.4 全局入口证书多绑定
+
+- 绑定前必须能解析出可用的 `tls.Certificate`，解析失败返回 400，不会写入绑定
+- 同一 usage 下重复绑定同一资产返回 409
+- 多个证书覆盖同一域名允许存在，不拒绝；最终由 4.3.1 的选择规则决定哪张生效
+- 已绑定的资产被删改导致无法解析时，绑定行保留，状态转为 `broken`，不影响其余证书
+
 ## 8. 前端接入方式
 
 当前不需要专门的 tunnel 证书接口。
@@ -250,10 +324,18 @@ CA 池规则：
 - 服务端证书 / 客户端证书：`asset_type=certificate` 且 `key_present=true`
 - CA 池：`asset_type=ca`
 
+### 8.1 全局入口证书页
+
+- 数据只走 `settings/entry-certificates`，资产候选列表复用 `GET /api/v1/certificate-assets`
+- 每个使用点渲染为「聚合状态 + 绑定证书列表」，列表项展示证书名、CN、覆盖域名、到期时间、单条状态和 `is_default` 标记
+- 增删都是单项操作：`POST .../{usage_type}` 添加，`DELETE .../{usage_type}/{asset_id}` 移除；全部解绑单独确认
+- 页面不重复实现选择规则，直接展示服务端返回的 `effective_names`
+
 ## 9. 当前边界总结
 
 - 已支持入口证书和 tunnel TLS 复用同一套证书资产体系
+- 已支持 `webui_https` / `frpc_tls` 多证书绑定，并按 SNI 做精确优先、最近绑定兜底的选择
 - 已支持 tunnel 级多 CA 池
 - 已支持 `frps` 监听侧 TLS / mTLS
 - 已支持 `frpc` backend 侧 TLS / mTLS / insecure skip verify
-- 当前仍不支持 UDP tunnel TLS、TCP range tunnel TLS、SNI 多证书、额外的 tunnel 级独立证书资源接口
+- 当前仍不支持 UDP tunnel TLS、TCP range tunnel TLS、逐域名独立绑定配置、证书优先级字段、额外的 tunnel 级独立证书资源接口
