@@ -109,12 +109,14 @@ func (s *Service) describeSet(ctx context.Context, usageType UsageType) (Describ
 			if err != nil {
 				continue
 			}
-			asset, ok := described[binding.AssetID]
 			entries = append(entries, tlscerts.Entry{
 				AssetID:     binding.AssetID,
 				BindingID:   binding.BindingID,
 				Certificate: resolved.TLSCertificate,
-				Healthy:     ok && asset.Status == certassets.AssetStatusNormal,
+				// binding.Status carries the validity and chain verdict. The
+				// prepared description always reports normal, so it cannot be
+				// used for the health flag.
+				Healthy: binding.Status == "enabled",
 			})
 		}
 	}
