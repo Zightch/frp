@@ -408,7 +408,6 @@ func controlCoreTests() []string {
 		"TestServerScenarioReleasingBlockedStartupBindAfterGroupDeletionLeavesNoListenerLeak",
 		"TestServerScenarioSkipsOverlappingRuntimeScanRoundDuringRecoveryPush",
 		"TestServerScenarioScanReusesFreshNetworkSnapshotBeforeRecoveryPush",
-		"TestServerScenarioShutdownDuringInitialRuntimeScanDoesNotOpenControlListenerAfterRelease",
 		"TestServerScenarioShutdownWhileScanRecoveryBindBlockedLeavesNoListenerLeak",
 		"TestServerScenarioShutdownWhileRefreshBindBlockedDoesNotAttachStaleListener",
 	}

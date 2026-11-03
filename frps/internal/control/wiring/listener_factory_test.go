@@ -4,7 +4,6 @@ import (
 	"context"
 	"io"
 	"log/slog"
-	"strings"
 	"testing"
 	"time"
 
@@ -47,36 +46,6 @@ func TestStartTunnelListenersUsesInjectedListenerFactory(t *testing.T) {
 	}
 	if calls[0].Bind.Kind != BindKindRuntimeStart {
 		t.Fatalf("unexpected bind kind: %q", calls[0].Bind.Kind)
-	}
-}
-
-func TestProbeTunnelRuntimeIssueUsesInjectedListenerFactory(t *testing.T) {
-	factory := NewScriptedListenerFactory()
-	factory.SetExternallyOccupied(ListenKey{
-		Protocol: "tcp",
-		IP:       "127.0.0.1",
-		Port:     7001,
-	}, true)
-
-	server := NewServer(
-		Options{
-			ListenerFactory: factory,
-		},
-		slog.New(slog.NewTextHandler(io.Discard, nil)),
-		"test-server",
-	)
-
-	tunnel := protocol.TunnelEntry{
-		TunnelID:    7,
-		Protocol:    protocol.ProtocolTCP,
-		TunnelFlags: protocol.TunnelFlagEnabled,
-		RemoteStart: 7001,
-		RemoteEnd:   7001,
-	}
-
-	reason := server.probeTunnelRuntimeIssue(1, "127.0.0.1", tunnel)
-	if !strings.Contains(reason, "端口冲突") {
-		t.Fatalf("unexpected runtime issue reason: %q", reason)
 	}
 }
 

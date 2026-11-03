@@ -21,30 +21,6 @@ func TestCheckSinglePendingConfig(t *testing.T) {
 	}
 }
 
-func TestCheckStaticConflictPriority(t *testing.T) {
-	violations := CheckStaticConflictPriority(InvariantCheckInput{
-		After: &ObservedState{
-			Server: ServerObservedState{
-				Tunnels: []TunnelObservedState{
-					{
-						GroupID:        1,
-						TunnelID:       7,
-						StaticConflict: true,
-						RuntimeIssue:   "bind failed",
-						FinalStatus:    "异常",
-					},
-				},
-			},
-		},
-	})
-	if len(violations) != 1 {
-		t.Fatalf("expected 1 violation, got %d", len(violations))
-	}
-	if violations[0].Rule != "tunnel.static_conflict_priority" {
-		t.Fatalf("unexpected rule: %s", violations[0].Rule)
-	}
-}
-
 func TestCheckEmptyConfigRecoveryOrder(t *testing.T) {
 	violations := CheckEmptyConfigRecoveryOrder(InvariantCheckInput{
 		Before: &ObservedState{

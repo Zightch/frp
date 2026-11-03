@@ -52,7 +52,7 @@ go test -tags testhooks ./internal/control/...
 ## 3. Profile 清单
 
 - `race`
-  - 对启动门闩、端口冲突 / 热更新主线场景和稳定性场景加 `-race`。
+  - 对启动顺序、监听重试 / 热更新主线场景和稳定性场景加 `-race`。
 - `gomaxprocs`
   - 对同一批场景加 `-cpu 1,2,4`，确认不同调度档位下结论一致。
 - `config-churn`
@@ -83,9 +83,9 @@ go run ./cmd/stabilitymatrix -profile config-churn,soak
 稳定性补充层当前直接覆盖以下正式测试：
 
 - `frps/internal/app/startup_scenario_test.go`
-  - 首轮扫描门闩、控制端口开放、管理 API 首次可见
+  - 控制端口开放、管理 API 首次可见
 - `frps/internal/control/wiring/*_scenario_test.go`
-  - 端口冲突检查 / 热更新交互的确定性、异常输入、恢复故障和竞争窗口
+  - 监听重试 / 热更新交互的确定性、异常输入、恢复故障和竞争窗口
 - `frps/internal/control/wiring/stability_scenario_test.go`
   - `TestServerStabilityScenarioConfigChurnConverges`
   - `TestServerStabilityScenarioFakeTimeSoakKeepsResourcesBounded`

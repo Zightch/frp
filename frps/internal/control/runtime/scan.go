@@ -24,40 +24,6 @@ func ShouldRecoverScannedActiveSessionConfig(currentSnapshot, nextSnapshot Confi
 	return len(nextSnapshot.Tunnels) > 0
 }
 
-// HasRecoverableScannedTunnels checks if there are any tunnels that can be recovered.
-// A tunnel is recoverable if it's not in static conflict and has no runtime issues.
-func HasRecoverableScannedTunnels(targetTunnels []protocol.TunnelEntry, staticConflictIDs map[int64]struct{}, issues map[uint32]string) bool {
-	for _, tunnel := range targetTunnels {
-		if _, conflicted := staticConflictIDs[int64(tunnel.TunnelID)]; conflicted {
-			continue
-		}
-		if strings.TrimSpace(issues[tunnel.TunnelID]) != "" {
-			continue
-		}
-		return true
-	}
-	return false
-}
-
-// PreserveHealthyScannedTunnels returns the tunnel IDs that are healthy and can be preserved.
-// A tunnel is preserved if it's not in static conflict and has no runtime issues.
-func PreserveHealthyScannedTunnels(targetTunnels []protocol.TunnelEntry, staticConflictIDs map[int64]struct{}, issues map[uint32]string) map[uint32]struct{} {
-	preserved := make(map[uint32]struct{})
-	for _, tunnel := range targetTunnels {
-		if _, conflicted := staticConflictIDs[int64(tunnel.TunnelID)]; conflicted {
-			continue
-		}
-		if strings.TrimSpace(issues[tunnel.TunnelID]) != "" {
-			continue
-		}
-		preserved[tunnel.TunnelID] = struct{}{}
-	}
-	if len(preserved) == 0 {
-		return nil
-	}
-	return preserved
-}
-
 // CollectKnownTunnelIDs collects all tunnel IDs from the given group runtimes.
 func CollectKnownTunnelIDs(groups []GroupRuntime) map[int64]struct{} {
 	known := make(map[int64]struct{})
@@ -153,127 +119,6 @@ func BuildInitialStartupRejectedReason(group GroupRuntime, err error) (string, b
 	}
 }
 
-// ScanGroupRuntimeIssues scans for runtime issues in the given group's target tunnels.
-// It returns a map of tunnel IDs to their issue strings.
-func ScanGroupRuntimeIssues(
-	resolver RuntimeIPResolver,
-	prober RuntimeListenerProbe,
-	group GroupRuntime,
-	staticConflictIDs map[int64]struct{},
-	targetTunnels []protocol.TunnelEntry,
-	activeGroups []RuntimeGroupData,
-) map[uint32]string {
-	if !group.Enabled {
-		return nil
-	}
-
-	if len(targetTunnels) == 0 {
-		return nil
-	}
-
-	bindIP, err := resolver.ResolveGroupEffectiveIP(group)
-	if err != nil {
-		reason := BuildGroupEffectiveIPRuntimeReason(group, err)
-		issues := make(map[uint32]string, len(targetTunnels))
-		for _, tunnel := range targetTunnels {
-			if _, conflicted := staticConflictIDs[int64(tunnel.TunnelID)]; conflicted {
-				continue
-			}
-			issues[tunnel.TunnelID] = reason
-		}
-		return issues
-	}
-
-	groupData := RuntimeGroupDataFromGroup(group, targetTunnels)
-	issues := DetectRuntimePortConflictIssuesWithData(groupData, bindIP, targetTunnels, activeGroups)
-	if len(issues) == 0 {
-		issues = make(map[uint32]string)
-	}
-
-	for _, tunnel := range targetTunnels {
-		if _, conflicted := staticConflictIDs[int64(tunnel.TunnelID)]; conflicted {
-			continue
-		}
-		if strings.TrimSpace(issues[tunnel.TunnelID]) != "" {
-			continue
-		}
-		if reason := prober.ProbeTunnelRuntimeIssue(group.ID, bindIP, tunnel); reason != "" {
-			issues[tunnel.TunnelID] = reason
-		}
-	}
-
-	if len(issues) == 0 {
-		return nil
-	}
-	return issues
-}
-
-// ResolveGroupEffectiveIPFunc is a function type for resolving group effective IP.
-type ResolveGroupEffectiveIPFunc func(group GroupRuntime) (string, error)
-
-// ProbeTunnelRuntimeIssueFunc is a function type for probing tunnel runtime issues.
-type ProbeTunnelRuntimeIssueFunc func(groupID int64, bindIP string, tunnel protocol.TunnelEntry) string
-
-// ScanGroupRuntimeIssuesWithData scans for runtime issues using explicit data instead of an interface.
-// It returns a map of tunnel IDs to their issue strings.
-func ScanGroupRuntimeIssuesWithData(
-	group GroupRuntime,
-	staticConflictIDs map[int64]struct{},
-	targetTunnels []protocol.TunnelEntry,
-	resolveGroupEffectiveIP ResolveGroupEffectiveIPFunc,
-	probeTunnelRuntimeIssue ProbeTunnelRuntimeIssueFunc,
-	activeGroups []RuntimeGroupData,
-) map[uint32]string {
-	if !group.Enabled {
-		return nil
-	}
-
-	if len(targetTunnels) == 0 {
-		return nil
-	}
-
-	bindIP, err := resolveGroupEffectiveIP(group)
-	if err != nil {
-		reason := BuildGroupEffectiveIPRuntimeReason(group, err)
-		issues := make(map[uint32]string, len(targetTunnels))
-		for _, tunnel := range targetTunnels {
-			if _, conflicted := staticConflictIDs[int64(tunnel.TunnelID)]; conflicted {
-				continue
-			}
-			issues[tunnel.TunnelID] = reason
-		}
-		return issues
-	}
-
-	groupData := RuntimeGroupData{
-		GroupID:     group.ID,
-		GroupName:   group.Name,
-		EffectiveIP: group.EffectiveIP,
-		Tunnels:     targetTunnels,
-	}
-	issues := DetectRuntimePortConflictIssuesWithData(groupData, bindIP, targetTunnels, activeGroups)
-	if len(issues) == 0 {
-		issues = make(map[uint32]string)
-	}
-
-	for _, tunnel := range targetTunnels {
-		if _, conflicted := staticConflictIDs[int64(tunnel.TunnelID)]; conflicted {
-			continue
-		}
-		if strings.TrimSpace(issues[tunnel.TunnelID]) != "" {
-			continue
-		}
-		if reason := probeTunnelRuntimeIssue(group.ID, bindIP, tunnel); reason != "" {
-			issues[tunnel.TunnelID] = reason
-		}
-	}
-
-	if len(issues) == 0 {
-		return nil
-	}
-	return issues
-}
-
 // StartRuntimeIssuePolling starts the runtime issue polling loop.
 func StartRuntimeIssuePolling(op RuntimeScannerDeps, parent context.Context) {
 	if op == nil || op.IsShuttingDown() {
@@ -295,7 +140,9 @@ func StartRuntimeIssuePolling(op RuntimeScannerDeps, parent context.Context) {
 	}()
 }
 
-// ScanNonListeningTunnelRuntimeIssues scans for runtime issues in all groups.
+// ScanNonListeningTunnelRuntimeIssues retries listener recovery for enabled
+// tunnels that are not listening. Successful starts clear the tunnel issue;
+// failed starts record the bind error reported by the operating system.
 func ScanNonListeningTunnelRuntimeIssues(op RuntimeScannerDeps, ctx context.Context) error {
 	if op == nil {
 		return nil
@@ -316,42 +163,58 @@ func ScanNonListeningTunnelRuntimeIssues(op RuntimeScannerDeps, ctx context.Cont
 		return err
 	}
 
-	knownTunnelIDs := CollectKnownTunnelIDs(groups)
-	op.ClearUnknownTunnelRuntimeIssues(knownTunnelIDs)
+	op.ClearUnknownTunnelRuntimeIssues(CollectKnownTunnelIDs(groups))
 
-	tunnelsByGroup := make(map[int64][]protocol.TunnelEntry)
-	effectiveIPsByGroup := make(map[int64]string)
-	for _, group := range groups {
-		tunnelsByGroup[group.ID] = group.Snapshot.Tunnels
-		effectiveIPsByGroup[group.ID] = group.EffectiveIP
-	}
-	staticConflictIDs := DetectConfiguredConflictTunnelIDs(tunnelsByGroup, effectiveIPsByGroup)
 	viewIndex := op.RuntimeSnapshotIndex()
+	retryCandidates := make([]protocol.TunnelEntry, 0)
+	now := time.Now()
 
 	for _, group := range groups {
 		targetTunnels := viewIndex.SelectNonListeningEnabledTunnels(group)
-		activeGroups := RuntimeGroupDataFromSnapshots(op.ActiveRuntimeGroups(nil))
-		issues := ScanGroupRuntimeIssues(op, op, group, staticConflictIDs, targetTunnels, activeGroups)
+		if len(targetTunnels) == 0 {
+			continue
+		}
+		retryCandidates = append(retryCandidates, targetTunnels...)
+
 		testhooks.Point("runtime.scan.before_group_recover",
 			testhooks.F("group_id", group.ID),
 			testhooks.F("target_tunnel_count", len(targetTunnels)),
 		)
-		if err := RecoverScannedActiveSessionTunnels(op, viewIndex, group, targetTunnels, staticConflictIDs, issues); err != nil {
+
+		if _, err := op.ResolveGroupEffectiveIP(group); err != nil {
+			reason := BuildGroupEffectiveIPRuntimeReason(group, err)
+			for _, tunnel := range targetTunnels {
+				op.RecordTunnelRuntimeIssueForConfig(tunnel.TunnelID, group.Snapshot.Version, reason)
+			}
+			op.RetryTracker().Forget(targetTunnels)
+			continue
+		}
+
+		retryTunnels := targetTunnels
+		active, hasSession := op.ActiveSession(group.ID)
+		if !hasSession || active == nil || active.Session == nil {
+			retryTunnels = nil
+		} else if target, ok := viewIndex.Session(group.ID); ok && SameRuntimeSnapshot(target.Snapshot, group.Snapshot) {
+			// Backoff only spaces repeated attempts on an unchanged config.
+			// A config change must be applied without waiting.
+			retryTunnels = op.RetryTracker().Select(targetTunnels, group.Snapshot.Version, now, op.RuntimeScanPoll())
+		}
+
+		if err := RecoverScannedActiveSessionTunnels(op, viewIndex, group, retryTunnels); err != nil {
 			op.Logger().Warn("recover scanned non-listening tunnels failed", "group_id", group.ID, "error", err)
 		}
-		refreshedViewIndex := op.RuntimeSnapshotIndex()
-		refreshedTargetTunnels := refreshedViewIndex.SelectNonListeningEnabledTunnels(group)
-		preserveHealthyIssues := PreserveScannedHealthyRuntimeIssuesUntilRecovery(refreshedViewIndex, group, refreshedTargetTunnels, staticConflictIDs, issues)
-		op.ApplyScannedTunnelRuntimeIssues(group.Snapshot, staticConflictIDs, issues, preserveHealthyIssues)
 	}
+
+	op.RetryTracker().Retain(retryCandidates)
 
 	testhooks.Point("runtime.scan.after_round", testhooks.F("group_count", len(groups)))
 	return nil
 }
 
-// RecoverScannedActiveSessionTunnels attempts to recover active session tunnels that are not listening.
-func RecoverScannedActiveSessionTunnels(op RuntimeScannedSessionRecoveryDeps, viewIndex RuntimeSnapshotIndex, group GroupRuntime, targetTunnels []protocol.TunnelEntry, staticConflictIDs map[int64]struct{}, issues map[uint32]string) error {
-	if op == nil || group.ID <= 0 || len(targetTunnels) == 0 {
+// RecoverScannedActiveSessionTunnels asks the active session to rebind the
+// given tunnels, or to adopt a config that the session has not applied yet.
+func RecoverScannedActiveSessionTunnels(op RuntimeScannedSessionRecoveryDeps, viewIndex RuntimeSnapshotIndex, group GroupRuntime, retryTunnels []protocol.TunnelEntry) error {
+	if op == nil || group.ID <= 0 || len(retryTunnels) == 0 {
 		return nil
 	}
 	active, ok := op.ActiveSession(group.ID)
@@ -368,23 +231,16 @@ func RecoverScannedActiveSessionTunnels(op RuntimeScannedSessionRecoveryDeps, vi
 		return nil
 	}
 
-	sameRuntime := SameRuntimeSnapshot(target.Snapshot, group.Snapshot)
-	if sameRuntime {
-		if !HasRecoverableScannedTunnels(targetTunnels, staticConflictIDs, issues) {
-			return nil
-		}
+	if SameRuntimeSnapshot(target.Snapshot, group.Snapshot) {
 		op.Logger().Info(
-			"requesting active session listener recovery after runtime prerequisites returned",
+			"requesting active session listener recovery",
 			"config_version", group.Snapshot.Version,
-			"tunnel_count", len(group.Snapshot.Tunnels),
+			"tunnel_count", len(retryTunnels),
 		)
-		return op.RequestAuditedSessionRuntimeRecovery(target.ID.SessionID, targetTunnels)
+		return op.RequestAuditedSessionRuntimeRecovery(target.ID.SessionID, retryTunnels)
 	}
 
-	if !ShouldRecoverScannedActiveSessionConfig(target.Snapshot, group.Snapshot, sameRuntime) {
-		return nil
-	}
-	if _, err := op.ResolveGroupEffectiveIP(group); err != nil {
+	if !ShouldRecoverScannedActiveSessionConfig(target.Snapshot, group.Snapshot, false) {
 		return nil
 	}
 
@@ -394,29 +250,4 @@ func RecoverScannedActiveSessionTunnels(op RuntimeScannedSessionRecoveryDeps, vi
 		"tunnel_count", len(group.Snapshot.Tunnels),
 	)
 	return op.ApplyActiveSessionConfigRecovery(group.ID, group)
-}
-
-// PreserveScannedHealthyRuntimeIssuesUntilRecovery preserves healthy runtime issues until recovery.
-func PreserveScannedHealthyRuntimeIssuesUntilRecovery(viewIndex RuntimeSnapshotIndex, group GroupRuntime, targetTunnels []protocol.TunnelEntry, staticConflictIDs map[int64]struct{}, issues map[uint32]string) map[uint32]struct{} {
-	if group.ID <= 0 || len(targetTunnels) == 0 {
-		return nil
-	}
-
-	target, ok := viewIndex.Session(group.ID)
-	if !ok {
-		return nil
-	}
-	if target.HasPendingConfig() {
-		return PreserveHealthyScannedTunnels(targetTunnels, staticConflictIDs, issues)
-	}
-
-	if target.EffectiveIP != group.EffectiveIP {
-		return nil
-	}
-	sameRuntime := SameRuntimeSnapshot(target.Snapshot, group.Snapshot)
-	if !sameRuntime && !ShouldRecoverScannedActiveSessionConfig(target.Snapshot, group.Snapshot, sameRuntime) {
-		return nil
-	}
-
-	return PreserveHealthyScannedTunnels(targetTunnels, staticConflictIDs, issues)
 }

@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"github.com/zightch/frp/frps/internal/clock"
+	controlruntime "github.com/zightch/frp/frps/internal/control/runtime"
 	"github.com/zightch/frp/frps/internal/system"
 	"github.com/zightch/frp/frps/internal/testhooks"
 	"github.com/zightch/frp/frps/pkg/protocol"
@@ -141,8 +142,8 @@ func TestServerScenarioRecoversNonListeningTunnelAfterPollingSeesOccupancyGone(t
 	if recoveredTunnel.FinalStatus != "启用" || recoveredTunnel.RuntimeIssue != "" {
 		t.Fatalf("unexpected recovered tunnel state: %#v", recoveredTunnel)
 	}
-	if !listenerWorldHasCall(recoveredState, listenKey, BindKindRuntimeProbe) || !listenerWorldHasCall(recoveredState, listenKey, BindKindRuntimeStart) {
-		t.Fatalf("expected polling recovery to probe then start listener, got %#v", recoveredState.Listeners)
+	if !listenerWorldHasCall(recoveredState, listenKey, BindKindRuntimeStart) {
+		t.Fatalf("expected polling recovery to start listener, got %#v", recoveredState.Listeners)
 	}
 
 	assertHeartbeatStillWorks(t, clientConn)
@@ -243,17 +244,9 @@ func TestServerScenarioKeepsRuntimeIssueUntilSamePortFlappingReallyRecovers(t *t
 		firstScanDone <- server.scanNonListeningTunnelRuntimeIssues(context.Background())
 	}()
 
-	probeHit := waitForTestHookHit(t, controller, "control.listener.before_bind", 1)
-	if got := probeHit.Fields["kind"]; got != "runtime_probe" {
-		t.Fatalf("expected first recovery bind to be runtime_probe, got %#v", probeHit.Fields)
-	}
-	if !controller.Release("control.listener.before_bind", 1) {
-		t.Fatal("release runtime_probe barrier failed")
-	}
-
-	startHit := waitForTestHookHit(t, controller, "control.listener.before_bind", 2)
+	startHit := waitForTestHookHit(t, controller, "control.listener.before_bind", 1)
 	if got := startHit.Fields["kind"]; got != "runtime_start" {
-		t.Fatalf("expected second recovery bind to be runtime_start, got %#v", startHit.Fields)
+		t.Fatalf("expected recovery bind to be runtime_start, got %#v", startHit.Fields)
 	}
 
 	heldIssues := server.TunnelRuntimeIssues()
@@ -266,7 +259,7 @@ func TestServerScenarioKeepsRuntimeIssueUntilSamePortFlappingReallyRecovers(t *t
 	}
 
 	listenerFactory.SetExternallyOccupied(listenKey, true)
-	if !controller.Release("control.listener.before_bind", 2) {
+	if !controller.Release("control.listener.before_bind", 1) {
 		t.Fatal("release runtime_start barrier failed")
 	}
 
@@ -291,6 +284,7 @@ func TestServerScenarioKeepsRuntimeIssueUntilSamePortFlappingReallyRecovers(t *t
 		t.Fatalf("expected runtime issue after start lost race to external occupancy, got %#v", firstFlapState.Server.Tunnels)
 	}
 
+	server.runtimeRetries = controlruntime.NewTunnelRetryTracker()
 	if err := server.scanNonListeningTunnelRuntimeIssues(context.Background()); err != nil {
 		t.Fatalf("second flapping scan failed: %v", err)
 	}
@@ -308,6 +302,7 @@ func TestServerScenarioKeepsRuntimeIssueUntilSamePortFlappingReallyRecovers(t *t
 	}
 
 	listenerFactory.SetExternallyOccupied(listenKey, false)
+	server.runtimeRetries = controlruntime.NewTunnelRetryTracker()
 	if err := server.scanNonListeningTunnelRuntimeIssues(context.Background()); err != nil {
 		t.Fatalf("final recovery scan failed: %v", err)
 	}

@@ -19,7 +19,6 @@ const (
 
 	tunnelStatusEnabled  = groupconfig.TunnelStatusEnabled
 	tunnelStatusDisabled = groupconfig.TunnelStatusDisabled
-	tunnelStatusConflict = groupconfig.TunnelStatusConflict
 	tunnelStatusAbnormal = groupconfig.TunnelStatusAbnormal
 
 	entryCertificatesPathSettings = apisettings.EntryCertificatesPath

@@ -276,7 +276,6 @@ func TestServerScenarioRecoversEmptyConfigOnlyAfterAckThenListenerBind(t *testin
 	controller := testhooks.NewController()
 	controller.AddBarrier("control.config_ack.before_accept", 1)
 	controller.AddBarrier("control.listener.before_bind", 1)
-	controller.AddBarrier("control.listener.before_bind", 2)
 	restoreHooks := testhooks.Install(controller)
 	defer restoreHooks()
 
@@ -291,14 +290,6 @@ func TestServerScenarioRecoversEmptyConfigOnlyAfterAckThenListenerBind(t *testin
 	go func() {
 		scanDone <- server.scanNonListeningTunnelRuntimeIssues(context.Background())
 	}()
-
-	probeHit := waitForTestHookHit(t, controller, "control.listener.before_bind", 1)
-	if got := probeHit.Fields["kind"]; got != "runtime_probe" {
-		t.Fatalf("expected first bind hook to come from runtime probe, got %#v", probeHit.Fields)
-	}
-	if !controller.Release("control.listener.before_bind", 1) {
-		t.Fatal("release listener.before_bind probe barrier failed")
-	}
 
 	recoveredFrame := readMessage(t, clientConn)
 	if recoveredFrame.Type != protocol.TypeConfigPush {
@@ -339,9 +330,9 @@ func TestServerScenarioRecoversEmptyConfigOnlyAfterAckThenListenerBind(t *testin
 	if !controller.Release("control.config_ack.before_accept", 1) {
 		t.Fatal("release config_ack.before_accept barrier failed")
 	}
-	bindHit := waitForTestHookHit(t, controller, "control.listener.before_bind", 2)
+	bindHit := waitForTestHookHit(t, controller, "control.listener.before_bind", 1)
 	if got := bindHit.Fields["kind"]; got != "runtime_start" {
-		t.Fatalf("expected second bind hook to come from runtime_start, got %#v", bindHit.Fields)
+		t.Fatalf("expected bind hook to come from runtime_start, got %#v", bindHit.Fields)
 	}
 
 	beforeBindState := sharedtestsupport.ObservedState{Server: server.ObserveState()}
@@ -363,7 +354,7 @@ func TestServerScenarioRecoversEmptyConfigOnlyAfterAckThenListenerBind(t *testin
 	}
 	assertTCPDialFails(t, tcpPort)
 
-	if !controller.Release("control.listener.before_bind", 2) {
+	if !controller.Release("control.listener.before_bind", 1) {
 		t.Fatal("release listener.before_bind barrier failed")
 	}
 

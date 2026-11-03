@@ -81,14 +81,6 @@ func (a *App) Run(parent context.Context) error {
 		a.logger.With("subsystem", "control"),
 		a.version,
 	)
-	if err := a.control.EnsureInitialRuntimeScan(ctx); err != nil {
-		_ = a.closeLocalNetwork(context.Background())
-		a.closeCertificateAssets()
-		a.closeDatabase()
-		a.closeAuth()
-		return fmt.Errorf("init control runtime scan: %w", err)
-	}
-
 	apiServer, err := api.NewServer(
 		api.Options{
 			Addr:              a.config.ManagementListenAddr,

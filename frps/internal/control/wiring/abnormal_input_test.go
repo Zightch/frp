@@ -174,26 +174,23 @@ func TestServerRejectsDuplicateConfigAckAfterStartupAcceptance(t *testing.T) {
 	}
 }
 
-func TestServerDirtyEffectiveIPScenariosMarkInitialScanAndRejectInitialLogin(t *testing.T) {
+func TestServerDirtyEffectiveIPScenariosRejectInitialLogin(t *testing.T) {
 	cases := []struct {
 		name           string
 		effectiveIP    string
 		snapshot       system.Snapshot
-		wantScanText   string
 		wantRejectText string
 	}{
 		{
 			name:           "empty effective ip",
 			effectiveIP:    "",
 			snapshot:       system.Snapshot{AvailableIPs: []system.IPAddress{{Addr: "127.0.0.1", Family: system.FamilyIPv4}}},
-			wantScanText:   "无效",
 			wantRejectText: "无效",
 		},
 		{
 			name:           "invalid effective ip literal",
 			effectiveIP:    "not-an-ip",
 			snapshot:       system.Snapshot{AvailableIPs: []system.IPAddress{{Addr: "127.0.0.1", Family: system.FamilyIPv4}}},
-			wantScanText:   "无效",
 			wantRejectText: "无效",
 		},
 		{
@@ -204,7 +201,6 @@ func TestServerDirtyEffectiveIPScenariosMarkInitialScanAndRejectInitialLogin(t *
 					{Addr: "127.0.0.1", Family: system.FamilyIPv4},
 				},
 			},
-			wantScanText:   "当前不存在于本机",
 			wantRejectText: "当前不存在于本机",
 		},
 		{
@@ -215,7 +211,6 @@ func TestServerDirtyEffectiveIPScenariosMarkInitialScanAndRejectInitialLogin(t *
 					{Addr: "127.0.0.1", Family: system.FamilyIPv4},
 				},
 			},
-			wantScanText:   "当前不存在于本机",
 			wantRejectText: "当前不存在于本机",
 		},
 	}
@@ -232,14 +227,6 @@ func TestServerDirtyEffectiveIPScenariosMarkInitialScanAndRejectInitialLogin(t *
 				slog.New(slog.NewTextHandler(io.Discard, nil)),
 				"test-server",
 			)
-
-			if err := server.EnsureInitialRuntimeScan(context.Background()); err != nil {
-				t.Fatalf("ensure initial runtime scan: %v", err)
-			}
-			reason := server.TunnelRuntimeIssues()[7]
-			if !strings.Contains(reason, tc.wantScanText) {
-				t.Fatalf("unexpected initial runtime issue: %#v", server.TunnelRuntimeIssues())
-			}
 
 			clientConn, done, configFrame := authenticateServerSession(t, server, tokenID, tokenHash)
 			defer clientConn.Close()

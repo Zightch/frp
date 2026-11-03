@@ -124,6 +124,7 @@ func NewServer(options Options, logger *slog.Logger, version string) (*Server, e
 	apiMux.HandleFunc("/api/v1/auth/takeover", srv.handleAuthTakeover)
 	apiMux.HandleFunc("/api/v1/auth/session", srv.handleAuthSession)
 	apiMux.HandleFunc("/api/v1/auth/logout", srv.handleAuthLogout)
+	apiMux.HandleFunc("/api/v1/system/info", srv.handleSystemInfo)
 
 	groupConfigService := groupconfig.NewService(groupconfig.Options{
 		Store:            options.Store,
@@ -238,6 +239,7 @@ func isAPIPath(path string) bool {
 		path == "/api/v1/proxy-groups",
 		path == "/api/v1/tunnels",
 		path == "/api/v1/local-ips",
+		path == "/api/v1/system/info",
 		path == apicertassets.Path,
 		path == apicertassets.Path+"/upload",
 		path == apicertassets.Path+"/paste",

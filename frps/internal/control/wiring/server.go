@@ -41,11 +41,10 @@ type Server struct {
 
 	authChallenges *controlauth.ChallengeService
 
-	initialRuntimeScanMu   sync.Mutex
-	initialRuntimeScanDone bool
-	runtimeScanCancel      context.CancelFunc
-	runtimeScanStateMu     sync.Mutex
-	runtimeScanInFlight    bool
+	runtimeScanCancel   context.CancelFunc
+	runtimeScanStateMu  sync.Mutex
+	runtimeScanInFlight bool
+	runtimeRetries      *controlruntime.TunnelRetryTracker
 
 	nextSessionID atomic.Uint64
 
@@ -94,9 +93,10 @@ func NewServer(options Options, logger *slog.Logger, version string) *Server {
 		scheduler:     options.Scheduler,
 		listeners:     options.ListenerFactory,
 		frames:        options.FrameIO,
-		activeConn:    make(map[net.Conn]struct{}),
-		runtimeIssues: controlruntime.NewIssueStore(),
-		shutdownCh:    make(chan struct{}),
+		activeConn:     make(map[net.Conn]struct{}),
+		runtimeIssues:  controlruntime.NewIssueStore(),
+		runtimeRetries: controlruntime.NewTunnelRetryTracker(),
+		shutdownCh:     make(chan struct{}),
 		authChallenges: controlauth.NewChallengeService(controlauth.ChallengeServiceOptions{
 			Clock:   options.Clock,
 			TTLFunc: func() time.Duration { return options.Timeouts.Current().ControlChallengeTTL },

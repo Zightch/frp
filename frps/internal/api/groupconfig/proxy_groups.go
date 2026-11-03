@@ -114,9 +114,6 @@ func (s *Service) UpdateProxyGroup(ctx context.Context, id int64, payload ProxyG
 		if err != nil {
 			return err
 		}
-		if err := s.ensureConflictFreeForGroupUpdate(ctx, tx, id, current, normalized); err != nil {
-			return err
-		}
 
 		result, err := tx.ExecContext(
 			ctx,
@@ -271,29 +268,6 @@ WHERE id = ?
 		return ProxyGroupView{}, fmt.Errorf("decode proxy group: %w", err)
 	}
 	return s.withProxyGroupStatus(item), nil
-}
-
-func (s *Service) ensureConflictFreeForGroupUpdate(ctx context.Context, conn storage.Conn, groupID int64, current ProxyGroupView, normalized normalizedProxyGroup) error {
-	if current.Enabled == normalized.Enabled && current.EffectiveIP == normalized.EffectiveIP {
-		return nil
-	}
-
-	items, err := s.loadTunnelsWithGroupState(ctx, conn)
-	if err != nil {
-		return err
-	}
-
-	targetIDs := make(map[int64]struct{})
-	for index := range items {
-		if items[index].GroupID != groupID {
-			continue
-		}
-		items[index].GroupEnabled = normalized.Enabled
-		items[index].GroupEffectiveIP = normalized.EffectiveIP
-		targetIDs[items[index].ID] = struct{}{}
-	}
-
-	return conflictErrorForTargets(items, targetIDs)
 }
 
 func (s *Service) normalizeCreateProxyGroup(payload ProxyGroupCreateRequest) (normalizedProxyGroup, error) {

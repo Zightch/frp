@@ -15,6 +15,10 @@
 - `GET /readyz`
 - `GET /api/v1/healthz`
 
+## 系统信息
+
+- `GET /api/v1/system/info`（需要管理会话） -> `{pid, version, started_at, uptime_seconds}`
+
 ## 认证接口
 
 - `GET /api/v1/auth/state`
@@ -91,6 +95,8 @@ Tunnel TLS 仅支持 `protocol=tcp` 且 `remote_type=single` 的单端口 TCP �
 - 但控制端口当前未启用全局 `frpc_tls`，控制连接仍是明文
 
 如果隧道已经绑定限速策略，则当前不允许直接把它改成 `remote_type=range`；应先解绑对应限速策略。
+
+`TunnelView.status` 只有 `启用 / 禁用 / 异常`。`异常` 的 `status_reason` 来自最近一次真实 listener `bind` 失败或 `effective_ip` 不可绑定；端口冲突原因包含占用该端口的进程名与 PID。
 
 ## 限速策略接口
 

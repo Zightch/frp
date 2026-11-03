@@ -99,24 +99,3 @@ func (s *IssueStore) ClearUnknown(knownTunnelIDs map[int64]struct{}) {
 		delete(s.tunnels, tunnelID)
 	}
 }
-
-func (s *IssueStore) ApplyScanResult(snapshot ConfigSnapshot, staticConflictIDs map[int64]struct{}, issues map[uint32]string, preserved map[uint32]struct{}) {
-	if s == nil {
-		return
-	}
-
-	for _, tunnel := range snapshot.Tunnels {
-		if tunnel.TunnelFlags&protocol.TunnelFlagEnabled == 0 {
-			s.RecordForConfig(tunnel.TunnelID, snapshot.Version, "")
-			continue
-		}
-		if _, conflicted := staticConflictIDs[int64(tunnel.TunnelID)]; conflicted {
-			s.RecordForConfig(tunnel.TunnelID, snapshot.Version, "")
-			continue
-		}
-		if _, keep := preserved[tunnel.TunnelID]; keep {
-			continue
-		}
-		s.RecordForConfig(tunnel.TunnelID, snapshot.Version, issues[tunnel.TunnelID])
-	}
-}

@@ -50,16 +50,8 @@ func (s *Server) FinishRuntimeScanRound() {
 	s.runtimeScanStateMu.Unlock()
 }
 
-func (s *Server) recoverScannedActiveSessionTunnels(viewIndex controlruntime.RuntimeSnapshotIndex, group GroupRuntime, targetTunnels []protocol.TunnelEntry, staticConflictIDs map[int64]struct{}, issues map[uint32]string) error {
-	return controlruntime.RecoverScannedActiveSessionTunnels(s, viewIndex, group, targetTunnels, staticConflictIDs, issues)
-}
-
 func (s *Server) requestAuditedSessionRuntimeRecovery(sessionID uint64, targetTunnels []protocol.TunnelEntry) error {
 	return controlruntime.RequestAuditedSessionRuntimeRecovery(s, sessionID, targetTunnels)
-}
-
-func (s *Server) probeTunnelRuntimeIssue(groupID int64, bindIP string, tunnel protocol.TunnelEntry) string {
-	return controlruntime.ProbeTunnelRuntimeIssue(s, groupID, bindIP, tunnel)
 }
 
 func (s *Server) SetRuntimeScanCancel(cancel context.CancelFunc) {

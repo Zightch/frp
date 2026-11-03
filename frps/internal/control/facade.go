@@ -28,7 +28,6 @@ type (
 var ErrGroupNotFound = wiring.ErrGroupNotFound
 
 const (
-	BindKindRuntimeProbe = wiring.BindKindRuntimeProbe
 	BindKindRuntimeStart = wiring.BindKindRuntimeStart
 )
 

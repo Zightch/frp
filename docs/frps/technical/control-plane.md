@@ -158,15 +158,18 @@ frps -> start listeners
 12. 如果槽位属于不同 `client_id`，则返回 `1107 auth_client_limit_reached`，错误消息尽量携带当前在线 `frpc` 的 `ip:port`，并立即结束登录
 13. 返回 `server.hello` 并下发首次 `config.push`
 
-## 首轮扫描门闩
+## 运行态巡检与重试
 
-当前控制面在真正打开 `frpc` 登录监听口（默认端口 `7000`）前，已经先执行过一次 `EnsureInitialRuntimeScan()`。
+控制面启动时不扫描端口。隧道监听只在 `config.ack` 后由 `frpc` 会话启动，监听结果只来自真实 `bind`。
 
-这会保证：
+`runtime_scan_poll` 每轮检查启用但未监听的隧道：
 
-- 首次外显的隧道状态已经过 runtime scan
-- 首次 `frpc` 登录不会早于首轮扫描
-- 管理面与控制面共用同一轮启动门闩
+- 配置快照与当前会话一致时，按隧道退避请求重新绑定。基础等待等于 `runtime_scan_poll`，每次失败翻倍，上限 60 秒。
+- 配置快照不一致时立即请求恢复，不受退避限制。
+- 监听成功后清除该隧道的退避状态。
+- 巡检本身不 `bind` 端口，不预判组内或组间冲突。
+
+`effective_ip` 无法解析时，巡检把原因写入该组所有启用隧道的运行态问题，并让这些隧道下一轮立即可重试。
 
 ## `ConfigSnapshot`
 

@@ -12,14 +12,12 @@ import (
 const (
 	tunnelStatusEnabled  = "启用"
 	tunnelStatusDisabled = "禁用"
-	tunnelStatusConflict = "冲突"
 	tunnelStatusAbnormal = "异常"
 )
 
 // LifecycleSnapshot is the server lifecycle state needed by observed projection.
 type LifecycleSnapshot struct {
-	InitialRuntimeScanDone bool
-	ControlListenerOpen    bool
+	ControlListenerOpen bool
 }
 
 // Input contains all data needed to build the server observed state.
@@ -35,10 +33,8 @@ type Input struct {
 func Build(input Input) testsupport.ServerObservedState {
 	viewIndex := controlruntime.NewRuntimeSnapshotIndex(input.Sessions)
 	state := testsupport.ServerObservedState{
-		InitialRuntimeScanDone: input.Lifecycle.InitialRuntimeScanDone,
-		ControlListenerOpen:    input.Lifecycle.ControlListenerOpen,
-		LoginGateOpen:          input.Lifecycle.InitialRuntimeScanDone && input.Lifecycle.ControlListenerOpen,
-		GroupSlots:             input.GroupSlots,
+		ControlListenerOpen: input.Lifecycle.ControlListenerOpen,
+		GroupSlots:          input.GroupSlots,
 	}
 
 	for _, session := range viewIndex.SessionsList() {
@@ -48,8 +44,7 @@ func Build(input Input) testsupport.ServerObservedState {
 		state.Connections = append(state.Connections, session.ObservedConnections()...)
 	}
 
-	staticConflictIDs := DetectStaticConflictTunnelIDs(input.Groups)
-	for _, tunnel := range viewIndex.SelectTunnels(input.Groups, input.RuntimeIssues, staticConflictIDs, TunnelStatus, RuntimeIssueKind) {
+	for _, tunnel := range viewIndex.SelectTunnels(input.Groups, input.RuntimeIssues, TunnelStatus, RuntimeIssueKind) {
 		state.Tunnels = append(state.Tunnels, tunnel.ObservedState())
 	}
 
@@ -57,24 +52,10 @@ func Build(input Input) testsupport.ServerObservedState {
 	return state
 }
 
-// DetectStaticConflictTunnelIDs detects configured tunnel conflicts for observed projection.
-func DetectStaticConflictTunnelIDs(groups []controlruntime.GroupRuntime) map[int64]struct{} {
-	tunnelsByGroup := make(map[int64][]protocol.TunnelEntry)
-	effectiveIPsByGroup := make(map[int64]string)
-	for _, group := range groups {
-		tunnelsByGroup[group.ID] = group.Snapshot.Tunnels
-		effectiveIPsByGroup[group.ID] = group.EffectiveIP
-	}
-	return controlruntime.DetectConfiguredConflictTunnelIDs(tunnelsByGroup, effectiveIPsByGroup)
-}
-
 // TunnelStatus maps tunnel config/runtime facts into the public status and reason.
-func TunnelStatus(tunnel protocol.TunnelEntry, staticConflict bool, runtimeReason string) (string, string) {
+func TunnelStatus(tunnel protocol.TunnelEntry, runtimeReason string) (string, string) {
 	if tunnel.TunnelFlags&protocol.TunnelFlagEnabled == 0 {
 		return tunnelStatusDisabled, ""
-	}
-	if staticConflict {
-		return tunnelStatusConflict, "配置冲突"
 	}
 	if runtimeReason != "" {
 		return tunnelStatusAbnormal, runtimeReason

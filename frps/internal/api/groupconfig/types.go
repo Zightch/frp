@@ -20,7 +20,6 @@ const (
 
 	TunnelStatusEnabled  = "启用"
 	TunnelStatusDisabled = "禁用"
-	TunnelStatusConflict = "冲突"
 	TunnelStatusAbnormal = "异常"
 )
 
@@ -36,7 +35,6 @@ const (
 
 	tunnelStatusEnabled  = TunnelStatusEnabled
 	tunnelStatusDisabled = TunnelStatusDisabled
-	tunnelStatusConflict = TunnelStatusConflict
 	tunnelStatusAbnormal = TunnelStatusAbnormal
 )
 

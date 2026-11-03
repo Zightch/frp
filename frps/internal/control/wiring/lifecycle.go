@@ -25,12 +25,6 @@ func (s *Server) ListenAndServe(ctx context.Context) error {
 	if s.isShuttingDown() {
 		return nil
 	}
-	if err := s.EnsureInitialRuntimeScan(ctx); err != nil {
-		return err
-	}
-	if s.isShuttingDown() {
-		return nil
-	}
 
 	testhooks.Point("startup.control_listener.before_open", testhooks.F("addr", s.options.Addr))
 	listenConfig := net.ListenConfig{}
@@ -113,26 +107,6 @@ func (s *Server) Shutdown(ctx context.Context) error {
 	case <-done:
 		return nil
 	}
-}
-
-func (s *Server) EnsureInitialRuntimeScan(ctx context.Context) error {
-	if s == nil {
-		return nil
-	}
-
-	s.initialRuntimeScanMu.Lock()
-	defer s.initialRuntimeScanMu.Unlock()
-
-	if s.initialRuntimeScanDone {
-		return nil
-	}
-	testhooks.Point("startup.initial_scan.before_full_scan")
-	if err := s.scanNonListeningTunnelRuntimeIssues(ctx); err != nil {
-		return err
-	}
-	testhooks.Point("startup.initial_scan.after_full_scan")
-	s.initialRuntimeScanDone = true
-	return nil
 }
 
 func (s *Server) registerConn(conn net.Conn) {

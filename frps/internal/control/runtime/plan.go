@@ -2,7 +2,6 @@ package runtime
 
 import (
 	"fmt"
-	"strings"
 
 	"github.com/zightch/frp/frps/pkg/protocol"
 )
@@ -51,9 +50,6 @@ func PlanSessionRuntimeStart(op RuntimeStartPlannerDeps, target SessionRuntimeSt
 		return plan
 	}
 	plan.BindIP = bindIP
-	groupData := RuntimeGroupDataFromGroup(target.Group(), plan.TargetTunnels)
-	activeGroups := RuntimeGroupDataFromSnapshots(op.ActiveRuntimeGroups(nil))
-	plan.ConflictIssues = DetectRuntimePortConflictIssuesWithData(groupData, bindIP, plan.TargetTunnels, activeGroups)
 	return plan
 }
 
@@ -76,23 +72,11 @@ func ApplySessionRuntimeStartPlan(op RuntimeStartApplyDeps, target SessionRuntim
 		}
 		return fmt.Errorf("%s: %w", reason, plan.BindErr)
 	}
-	for tunnelID, reason := range plan.ConflictIssues {
-		op.RecordTunnelRuntimeIssueForConfig(tunnelID, plan.Snapshot.Version, reason)
-	}
 	if len(plan.TargetTunnels) == 0 {
 		return nil
 	}
 
 	for _, tunnel := range plan.TargetTunnels {
-		if reason := strings.TrimSpace(plan.ConflictIssues[tunnel.TunnelID]); reason != "" {
-			target.Logger().Warn(
-				"skip tunnel listener start because runtime conflict was detected",
-				"tunnel_id", tunnel.TunnelID,
-				"group_id", plan.Group.ID,
-				"reason", reason,
-			)
-			continue
-		}
 		opCtx := TunnelListenerOperationContext{
 			GroupID:       plan.Group.ID,
 			ConfigVersion: plan.Snapshot.Version,

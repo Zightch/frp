@@ -23,12 +23,11 @@ func (s *Server) Clock() clock.Clock              { return s.clock }
 func (s *Server) Scheduler() clock.Scheduler      { return s.scheduler }
 func (s *Server) ScanWG() *sync.WaitGroup         { return &s.scanWG }
 func (s *Server) RuntimeScanPoll() time.Duration  { return s.timeouts().RuntimeScanPoll }
-
-func (s *Server) ActiveRuntimeGroups(exclude controlruntime.SessionStateProjectionTarget) []controlruntime.RuntimeGroupSnapshot {
-	if s == nil || s.supervisor == nil {
+func (s *Server) RetryTracker() *controlruntime.TunnelRetryTracker {
+	if s == nil {
 		return nil
 	}
-	return s.supervisor.ActiveRuntimeGroups(exclude)
+	return s.runtimeRetries
 }
 
 func (s *Server) ActiveSession(groupID int64) (*controlruntime.ActiveSession, bool) {
@@ -44,10 +43,6 @@ func (s *Server) ResolveGroupEffectiveIP(group controlruntime.GroupRuntime) (str
 
 func (s *Server) StartTunnelListeners(opCtx controlruntime.TunnelListenerOperationContext) (controlruntime.TunnelListenerBatch, error) {
 	return s.startTunnelListeners(opCtx)
-}
-
-func (s *Server) ProbeTunnelRuntimeIssue(groupID int64, bindIP string, tunnel protocol.TunnelEntry) string {
-	return s.probeTunnelRuntimeIssue(groupID, bindIP, tunnel)
 }
 
 func (s *Server) ShutdownSession(session controlruntime.SessionRuntimeStartTarget) {

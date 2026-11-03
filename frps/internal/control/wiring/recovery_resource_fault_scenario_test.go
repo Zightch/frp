@@ -12,7 +12,7 @@ import (
 	"testing"
 	"time"
 
-	controlruntime "github.com/zightch/frp/frps/internal/control/runtime"
+	controllistener "github.com/zightch/frp/frps/internal/control/runtime/listener"
 	"github.com/zightch/frp/frps/internal/system"
 	"github.com/zightch/frp/frps/internal/testhooks"
 	"github.com/zightch/frp/frps/pkg/protocol"
@@ -58,6 +58,7 @@ func TestServerScenarioKeepsSessionAliveWhenTCPRecoveryBindFailsWithPermissionDe
 			Repository:      repo,
 			Network:         staticSnapshotReader{snapshot: localIPv4Snapshot("127.0.0.1")},
 			ListenerFactory: listenerFactory,
+			Timeouts:        testTimeouts(withRuntimeScanPoll(time.Nanosecond)),
 		},
 		slog.New(slog.NewTextHandler(io.Discard, nil)),
 		"test-server",
@@ -101,7 +102,7 @@ func TestServerScenarioKeepsSessionAliveWhenTCPRecoveryBindFailsWithPermissionDe
 		t.Fatalf("scan runtime issues after tcp permission fault prep: %v", err)
 	}
 
-	expectedReason := controlruntime.BuildTunnelListenerStartReason(protocol.ProtocolTCP, listenKey.IP, listenKey.Port, syscall.EACCES)
+	expectedReason := controllistener.BuildTunnelListenerStartReason(protocol.ProtocolTCP, listenKey.IP, listenKey.Port, syscall.EACCES)
 	failedState := waitForObservedState(t, server, listenerFactory, func(observed sharedtestsupport.ObservedState) bool {
 		session := findObservedSession(observed.Server, repo.group.ID)
 		tunnel := findObservedTunnel(observed.Server, repo.group.ID, 7)
@@ -200,6 +201,7 @@ func TestServerScenarioClosesPartiallyStartedTCPListenersAcrossRepeatedEMFILERec
 			Repository:      repo,
 			Network:         staticSnapshotReader{snapshot: localIPv4Snapshot("127.0.0.1")},
 			ListenerFactory: listenerFactory,
+			Timeouts:        testTimeouts(withRuntimeScanPoll(time.Nanosecond)),
 		},
 		slog.New(slog.NewTextHandler(io.Discard, nil)),
 		"test-server",
@@ -265,7 +267,7 @@ func TestServerScenarioClosesPartiallyStartedTCPListenersAcrossRepeatedEMFILERec
 		t.Fatal("refresh did not complete")
 	}
 
-	expectedReason := controlruntime.BuildTunnelListenerStartReason(protocol.ProtocolTCP, failingKey.IP, failingKey.Port, syscall.EMFILE)
+	expectedReason := controllistener.BuildTunnelListenerStartReason(protocol.ProtocolTCP, failingKey.IP, failingKey.Port, syscall.EMFILE)
 	failedApplyState := waitForObservedState(t, server, listenerFactory, func(observed sharedtestsupport.ObservedState) bool {
 		session := findObservedSession(observed.Server, repo.group.ID)
 		tunnel := findObservedTunnel(observed.Server, repo.group.ID, 7)
@@ -369,6 +371,7 @@ func TestServerScenarioKeepsSessionAliveWhenUDPRecoveryBindFailsWithPermissionDe
 			Repository:      repo,
 			Network:         staticSnapshotReader{snapshot: localIPv4Snapshot("127.0.0.1")},
 			ListenerFactory: listenerFactory,
+			Timeouts:        testTimeouts(withRuntimeScanPoll(time.Nanosecond)),
 		},
 		slog.New(slog.NewTextHandler(io.Discard, nil)),
 		"test-server",
@@ -412,7 +415,7 @@ func TestServerScenarioKeepsSessionAliveWhenUDPRecoveryBindFailsWithPermissionDe
 		t.Fatalf("scan runtime issues after udp permission fault prep: %v", err)
 	}
 
-	expectedReason := controlruntime.BuildTunnelListenerStartReason(protocol.ProtocolUDP, listenKey.IP, listenKey.Port, syscall.EACCES)
+	expectedReason := controllistener.BuildTunnelListenerStartReason(protocol.ProtocolUDP, listenKey.IP, listenKey.Port, syscall.EACCES)
 	failedState := waitForObservedState(t, server, listenerFactory, func(observed sharedtestsupport.ObservedState) bool {
 		session := findObservedSession(observed.Server, repo.group.ID)
 		tunnel := findObservedTunnel(observed.Server, repo.group.ID, 7)
@@ -518,6 +521,7 @@ func TestServerScenarioKeepsSessionAliveWhenUDPResolveFailsRightAfterStartupAck(
 			Repository:      repo,
 			Network:         staticSnapshotReader{snapshot: localIPv4Snapshot("127.0.0.1")},
 			ListenerFactory: listenerFactory,
+			Timeouts:        testTimeouts(withRuntimeScanPoll(time.Nanosecond)),
 		},
 		slog.New(slog.NewTextHandler(io.Discard, nil)),
 		"test-server",
@@ -553,7 +557,7 @@ func TestServerScenarioKeepsSessionAliveWhenUDPResolveFailsRightAfterStartupAck(
 		t.Fatal("release control.listener.before_resolve_udp[1] failed")
 	}
 
-	expectedReason := controlruntime.BuildTunnelListenerStartReason(protocol.ProtocolUDP, listenKey.IP, listenKey.Port, syscall.EACCES)
+	expectedReason := controllistener.BuildTunnelListenerStartReason(protocol.ProtocolUDP, listenKey.IP, listenKey.Port, syscall.EACCES)
 	failedState := waitForObservedState(t, server, listenerFactory, func(observed sharedtestsupport.ObservedState) bool {
 		session := findObservedSession(observed.Server, repo.group.ID)
 		tunnel := findObservedTunnel(observed.Server, repo.group.ID, 7)
@@ -660,6 +664,7 @@ func TestServerScenarioServesHeartbeatWhileEmptyAndFullRecoveryConfigsArePending
 			Repository:      repo,
 			Network:         network,
 			ListenerFactory: listenerFactory,
+			Timeouts:        testTimeouts(withRuntimeScanPoll(time.Nanosecond)),
 		},
 		slog.New(slog.NewTextHandler(io.Discard, nil)),
 		"test-server",

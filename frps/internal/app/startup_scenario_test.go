@@ -19,7 +19,6 @@ import (
 	"net/http"
 	"path/filepath"
 	"strconv"
-	"strings"
 	"testing"
 	"time"
 
@@ -44,69 +43,6 @@ type startupScenarioCertificateSpec struct {
 type startupScenarioIssuedCertificate struct {
 	CertPEM string
 	KeyPEM  string
-}
-
-func TestAppStartupScenarioBlocksVisibilityUntilInitialScanReleases(t *testing.T) {
-	controller := testhooks.NewController()
-	controller.AddBarrier("startup.initial_scan.after_full_scan", 1)
-	restoreHooks := testhooks.Install(controller)
-	defer restoreHooks()
-
-	application, controlAddr, managementAddr, cancel, done := startStartupScenarioApp(t)
-	defer func() {
-		cancel()
-		waitForAppRunExit(t, done)
-	}()
-
-	ctx, timeoutCancel := context.WithTimeout(context.Background(), 5*time.Second)
-	defer timeoutCancel()
-
-	runner := &scenariotest.Runner{
-		Hooks:   controller,
-		Observe: application.ObserveState,
-	}
-	result, err := runner.Run(ctx, scenariotest.Scenario{
-		Name: "startup-gate-before-initial-scan-release",
-		Steps: []scenariotest.ScenarioStep{
-			{
-				Name:    "hold-after-full-scan",
-				Actor:   "frps",
-				WaitFor: []scenariotest.BarrierRef{{Point: "startup.initial_scan.after_full_scan", HitIndex: 1}},
-				Do: func(context.Context) error {
-					if err := expectTCPClosed(controlAddr); err != nil {
-						return err
-					}
-					if err := expectTCPClosed(managementAddr); err != nil {
-						return err
-					}
-					return nil
-				},
-				Observe: "scan-held",
-				Assert: []scenariotest.InvariantFunc{
-					sharedtestsupport.CheckStartupGate,
-				},
-			},
-			{
-				Name:    "release-initial-scan",
-				Actor:   "test",
-				Release: []scenariotest.BarrierRef{{Point: "startup.initial_scan.after_full_scan", HitIndex: 1}},
-			},
-		},
-	})
-	if err != nil {
-		t.Fatalf("run startup gate scenario: %v", err)
-	}
-
-	observed := result.Observations["scan-held"]
-	if observed.App.InitialRuntimeScanDone {
-		t.Fatal("expected initial runtime scan to remain unpublished while barrier is held")
-	}
-	if observed.App.ControlListenerOpen || observed.App.LoginGateOpen || observed.App.ManagementAPIVisible {
-		t.Fatalf("unexpected startup state while scan barrier held: %#v", observed.App)
-	}
-
-	waitForHookHit(t, controller, "startup.control_listener.after_open", 1)
-	waitForHookHit(t, controller, "startup.management_api.after_open", 1)
 }
 
 func TestAppStartupScenarioPublishesControlBeforeManagementVisibility(t *testing.T) {
@@ -151,10 +87,8 @@ func TestAppStartupScenarioPublishesControlBeforeManagementVisibility(t *testing
 				Observe: "post-scan-pre-open",
 				Assert: []scenariotest.InvariantFunc{
 					expectAppState(sharedtestsupport.AppObservedState{
-						InitialRuntimeScanDone: true,
-						ControlListenerOpen:    false,
-						LoginGateOpen:          false,
-						ManagementAPIVisible:   false,
+						ControlListenerOpen:  false,
+						ManagementAPIVisible: false,
 					}),
 				},
 			},
@@ -179,10 +113,8 @@ func TestAppStartupScenarioPublishesControlBeforeManagementVisibility(t *testing
 				Observe: "control-open-only",
 				Assert: []scenariotest.InvariantFunc{
 					expectAppState(sharedtestsupport.AppObservedState{
-						InitialRuntimeScanDone: true,
-						ControlListenerOpen:    true,
-						LoginGateOpen:          true,
-						ManagementAPIVisible:   false,
+						ControlListenerOpen:  true,
+						ManagementAPIVisible: false,
 					}),
 				},
 			},
@@ -207,10 +139,8 @@ func TestAppStartupScenarioPublishesControlBeforeManagementVisibility(t *testing
 				Observe: "management-open",
 				Assert: []scenariotest.InvariantFunc{
 					expectAppState(sharedtestsupport.AppObservedState{
-						InitialRuntimeScanDone: true,
-						ControlListenerOpen:    true,
-						LoginGateOpen:          true,
-						ManagementAPIVisible:   true,
+						ControlListenerOpen:  true,
+						ManagementAPIVisible: true,
 					}),
 				},
 			},
@@ -222,93 +152,6 @@ func TestAppStartupScenarioPublishesControlBeforeManagementVisibility(t *testing
 
 	if got := result.Observations["control-open-only"].App.ManagementAPIVisible; got {
 		t.Fatal("expected management api to remain hidden when only control listener has been released")
-	}
-}
-
-func TestAppStartupScenarioFirstManagementResponseContainsInitialRuntimeStatus(t *testing.T) {
-	workdir := t.TempDir()
-	t.Chdir(workdir)
-
-	controller := testhooks.NewController()
-	controller.AddBarrier("startup.management_api.before_open", 1)
-	restoreHooks := testhooks.Install(controller)
-	defer restoreHooks()
-
-	logger := slog.New(slog.NewTextHandler(io.Discard, nil))
-	controlPort := freeTCPPort(t)
-	managementPort := freeTCPPortExcept(t, controlPort)
-	blockedPort := freeTCPPortExcept(t, controlPort, managementPort)
-
-	blocker, err := net.Listen("tcp", net.JoinHostPort("127.0.0.1", strconv.Itoa(blockedPort)))
-	if err != nil {
-		t.Fatalf("listen blocker: %v", err)
-	}
-	defer blocker.Close()
-
-	dbPath := filepath.Join(workdir, "frps.sqlite")
-	seedStartupScenarioDatabase(t, dbPath, blockedPort)
-
-	application := New(config.Config{
-		ControlListenAddr:    net.JoinHostPort("127.0.0.1", strconv.Itoa(controlPort)),
-		ManagementListenAddr: net.JoinHostPort("127.0.0.1", strconv.Itoa(managementPort)),
-		Database: config.DatabaseConfig{
-			Type: "sqlite",
-			Path: dbPath,
-		},
-		WebUI: config.WebUIConfig{
-			DistDir: filepath.Join(workdir, "missing-webui"),
-		},
-	}, logger, "test-server")
-
-	ctx, cancel := context.WithCancel(context.Background())
-	done := make(chan error, 1)
-	go func() {
-		done <- application.Run(ctx)
-	}()
-	defer func() {
-		cancel()
-		waitForAppRunExit(t, done)
-	}()
-
-	waitForHookHit(t, controller, "startup.management_api.before_open", 1)
-
-	token := issueStartupManagementToken(t, application, "startup-management-secret")
-
-	preVisible := application.ObserveState()
-	if preVisible.App.ManagementAPIVisible {
-		t.Fatal("expected management api to remain hidden while before_open barrier is held")
-	}
-	if len(preVisible.Server.Tunnels) != 1 {
-		t.Fatalf("expected one observed tunnel before management api becomes visible, got %#v", preVisible.Server.Tunnels)
-	}
-	if preVisible.Server.Tunnels[0].FinalStatus != "异常" || !strings.Contains(preVisible.Server.Tunnels[0].RuntimeIssue, "端口冲突") {
-		t.Fatalf("expected initial scan to finish before management api opens, got %#v", preVisible.Server.Tunnels[0])
-	}
-
-	if !controller.Release("startup.management_api.before_open", 1) {
-		t.Fatal("release management_api.before_open barrier failed")
-	}
-	waitForHookHit(t, controller, "startup.management_api.after_open", 1)
-
-	payload := waitForAuthorizedJSON(
-		t,
-		"http://"+net.JoinHostPort("127.0.0.1", strconv.Itoa(managementPort))+"/api/v1/tunnels",
-		token,
-	)
-	items, ok := payload["items"].([]any)
-	if !ok || len(items) != 1 {
-		t.Fatalf("unexpected tunnel payload: %#v", payload)
-	}
-	item, ok := items[0].(map[string]any)
-	if !ok {
-		t.Fatalf("unexpected tunnel item payload: %#v", items[0])
-	}
-	if item["status"] != "异常" {
-		t.Fatalf("expected first visible tunnel status to already be 异常, got %#v", item)
-	}
-	reason, _ := item["status_reason"].(string)
-	if !strings.Contains(reason, "端口冲突") {
-		t.Fatalf("expected first visible tunnel reason to contain port conflict, got %#v", item)
 	}
 }
 
@@ -485,9 +328,7 @@ func expectAppState(expected sharedtestsupport.AppObservedState) scenariotest.In
 			Expected: fmt.Sprintf("%+v", expected),
 			Actual:   fmt.Sprintf("%+v", actual),
 			Fields: []string{
-				"app.initial_runtime_scan_done",
 				"app.control_listener_open",
-				"app.login_gate_open",
 				"app.management_api_visible",
 			},
 		}}

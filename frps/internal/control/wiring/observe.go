@@ -13,7 +13,6 @@ func (s *Server) ObserveState() testsupport.ServerObservedState {
 	}
 
 	s.mu.Lock()
-	initialRuntimeScanDone := s.initialRuntimeScanDone
 	controlListenerOpen := s.controlListenerOpen
 	s.mu.Unlock()
 
@@ -24,8 +23,7 @@ func (s *Server) ObserveState() testsupport.ServerObservedState {
 
 	return controlobserve.Build(controlobserve.Input{
 		Lifecycle: controlobserve.LifecycleSnapshot{
-			InitialRuntimeScanDone: initialRuntimeScanDone,
-			ControlListenerOpen:    controlListenerOpen,
+			ControlListenerOpen: controlListenerOpen,
 		},
 		GroupSlots:    supervisorSnapshot.groupSlots,
 		Sessions:      supervisorSnapshot.sessions,

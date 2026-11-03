@@ -25,7 +25,7 @@ function statusType(group: ProxyGroup): 'success' | 'info' | 'danger' {
     </div>
 
     <p
-      v-if="group.status_reason && (group.status === '异常' || group.status === '冲突')"
+      v-if="group.status_reason && group.status === '异常'"
       class="status-reason"
     >
       {{ group.status_reason }}

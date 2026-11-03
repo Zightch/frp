@@ -201,6 +201,17 @@ function normalizeCertificateUsages(
 
 // --- Auth API ---
 
+export interface SystemInfo {
+  pid: number
+  version: string
+  started_at: string
+  uptime_seconds: number
+}
+
+export const systemApi = {
+  info: () => request<SystemInfo>('/system/info')
+}
+
 export const authApi = {
   state: () => request<{ initialized: boolean; authenticated: boolean; expires_at?: string }>('/auth/state'),
 

@@ -24,7 +24,6 @@ type (
 var ErrGroupNotFound = controlrepo.ErrGroupNotFound
 
 const (
-	BindKindRuntimeProbe = controlbind.BindKindRuntimeProbe
 	BindKindRuntimeStart = controlbind.BindKindRuntimeStart
 )
 

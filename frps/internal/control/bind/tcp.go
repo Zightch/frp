@@ -19,7 +19,6 @@ type ListenKey struct {
 type BindKind string
 
 const (
-	BindKindRuntimeProbe BindKind = "runtime_probe"
 	BindKindRuntimeStart BindKind = "runtime_start"
 )
 

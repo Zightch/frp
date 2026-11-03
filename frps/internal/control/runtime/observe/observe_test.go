@@ -85,8 +85,7 @@ func TestBuildProjectsAndSortsConstructedState(t *testing.T) {
 
 	state := Build(Input{
 		Lifecycle: LifecycleSnapshot{
-			InitialRuntimeScanDone: true,
-			ControlListenerOpen:    true,
+			ControlListenerOpen: true,
 		},
 		GroupSlots:    map[int64]uint64{2: 20, 1: 10},
 		Sessions:      sessions,
@@ -94,7 +93,7 @@ func TestBuildProjectsAndSortsConstructedState(t *testing.T) {
 		RuntimeIssues: map[int64]string{2: `生效 IP "127.0.0.2" 当前不存在于本机，无法启动监听`},
 	})
 
-	if !state.LoginGateOpen || len(state.GroupSlots) != 2 {
+	if !state.ControlListenerOpen || len(state.GroupSlots) != 2 {
 		t.Fatalf("unexpected lifecycle projection: %#v", state)
 	}
 	if len(state.Sessions) != 2 || state.Sessions[0].GroupID != 1 || state.Sessions[1].GroupID != 2 {
@@ -103,11 +102,11 @@ func TestBuildProjectsAndSortsConstructedState(t *testing.T) {
 	if len(state.Tunnels) != 5 {
 		t.Fatalf("expected all tunnels to be projected, got %#v", state.Tunnels)
 	}
-	assertTunnel(t, state.Tunnels[0], 1, 1, false, "", "启用")
-	assertTunnel(t, state.Tunnels[1], 1, 2, false, "effective_ip_not_local", "异常")
-	assertTunnel(t, state.Tunnels[2], 1, 3, false, "", "禁用")
-	assertTunnel(t, state.Tunnels[3], 1, 4, true, "", "冲突")
-	assertTunnel(t, state.Tunnels[4], 2, 9, true, "", "冲突")
+	assertTunnel(t, state.Tunnels[0], 1, 1, "", "启用")
+	assertTunnel(t, state.Tunnels[1], 1, 2, "effective_ip_not_local", "异常")
+	assertTunnel(t, state.Tunnels[2], 1, 3, "", "禁用")
+	assertTunnel(t, state.Tunnels[3], 1, 4, "", "启用")
+	assertTunnel(t, state.Tunnels[4], 2, 9, "", "启用")
 	if len(state.Listeners) != 2 || state.Listeners[0].GroupID != 1 || state.Listeners[1].GroupID != 2 {
 		t.Fatalf("listeners were not projected and sorted: %#v", state.Listeners)
 	}
@@ -147,11 +146,10 @@ func tunnel(id uint32, proto uint8, port uint16, enabled bool) protocol.TunnelEn
 	return entry
 }
 
-func assertTunnel(t *testing.T, tunnel testsupport.TunnelObservedState, groupID int64, tunnelID uint32, staticConflict bool, runtimeKind, finalStatus string) {
+func assertTunnel(t *testing.T, tunnel testsupport.TunnelObservedState, groupID int64, tunnelID uint32, runtimeKind, finalStatus string) {
 	t.Helper()
 	if tunnel.GroupID != groupID ||
 		tunnel.TunnelID != tunnelID ||
-		tunnel.StaticConflict != staticConflict ||
 		tunnel.RuntimeKind != runtimeKind ||
 		tunnel.FinalStatus != finalStatus {
 		t.Fatalf("unexpected tunnel projection: %#v", tunnel)

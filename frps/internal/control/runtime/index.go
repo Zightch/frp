@@ -171,7 +171,7 @@ func (s RuntimeSnapshotIndex) SelectNonListeningEnabledTunnels(group GroupRuntim
 }
 
 // SelectTunnels returns tunnel targets for the given groups.
-func (s RuntimeSnapshotIndex) SelectTunnels(groups []GroupRuntime, runtimeIssues map[int64]string, staticConflictIDs map[int64]struct{}, statusFn func(protocol.TunnelEntry, bool, string) (string, string), kindFn func(string) string) []RuntimeTunnelTarget {
+func (s RuntimeSnapshotIndex) SelectTunnels(groups []GroupRuntime, runtimeIssues map[int64]string, statusFn func(protocol.TunnelEntry, string) (string, string), kindFn func(string) string) []RuntimeTunnelTarget {
 	targets := make([]RuntimeTunnelTarget, 0)
 	for _, group := range groups {
 		session, hasSession := s.Session(group.ID)
@@ -185,19 +185,14 @@ func (s RuntimeSnapshotIndex) SelectTunnels(groups []GroupRuntime, runtimeIssues
 			}
 
 			runtimeReason := strings.TrimSpace(runtimeIssues[int64(tunnel.TunnelID)])
-			staticConflict := false
-			if _, ok := staticConflictIDs[int64(tunnel.TunnelID)]; ok {
-				staticConflict = true
-			}
 
 			target := RuntimeTunnelTarget{
-				ID:             targetID,
-				Tunnel:         tunnel,
-				StaticConflict: staticConflict,
-				RuntimeIssue:   runtimeReason,
-				RuntimeKind:    kindFn(runtimeReason),
+				ID:           targetID,
+				Tunnel:       tunnel,
+				RuntimeIssue: runtimeReason,
+				RuntimeKind:  kindFn(runtimeReason),
 			}
-			target.FinalStatus, target.FinalReason = statusFn(tunnel, staticConflict, runtimeReason)
+			target.FinalStatus, target.FinalReason = statusFn(tunnel, runtimeReason)
 
 			if hasSession {
 				target.Listeners = append(target.Listeners, session.ListenersByTunnel[tunnel.TunnelID]...)
@@ -303,13 +298,12 @@ func (t RuntimeSessionTarget) ObservedConnections() []testsupport.ConnectionObse
 // ObservedState returns the observed state for the tunnel target.
 func (t RuntimeTunnelTarget) ObservedState() testsupport.TunnelObservedState {
 	return testsupport.TunnelObservedState{
-		GroupID:        t.ID.GroupID,
-		TunnelID:       t.ID.TunnelID,
-		StaticConflict: t.StaticConflict,
-		RuntimeIssue:   t.RuntimeIssue,
-		RuntimeKind:    t.RuntimeKind,
-		FinalStatus:    t.FinalStatus,
-		FinalReason:    t.FinalReason,
+		GroupID:      t.ID.GroupID,
+		TunnelID:     t.ID.TunnelID,
+		RuntimeIssue: t.RuntimeIssue,
+		RuntimeKind:  t.RuntimeKind,
+		FinalStatus:  t.FinalStatus,
+		FinalReason:  t.FinalReason,
 	}
 }
 

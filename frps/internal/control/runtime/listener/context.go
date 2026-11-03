@@ -25,15 +25,6 @@ func NewTunnelRuntimeStartContext(groupID int64, configVersion uint64, tunnel pr
 	}
 }
 
-func NewTunnelRuntimeProbeContext(groupID int64, tunnel protocol.TunnelEntry, bindIP string) TunnelListenerOperationContext {
-	return TunnelListenerOperationContext{
-		GroupID: groupID,
-		Tunnel:  tunnel,
-		BindIP:  bindIP,
-		Kind:    controlbind.BindKindRuntimeProbe,
-	}
-}
-
 func (c TunnelListenerOperationContext) RemotePortCount() int {
 	return int(c.Tunnel.RemoteEnd-c.Tunnel.RemoteStart) + 1
 }

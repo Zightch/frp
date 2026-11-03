@@ -16,10 +16,8 @@ const (
 )
 
 type AppObservedState struct {
-	InitialRuntimeScanDone bool
-	ControlListenerOpen    bool
-	LoginGateOpen          bool
-	ManagementAPIVisible   bool
+	ControlListenerOpen  bool
+	ManagementAPIVisible bool
 }
 
 type PendingConfigObservedState struct {
@@ -47,13 +45,12 @@ type SessionObservedState struct {
 }
 
 type TunnelObservedState struct {
-	GroupID        int64
-	TunnelID       uint32
-	StaticConflict bool
-	RuntimeIssue   string
-	RuntimeKind    string
-	FinalStatus    string
-	FinalReason    string
+	GroupID      int64
+	TunnelID     uint32
+	RuntimeIssue string
+	RuntimeKind  string
+	FinalStatus  string
+	FinalReason  string
 }
 
 type AttachedListenerObservedState struct {
@@ -90,10 +87,8 @@ type ConnectionObservedState struct {
 }
 
 type ServerObservedState struct {
-	InitialRuntimeScanDone bool
-	ControlListenerOpen    bool
-	LoginGateOpen          bool
-	GroupSlots             map[int64]uint64
+	ControlListenerOpen bool
+	GroupSlots          map[int64]uint64
 	Sessions               []SessionObservedState
 	Tunnels                []TunnelObservedState
 	Listeners              []AttachedListenerObservedState

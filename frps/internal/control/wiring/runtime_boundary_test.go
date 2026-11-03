@@ -250,7 +250,6 @@ func TestRuntimeSnapshotIndexBuildsSessionTunnelAndConnectionTargets(t *testing.
 	targetTunnels := viewIndex.SelectTunnels(
 		[]GroupRuntime{group},
 		map[int64]string{8: "bind failed"},
-		map[int64]struct{}{7: {}},
 		controlobserve.TunnelStatus,
 		controlobserve.RuntimeIssueKind,
 	)
@@ -269,7 +268,7 @@ func TestRuntimeSnapshotIndexBuildsSessionTunnelAndConnectionTargets(t *testing.
 		}
 	}
 
-	if activeTunnelTarget.ID.SessionID != session.ID || !activeTunnelTarget.StaticConflict || len(activeTunnelTarget.Listeners) != 1 {
+	if activeTunnelTarget.ID.SessionID != session.ID || len(activeTunnelTarget.Listeners) != 1 {
 		t.Fatalf("unexpected active tunnel target: %#v", activeTunnelTarget)
 	}
 	if missingTunnelTarget.ID.SessionID != session.ID || missingTunnelTarget.RuntimeIssue != "bind failed" || len(missingTunnelTarget.MissingPorts) != 1 || missingTunnelTarget.MissingPorts[0] != missingPort {

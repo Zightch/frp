@@ -43,9 +43,7 @@ func TestRunnerRecordsObservationsAndTrace(t *testing.T) {
 		Observe: func() sharedtestsupport.ObservedState {
 			return sharedtestsupport.ObservedState{
 				App: sharedtestsupport.AppObservedState{
-					InitialRuntimeScanDone: true,
-					ControlListenerOpen:    true,
-					LoginGateOpen:          true,
+					ControlListenerOpen: true,
 				},
 			}
 		},
@@ -58,13 +56,10 @@ func TestRunnerRecordsObservationsAndTrace(t *testing.T) {
 			{
 				Name:    "wait-and-observe",
 				Actor:   "frps",
-				WaitFor: []BarrierRef{{Point: "startup.initial_scan.after_full_scan", HitIndex: 1}},
-				Release: []BarrierRef{{Point: "startup.initial_scan.after_full_scan", HitIndex: 1}},
+				WaitFor: []BarrierRef{{Point: "startup.control_listener.after_open", HitIndex: 1}},
+				Release: []BarrierRef{{Point: "startup.control_listener.after_open", HitIndex: 1}},
 				Advance: time.Second,
-				Observe: "after-initial-scan",
-				Assert: []InvariantFunc{
-					sharedtestsupport.CheckStartupGate,
-				},
+				Observe: "after-control-open",
 			},
 		},
 	})

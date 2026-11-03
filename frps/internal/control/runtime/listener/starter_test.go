@@ -4,7 +4,6 @@ import (
 	"context"
 	"crypto/tls"
 	"errors"
-	"strings"
 	"testing"
 
 	controlbind "github.com/zightch/frp/frps/internal/control/bind"
@@ -269,32 +268,5 @@ func TestStarterLoadsTCPListenerTLSBeforeBind(t *testing.T) {
 	}
 	if calls := factory.Calls(); len(calls) != 0 {
 		t.Fatalf("expected no bind before tls config success, got %#v", calls)
-	}
-}
-
-func TestProbeTunnelRuntimeIssueUsesStarter(t *testing.T) {
-	factory := controlbind.NewScriptedListenerFactory()
-	factory.SetExternallyOccupied(controlbind.ListenKey{
-		Protocol: "tcp",
-		IP:       "127.0.0.1",
-		Port:     7001,
-	}, true)
-	starter := NewStarter(StarterOptions{Factory: factory})
-
-	tunnel := protocol.TunnelEntry{
-		TunnelID:    7,
-		Protocol:    protocol.ProtocolTCP,
-		TunnelFlags: protocol.TunnelFlagEnabled,
-		RemoteStart: 7001,
-		RemoteEnd:   7001,
-	}
-
-	reason := ProbeTunnelRuntimeIssue(starter, 1, "127.0.0.1", tunnel)
-	if !strings.Contains(reason, "端口冲突") {
-		t.Fatalf("unexpected runtime issue reason: %q", reason)
-	}
-	calls := factory.Calls()
-	if len(calls) != 1 || calls[0].Bind.Kind != controlbind.BindKindRuntimeProbe {
-		t.Fatalf("expected one runtime probe call, got %#v", calls)
 	}
 }

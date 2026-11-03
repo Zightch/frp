@@ -153,15 +153,14 @@ type RuntimeConnectionTargetID struct {
 
 // RuntimeTunnelTarget 定义运行时隧道目标
 type RuntimeTunnelTarget struct {
-	ID             RuntimeTunnelTargetID
-	Tunnel         protocol.TunnelEntry
-	StaticConflict bool
-	RuntimeIssue   string
-	RuntimeKind    string
-	FinalStatus    string
-	FinalReason    string
-	Listeners      []RuntimeListenerTarget
-	MissingPorts   []uint16
+	ID           RuntimeTunnelTargetID
+	Tunnel       protocol.TunnelEntry
+	RuntimeIssue string
+	RuntimeKind  string
+	FinalStatus  string
+	FinalReason  string
+	Listeners    []RuntimeListenerTarget
+	MissingPorts []uint16
 }
 
 // RuntimeObservedConfig 定义运行时观察到的配置
@@ -195,11 +194,9 @@ type SessionRuntimeStartPlan struct {
 	TargetTunnels       []protocol.TunnelEntry
 	BindIP              string
 	BindErr             error
-	ConflictIssues      map[uint32]string
 }
 
 // 常量定义
 const (
-	BindKindRuntimeProbe = controlbind.BindKindRuntimeProbe
 	BindKindRuntimeStart = controlbind.BindKindRuntimeStart
 )

@@ -7,8 +7,6 @@ import (
 	"errors"
 	"io"
 	"log/slog"
-	"net"
-	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -421,96 +419,6 @@ func TestServerScenarioScanReusesFreshNetworkSnapshotBeforeRecoveryPush(t *testi
 	}
 }
 
-func TestServerScenarioShutdownDuringInitialRuntimeScanDoesNotOpenControlListenerAfterRelease(t *testing.T) {
-	host := mustParseTestHost(t, "127.0.0.1")
-
-	controlPort := freeTCPPort(t)
-	remotePort := freeTCPPortExcept(t, controlPort)
-	repo := &blockingRepository{
-		group: GroupRuntime{
-			ID:          1,
-			Name:        "group-a",
-			Enabled:     true,
-			EffectiveIP: "127.0.0.1",
-			Snapshot: ConfigSnapshot{
-				Tunnels: []protocol.TunnelEntry{
-					{
-						TunnelID:    7,
-						Protocol:    protocol.ProtocolTCP,
-						TunnelFlags: protocol.TunnelFlagEnabled,
-						RemoteStart: uint16(remotePort),
-						RemoteEnd:   uint16(remotePort),
-						LocalHost:   host,
-						LocalStart:  22,
-						LocalEnd:    22,
-					},
-				},
-			},
-		},
-		loadAllStarted: make(chan struct{}, 1),
-		allowLoadAll:   make(chan struct{}),
-	}
-
-	server := NewServer(
-		Options{
-			Addr:            net.JoinHostPort("127.0.0.1", strconv.Itoa(controlPort)),
-			Repository:      repo,
-			Network:         staticSnapshotReader{snapshot: localIPv4Snapshot("127.0.0.1")},
-			Timeouts: testTimeouts(withRuntimeScanPoll(time.Hour)),
-		},
-		slog.New(slog.NewTextHandler(io.Discard, nil)),
-		"test-server",
-	)
-
-	serveDone := make(chan error, 1)
-	go func() {
-		serveDone <- server.ListenAndServe(context.Background())
-	}()
-
-	select {
-	case <-repo.loadAllStarted:
-	case <-time.After(2 * time.Second):
-		t.Fatal("initial runtime scan did not start")
-	}
-
-	shutdownCtx, shutdownCancel := context.WithTimeout(context.Background(), time.Second)
-	defer shutdownCancel()
-	shutdownDone := make(chan error, 1)
-	go func() {
-		shutdownDone <- server.Shutdown(shutdownCtx)
-	}()
-
-	select {
-	case err := <-shutdownDone:
-		if err != nil {
-			t.Fatalf("shutdown during initial scan failed: %v", err)
-		}
-	case <-time.After(time.Second):
-		t.Fatal("shutdown during initial scan did not return")
-	}
-
-	close(repo.allowLoadAll)
-
-	select {
-	case err := <-serveDone:
-		if err != nil {
-			t.Fatalf("listen and serve returned error after shutdown during initial scan: %v", err)
-		}
-	case <-time.After(2 * time.Second):
-		t.Fatal("listen and serve did not exit after shutdown during initial scan")
-	}
-
-	if conn, err := net.DialTimeout("tcp", net.JoinHostPort("127.0.0.1", strconv.Itoa(controlPort)), 100*time.Millisecond); err == nil {
-		_ = conn.Close()
-		t.Fatal("expected control listener to stay closed after shutdown during initial scan")
-	}
-
-	observed := server.ObserveState()
-	if observed.ControlListenerOpen || observed.LoginGateOpen {
-		t.Fatalf("expected control listener and login gate to stay closed after shutdown, got %#v", observed)
-	}
-}
-
 func TestServerScenarioShutdownWhileScanRecoveryBindBlockedLeavesNoListenerLeak(t *testing.T) {
 	tokenID, tokenHash := fixedTestToken()
 	host := mustParseTestHost(t, "127.0.0.1")
@@ -577,7 +485,6 @@ func TestServerScenarioShutdownWhileScanRecoveryBindBlockedLeavesNoListenerLeak(
 
 	controller := testhooks.NewController()
 	controller.AddBarrier("control.listener.before_bind", 1)
-	controller.AddBarrier("control.listener.before_bind", 2)
 	restoreHooks := testhooks.Install(controller)
 	defer restoreHooks()
 
@@ -587,17 +494,9 @@ func TestServerScenarioShutdownWhileScanRecoveryBindBlockedLeavesNoListenerLeak(
 		scanDone <- server.scanNonListeningTunnelRuntimeIssues(context.Background())
 	}()
 
-	probeHit := waitForTestHookHit(t, controller, "control.listener.before_bind", 1)
-	if got := probeHit.Fields["kind"]; got != "runtime_probe" {
-		t.Fatalf("expected first recovery bind to be runtime_probe, got %#v", probeHit.Fields)
-	}
-	if !controller.Release("control.listener.before_bind", 1) {
-		t.Fatal("release runtime_probe barrier failed")
-	}
-
-	startHit := waitForTestHookHit(t, controller, "control.listener.before_bind", 2)
+	startHit := waitForTestHookHit(t, controller, "control.listener.before_bind", 1)
 	if got := startHit.Fields["kind"]; got != "runtime_start" {
-		t.Fatalf("expected second recovery bind to be runtime_start, got %#v", startHit.Fields)
+		t.Fatalf("expected recovery bind to be runtime_start, got %#v", startHit.Fields)
 	}
 
 	shutdownCtx, shutdownCancel := context.WithTimeout(context.Background(), 2*time.Second)
@@ -607,7 +506,7 @@ func TestServerScenarioShutdownWhileScanRecoveryBindBlockedLeavesNoListenerLeak(
 		shutdownDone <- server.Shutdown(shutdownCtx)
 	}()
 
-	if !controller.Release("control.listener.before_bind", 2) {
+	if !controller.Release("control.listener.before_bind", 1) {
 		t.Fatal("release runtime_start barrier failed")
 	}
 

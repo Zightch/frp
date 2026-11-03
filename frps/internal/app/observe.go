@@ -10,9 +10,7 @@ func (a *App) ObserveState() testsupport.ObservedState {
 	var state testsupport.ObservedState
 	if a.control != nil {
 		state.Server = a.control.ObserveState()
-		state.App.InitialRuntimeScanDone = state.Server.InitialRuntimeScanDone
 		state.App.ControlListenerOpen = state.Server.ControlListenerOpen
-		state.App.LoginGateOpen = state.Server.LoginGateOpen
 	}
 	if a.api != nil {
 		state.App.ManagementAPIVisible = a.api.Visible()

@@ -1,13 +1,21 @@
 <script setup lang="ts">
-import { ref } from 'vue'
+import { onMounted, ref } from 'vue'
 import { RouterView, useRouter } from 'vue-router'
-import { authApi } from '@/api'
+import { authApi, systemApi } from '@/api'
 import { ElMessage } from 'element-plus'
 import { useMobile } from '@/composables/useMobile'
 
 const router = useRouter()
 const { isMobile } = useMobile()
 const drawerVisible = ref(false)
+const processID = ref<number | null>(null)
+
+onMounted(async () => {
+  const result = await systemApi.info()
+  if (result.data) {
+    processID.value = result.data.pid
+  }
+})
 
 async function handleLogout() {
   const result = await authApi.logout()
@@ -29,7 +37,10 @@ function handleMenuSelect() {
 <template>
   <el-container :class="['main-layout', { 'main-layout-mobile': isMobile }]">
     <el-header class="main-header">
-      <span class="header-title">frps</span>
+      <span class="header-title">
+        frps
+        <span v-if="processID !== null" class="header-pid">pid: {{ processID }}</span>
+      </span>
 
       <!-- Mobile menu toggle -->
       <el-button v-if="isMobile" text class="menu-toggle" title="打开导航" aria-label="打开导航" @click="drawerVisible = true">
@@ -133,6 +144,13 @@ function handleMenuSelect() {
   font-size: 16px;
   font-weight: 600;
   color: var(--el-text-color-primary);
+}
+
+.header-pid {
+  margin-left: var(--spacing-sm);
+  font-size: 12px;
+  font-weight: 400;
+  color: var(--el-text-color-secondary);
 }
 
 .menu-toggle {

@@ -17,9 +17,9 @@ func TestCreateTunnelRejectsInvalidInputMatrix(t *testing.T) {
 
 	server, err := NewServer(
 		Options{
-			Addr:              "127.0.0.1:7080",
-			
-			Store:             store,
+			Addr: "127.0.0.1:7080",
+
+			Store: store,
 			Network: staticSnapshotReader{
 				snapshot: system.Snapshot{
 					AvailableIPs: []system.IPAddress{
@@ -214,15 +214,15 @@ func TestCreateTunnelRejectsInvalidInputMatrix(t *testing.T) {
 	}
 }
 
-func TestTunnelStatusesDisableCombinationsDoNotParticipateInConflicts(t *testing.T) {
+func TestTunnelStatusesDisableCombinationsDeriveFromConfig(t *testing.T) {
 	store := newTestStore(t)
 	manager := newTestAuthManager(t, true)
 
 	server, err := NewServer(
 		Options{
-			Addr:              "127.0.0.1:7080",
-			
-			Store:             store,
+			Addr: "127.0.0.1:7080",
+
+			Store: store,
 			Network: staticSnapshotReader{
 				snapshot: system.Snapshot{
 					AvailableIPs: []system.IPAddress{
@@ -281,7 +281,7 @@ func TestTunnelStatusesDisableCombinationsDoNotParticipateInConflicts(t *testing
 		t.Fatalf("unexpected healthy status: %#v", statuses["healthy"])
 	}
 	if statuses["healthy"]["status_reason"] != nil {
-		t.Fatalf("expected healthy tunnel to stay conflict-free, got %#v", statuses["healthy"])
+		t.Fatalf("expected healthy tunnel to stay enabled without a reason, got %#v", statuses["healthy"])
 	}
 }
 
@@ -291,10 +291,10 @@ func TestRatePolicyRejectsInvalidInputMatrix(t *testing.T) {
 
 	server, err := NewServer(
 		Options{
-			Addr:              "127.0.0.1:7080",
-			
-			Store:             store,
-			Auth:              manager,
+			Addr: "127.0.0.1:7080",
+
+			Store: store,
+			Auth:  manager,
 		},
 		slog.New(slog.NewTextHandler(io.Discard, nil)),
 		"test",
@@ -375,9 +375,9 @@ func TestUpdateBoundTunnelToRangeRequiresUnbind(t *testing.T) {
 
 	server, err := NewServer(
 		Options{
-			Addr:              "127.0.0.1:7080",
-			
-			Store:             store,
+			Addr: "127.0.0.1:7080",
+
+			Store: store,
 			Network: staticSnapshotReader{
 				snapshot: system.Snapshot{
 					AvailableIPs: []system.IPAddress{

@@ -1094,7 +1094,7 @@ function handleMobileDeleteTunnel(...args: unknown[]) {
                 <el-table-column label="状态" width="80" align="center">
                   <template #default="{ row }">
                     <el-tooltip
-                      v-if="(row.status === '冲突' || row.status === '异常') && row.status_reason"
+                      v-if="row.status === '异常' && row.status_reason"
                       :content="row.status_reason"
                       placement="top"
                     >

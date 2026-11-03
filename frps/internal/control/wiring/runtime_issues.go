@@ -1,7 +1,6 @@
 package wiring
 
 import (
-	controlruntime "github.com/zightch/frp/frps/internal/control/runtime"
 	"github.com/zightch/frp/frps/pkg/protocol"
 )
 
@@ -40,21 +39,10 @@ func (s *Server) clearUnknownTunnelRuntimeIssues(knownTunnelIDs map[int64]struct
 	s.runtimeIssues.ClearUnknown(knownTunnelIDs)
 }
 
-func (s *Server) applyScannedTunnelRuntimeIssues(snapshot ConfigSnapshot, staticConflictIDs map[int64]struct{}, issues map[uint32]string, preserved map[uint32]struct{}) {
-	if s == nil || s.runtimeIssues == nil {
-		return
-	}
-	s.runtimeIssues.ApplyScanResult(snapshot, staticConflictIDs, issues, preserved)
-}
-
 func (s *Server) RecordTunnelRuntimeIssueForConfig(tunnelID uint32, configVersion uint64, reason string) {
 	s.recordTunnelRuntimeIssueForConfig(tunnelID, configVersion, reason)
 }
 
 func (s *Server) ClearUnknownTunnelRuntimeIssues(knownTunnelIDs map[int64]struct{}) {
 	s.clearUnknownTunnelRuntimeIssues(knownTunnelIDs)
-}
-
-func (s *Server) ApplyScannedTunnelRuntimeIssues(snapshot controlruntime.ConfigSnapshot, staticConflictIDs map[int64]struct{}, issues map[uint32]string, preserved map[uint32]struct{}) {
-	s.applyScannedTunnelRuntimeIssues(snapshot, staticConflictIDs, issues, preserved)
 }

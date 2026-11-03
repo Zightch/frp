@@ -12,11 +12,11 @@
 
 测试前默认先准备以下能力：
 
-- 关键路径测试钩子：首轮扫描完成、控制端口开放、管理 API 首次可见、`config.push`、`pending config`、`config.ack`、listener freeze/close/bind、runtime scan、session shutdown、本机网络快照刷新等位置要能被测试明确卡住和放行。
+- 关键路径测试钩子：控制端口开放、管理 API 首次可见、`config.push`、`pending config`、`config.ack`、listener freeze/close/bind、runtime scan、session shutdown、本机网络快照刷新等位置要能被测试明确卡住和放行。
 - 确定性并发编排：竞争态测试默认使用 barrier/hook 编排交错顺序，不以 `sleep` 或“多跑几次”作为主手段。
 - 可控时钟：轮询周期、超时、重试、心跳等等待逻辑优先用 fake clock / manual ticker 驱动。
 - 可控注入：listener/bind、网络快照、传输层、session 行为要能脚本化制造占用、释放、断线、重连、重复 ack、晚到 ack、乱序 ack、地址抖动等场景。
-- 不变量断言：优先断言状态机结果；对当前端口冲突与热更新链路，至少包括“首轮扫描完成前不可登录”“任一时刻最多一个有效 pending config”“旧 session 晚到消息不能污染新 session”“静态 `冲突` 优先于 runtime `异常`”“空配置恢复必须先补推完整快照再恢复 listener”。
+- 不变量断言：优先断言状态机结果；对当前监听重试与热更新链路，至少包括“任一时刻最多一个有效 pending config”“旧 session 晚到消息不能污染新 session”“空配置恢复必须先补推完整快照再恢复 listener”“未监听隧道在外部占用解除后按巡检退避恢复监听”。
 
 测试时禁止把以下方式当作主验证：
 
@@ -57,7 +57,7 @@ barrier 语义统一为“双边握手 + 明确放行”：
 
 当前必须优先落 hook 的边界点如下：
 
-- 首轮扫描开始、首轮扫描完成但尚未发布 `initialRuntimeScanDone`、管理 API 首次可见前、控制端口开放前后。
+- 管理 API 首次可见前、控制端口开放前后、运行态巡检决定重试某个隧道前。
 - 首次登录保留 group slot 后、`config.push` 写出前、客户端应用快照后但 `config.ack` 写出前、服务端接受 `config.ack` 后但 listener 启动前。
 - `RefreshGroup()` 拿到活动 session 后、冻结旧 runtime 后、决定下发空配置或完整配置前。
 - 未监听轮询决定“直接补 listener”还是“补推完整快照”前。
@@ -118,7 +118,7 @@ manual clock / scheduler 的时间语义固定如下：
 - 所有写入协议或运行时状态的时间戳都必须来自同一个 `clock.Now()`，包括 `config.generated_at`、`config.ack.applied_at`、heartbeat 时间戳、UDP `lastActive`、网络快照 `captured_at` 等，避免测试里一半是手动时间、一半是真实墙钟。
 - 需要超时 `context` 的路径，禁止继续直接调用 `context.WithTimeout`；改为走 clock-aware helper 或 scheduler 包装，让测试可在手动时间下触发超时。
 
-当前与端口冲突检查、热更新和会话恢复直接相关的落点如下：
+当前与监听重试、热更新和会话恢复直接相关的落点如下：
 
 - `frps/internal/control/runtime/scan.go` 与 `frps/internal/control/wiring/runtime_scan_adapter.go`：runtime scan 轮询通过 scheduler 推进，这是“未监听 tunnel 轮询恢复”最直接的时间入口。
 - `frps/internal/system/network_snapshot.go`：`poll()` 的本机快照刷新周期切到同一套 scheduler，后续 `effective_ip` 变化、非法地址恢复、地址抖动场景都依赖它可手动推进。
@@ -143,13 +143,13 @@ manual clock / scheduler 的时间语义固定如下：
 
 验收口径固定如下：
 
-- 端口冲突检查、未监听 tunnel 轮询恢复、首轮扫描后放行登录、`effective_ip` 变化恢复、会话 heartbeat / backoff 这几类路径，后续测试都应能在 manual 时间下推进，不再依赖真实秒级等待。
+- 未监听 tunnel 巡检重试、`effective_ip` 变化恢复、会话 heartbeat / backoff 这几类路径，后续测试都应能在 manual 时间下推进，不再依赖真实秒级等待。
 - 如果某个场景仍然必须依赖真实时间，先判断是缺少 clock seam、缺少 fake transport、还是缺少 fake listener；补前置基建，不允许直接把 `sleep` 塞回测试。
 - 生产构建默认不暴露任何“手动推进时间”的入口；manual clock / scheduler 只作为测试注入实现存在。
 
 ## 5. listener 故障注入骨架
 
-listener 相关测试统一按“正式启动路径和 runtime probe 路径共用同一套 bind seam”设计，避免一边 fake、一边还残留真实 `net.Listen`：
+listener 相关测试统一按“正式启动路径共用一套 bind seam”设计，避免一边 fake、一边还残留真实 `net.Listen`：
 
 - `frps/internal/control/runtime/listener/*`、`frps/internal/control/bind/*` 和 `frps/internal/control/runtime/scan.go` 共用注入的 listener factory / binder。
 - 第一版注入点至少同时覆盖：
@@ -157,12 +157,12 @@ listener 相关测试统一按“正式启动路径和 runtime probe 路径共�
   - UDP `ResolveUDPAddr + ListenUDP`
   - `Close`
   - “端口当前是否已被本进程或外部占用”的判断结果
-- 这样正式 listener 启动、轮询探测、freeze 后 close、shutdown 清理、恢复时重绑，才会共享同一套故障脚本和同一套资源视图，不会出现“探测结果和实际启动结果来自两套世界”的假阳性。
+- 这样正式 listener 启动、巡检重试、freeze 后 close、shutdown 清理、恢复时重绑，才会共享同一套故障脚本和同一套资源视图，不会出现“脚本结果和实际启动结果来自两套世界”的假阳性。
 
 第一版边界建议固定为“两层实现”：
 
 - real impl：只是对 `net.Listen`、`net.ResolveUDPAddr`、`net.ListenUDP`、真实 listener `Close()` 的薄封装，不额外改变当前生产行为。
-- fake impl：维护一份测试内的“监听资源账本”，按脚本决定每次 bind / close / probe 的返回结果，并能精确记录资源何时真正释放。
+- fake impl：维护一份测试内的“监听资源账本”，按脚本决定每次 bind / close 的返回结果，并能精确记录资源何时真正释放。
 - 业务代码只依赖稳定接口，不感知 fake 细节；测试代码只通过脚本和观测接口控制 fake，不直接改内部 map。
 
 第一版 listener seam 至少要能表达以下信息：
@@ -177,13 +177,12 @@ type ListenKey struct {
 type BindKind string
 
 const (
-    BindKindRuntimeProbe BindKind = "runtime_probe"
     BindKindRuntimeStart BindKind = "runtime_start"
 )
 ```
 
-- `ListenKey` 作为统一资源键，正式启动和 runtime probe 都按同一维度占位。
-- `BindKind` 必须区分“探测性临时绑定”和“正式 listener 启动”，因为两者虽然共用同一资源空间，但测试里往往需要对两类路径下发不同故障脚本。
+- `ListenKey` 作为统一资源键，正式启动按协议、IP 和端口占位。
+- `BindKind` 当前只有正式的 listener 启动。
 - 对 range tunnel，不按整个区间一次性返回成功/失败；而是保留逐端口 bind 事件，才能稳定覆盖“第 N 个端口失败”“部分端口成功后回滚 close”。
 
 第一版脚本能力固定至少支持以下故障原语：
@@ -191,8 +190,7 @@ const (
 - 首次 bind 失败。
 - 第 `N` 次 bind 失败。
 - 指定 `groupID / tunnelID / configVersion / protocol / port` 失败。
-- probe 成功但正式 start 失败。
-- start 成功后，下一次 probe 看到“仍被占用”。
+- start 成功后，下一次 start 看到“仍被占用”。
 - 外部占用先存在，随后释放。
 - 释放后再次被外部占用。
 - `Close()` 调用已发起，但资源延迟到测试显式放行后才真正释放。
@@ -202,14 +200,14 @@ const (
 
 这些故障都必须是“脚本化稳定复现”，不是依赖真实系统端口抢占：
 
-- fake binder 提供按调用序列匹配的 rule/step 机制，测试可声明“第 1 次 probe 返回占用，第 2 次 probe 返回成功，第 1 次正式 bind 在端口 7001 失败”。
+- fake binder 提供按调用序列匹配的 rule/step 机制，测试可声明“第 1 次 bind 返回占用，第 2 次 bind 返回成功，第 3 次 bind 在端口 7001 失败”。
 - 对“占用后释放”“释放后复占”“close 晚到”这类场景，资源状态变化必须由测试显式推进，例如通过 `ReleaseClose(handleID)`、`SetOccupied(key, true/false)` 或等价脚本步骤完成，而不是靠真实 OS 何时回收 socket。
 - 这样快机器、慢机器、不同 `GOMAXPROCS` 下看到的仍是同一时序，不会出现“本机来不及撞上窗口，CI 又偶现”的情况。
 
 与现有 hook / barrier / manual scheduler 的配合方式固定如下：
 
 - hook/barrier 继续负责“卡在 bind 前后、attach 前后、freeze 后、close 前后”这些并发边界。
-- fake listener 负责“这一拍 bind / probe / close 到底成功、失败、还是延迟释放”。
+- fake listener 负责“这一拍 bind / close 到底成功、失败、还是延迟释放”。
 - manual scheduler 负责驱动轮询恢复、心跳、重试等时间推进；但 listener 资源状态本身不依赖真实时间自动变化，必须由测试显式脚本或 fake close 完成。
 - 若某个 listener 场景要同时覆盖“轮询推进 + 资源释放 + 热更新交错”，推荐顺序固定为：
   1. 先用 hook 卡住目标边界。
@@ -222,16 +220,14 @@ const (
 - `frps/internal/control/runtime/listener/*`
   - `StartTunnelListeners()`
   - `CloseStartedTunnelListeners()`
-  - `ProbeTunnelRuntimeIssue()`
 - `frps/internal/control/wiring/runtime_start_adapter.go`
   - `ensureTunnelListeners()`
   - `startTunnelListeners()`
 - `frps/internal/control/runtime/scan.go`
-  - `ScanGroupRuntimeIssues()`
   - `ScanNonListeningTunnelRuntimeIssues()`
-- `frps/internal/control/wiring/runtime_scan_adapter.go`
-  - `probeTunnelRuntimeIssue()`
-  - `recoverScannedActiveSessionTunnels()`
+  - `RecoverScannedActiveSessionTunnels()`
+- `frps/internal/control/runtime/retry.go`
+  - `TunnelRetryTracker`
 - `frps/internal/control/runtime/state/types.go`
   - `FreezeTunnelRuntime()`
   - `AllowTunnelRuntimeStart()`
@@ -240,22 +236,22 @@ const (
 
 其中职责边界固定如下：
 
-- `startTunnelListeners()` 和 `probeTunnelRuntimeIssue()` 只负责声明“我要按什么 key 绑定、这是 probe 还是 start”，不各自私下直接调用 `net.Listen`。
+- `startTunnelListeners()` 只负责声明“我要按什么 key 启动正式 listener”，不私下直接调用 `net.Listen`。
 - `CloseStartedTunnelListeners()` 统一经由注入 listener handle 关闭，不能一部分走 fake、一部分还直接 `.Close()` 真 listener。
 - `serveTunnelListener()` / `serveUDPTunnelListener()` 当前重点仍在 I/O；第一版 listener 故障注入不要求 fake 完整 accept/read 数据面，只要能稳定覆盖 bind/close 生命周期即可。
 
 必须直接可观测的测试态信息固定如下，后续测试不得只靠日志判断：
 
 - 当前哪些 `ListenKey` 处于已占用、待释放、已释放状态。
-- 每个占用的 owner 是 runtime probe、runtime start、还是外部占用。
+- 每个占用的 owner 是 runtime start 还是外部占用。
 - 每个 fake listener handle 的 `created / closeCalled / closeCompleted` 时序。
 - 指定 tunnel 当前已 attach 的 listener 数量、缺失的端口集合、最近一次失败原因。
-- 每次 bind/probe 命中的 rule、调用序号、返回错误和关联的 `groupID / tunnelID / configVersion`。
+- 每次 bind 命中的 rule、调用序号、返回错误和关联的 `groupID / tunnelID / configVersion`。
 
 第一版验收口径固定如下：
 
 - 能稳定制造“首次失败、第 `N` 次失败、部分 tunnel 失败、占用后释放、释放后复占、close 晚到、TCP/UDP 差异化失败”这些场景。
-- 同一份脚本下，`probeTunnelRuntimeIssue()` 与 `startTunnelListeners()` 观察到的是同一资源世界，不会一边判可用、一边又稳定绑定失败。
+- 同一份脚本下，巡检重试与 `startTunnelListeners()` 观察到的是同一资源世界，不会出现脚本结果和实际启动结果不一致的假阳性。
 - freeze / shutdown / reload 触发的 close 必须可被观测到“调用已发生”和“资源已真正释放”两个阶段，便于后续覆盖 close 晚到竞态。
 - 若某个 listener 竞争态测试仍然必须启动真实外部占用进程或靠 `sleep` 等待端口释放，说明 fake listener 能力还不够，先补基建，不进入场景实现。
 
@@ -264,7 +260,7 @@ const (
 网络快照相关测试统一按“采集、发布、消费走同一套 fake snapshot seam”设计，避免 `Start()/poll()` 一套数据源、`resolveGroupEffectiveIP()` 又从另一套状态猜当前本机地址：
 
 - `frps/internal/system/network_snapshot.go` 把 `collector.Collect()`、轮询驱动、`storeSnapshot()` 发布边界统一收口到可注入 seam；测试既能决定“这一轮采集返回什么”，也能决定“采集结果何时对外可见”。
-- `frps/internal/control/wiring/runtime_start_adapter.go` 的 `resolveGroupEffectiveIP()`、`frps/internal/control/runtime/scan.go` 的 `ScanGroupRuntimeIssues()`、`frps/internal/control/wiring/runtime_scan_adapter.go` 的 `recoverScannedActiveSessionTunnels()`、`frps/internal/control/wiring/refresh.go` 的 `runtimeRefreshSnapshot()` / `RefreshGroup()` 都必须继续只消费同一个 `SnapshotReader.Current()` 视图，不能为了测试再额外偷读别的 fake 状态。
+- `frps/internal/control/wiring/runtime_start_adapter.go` 的 `resolveGroupEffectiveIP()`、`frps/internal/control/runtime/scan.go` 的 `ScanNonListeningTunnelRuntimeIssues()`、`frps/internal/control/runtime/retry.go` 的 `TunnelRetryTracker`、`frps/internal/control/wiring/refresh.go` 的 `runtimeRefreshSnapshot()` / `RefreshGroup()` 都必须继续只消费同一个 `SnapshotReader.Current()` 视图，不能为了测试再额外偷读别的 fake 状态。
 - 第一版目标不是模拟整个 OS 网卡栈，而是稳定控制“当前 `frps` 认为哪些 IP 属于本机、这一认知何时切换、切换前后有没有错误或抖动”。
 
 第一版边界建议固定为“两层 provider + 一层发布控制”：
@@ -324,10 +320,9 @@ type Snapshot struct {
 - `frps/internal/control/wiring/runtime_start_adapter.go`
   - `resolveGroupEffectiveIP()`
 - `frps/internal/control/runtime/scan.go`
-  - `ScanGroupRuntimeIssues()`
   - `ScanNonListeningTunnelRuntimeIssues()`
-- `frps/internal/control/wiring/runtime_scan_adapter.go`
-  - `recoverScannedActiveSessionTunnels()`
+- `frps/internal/control/runtime/retry.go`
+  - `TunnelRetryTracker`
 - `frps/internal/control/wiring/refresh.go`
   - `RefreshGroup()`
   - `runtimeRefreshSnapshot()`
@@ -338,7 +333,7 @@ type Snapshot struct {
 - fake provider 下一轮计划返回什么、已经消费到第几轮、最近一次 `Collect()` 返回的是成功还是错误。
 - `resolveGroupEffectiveIP()` 最近一次读取时看到的快照版本，以及它把错误判成了“非法地址”还是“非本机地址”。
 - 指定 group/session 当前是否处于“完整配置可下发”“空配置保活”“等待恢复补推”“只允许健康 tunnel 直接补 listener”中的哪一种状态。
-- `runtime issue` 当前是否由 `effective_ip` 不可用导致，还是由 listener bind/runtime probe 导致；两类原因不能在观测层混成一条字符串。
+- `runtime issue` 当前是否由 `effective_ip` 不可用导致，还是由 listener bind 导致；两类原因不能在观测层混成一条字符串。
 
 第一版验收口径固定如下：
 
@@ -499,7 +494,7 @@ type FrameEvent struct {
 
 - 业务状态快照负责回答“`frps` / `frpc` 当前认为系统处于什么状态”，例如当前 listener 集合、active session、pending config、已生效 snapshot、空配置保活状态。
 - 注入层状态快照负责回答“fake listener / fake snapshot / fake transport 当前制造了什么外部世界和消息世界”，例如端口占用脚本、快照轮次、延迟 frame 队列。
-- 启停门闩状态负责回答“哪些外部可见入口已经被放行”，例如首轮扫描是否完成、控制端口是否已开放、管理 API 是否已首次可见。
+- 启停门闩状态负责回答“哪些外部可见入口已经被放行”，例如控制端口是否已开放、管理 API 是否已首次可见。
 - 三层观测都必须返回不可变副本；测试只能读结构化快照，不能拿 live map、slice、`net.Conn`、session 指针回去自行推断。
 
 第一版统一观测入口建议固定为“按进程导出的测试态 snapshot”，而不是散落多个临时 helper：
@@ -521,17 +516,15 @@ type ObservedState struct {
 
 当前已有零散可观测口子，但还不够统一，后续要收口为同一套测试态快照：
 
-- 服务端已有 `TunnelRuntimeIssues()`、`activeSession()`、`initialRuntimeScanDone`、`groupSlots`、`session.currentGroupAndSnapshot()`、`session.configAckState()` 等局部状态。
+- 服务端已有 `TunnelRuntimeIssues()`、`activeSession()`、`controlListenerOpen`、`groupSlots`、`session.currentGroupAndSnapshot()`、`session.configAckState()` 等局部状态。
 - 客户端已有 `snapshotValue()`、`lastAckedConfigVersion`、`activeStreams`、`activeUDPSessions` 等局部状态。
 - 网络快照已有 `NetworkSnapshotService.Current()`。
 - 这些入口目前仍偏“零散 helper”或“测试直接摸内部字段”；状态观测骨架的目标是把它们收口成统一、稳定、可组合的测试态视图。
 
 服务端第一批必须直接可观测的状态固定如下：
 
-- 启动门闩与外部可见性：
-  - `InitialRuntimeScanDone`：对应 `frps/internal/control/wiring/server.go` / `observe.go` 的首轮扫描完成标志。
+- 外部可见性：
   - `ControlListenerOpen`：控制端口是否已经真正进入监听。
-  - `LoginGateOpen`：首个 `frpc` 登录是否已被允许进入认证流程；后续即使实现继续靠“监听未开放”达成，也要有结构化布尔位可断言。
   - `ManagementAPIVisible`：管理 API 是否已首次可见；这层状态要在 `frps/internal/app/app.go` 收口，不能只靠“端口能不能拨通”间接判断。
 - session / group slot：
   - 每个 group 当前占用的 `groupSlot -> sessionID`。
@@ -544,8 +537,7 @@ type ObservedState struct {
   - 空配置保活态必须显式可见，不能靠“当前 `Snapshot.Tunnels == 0` 且 session 还活着”由测试自行猜；因为“天然没有 tunnel”与“因 `effective_ip` 失效被 shrink 成空配置”不是同一业务语义。
 - runtime issue 与状态优先级：
   - 原始 runtime issue 必须结构化暴露，至少包括 `tunnelID`、`reason`，以及可选的 `kind`，例如 `effective_ip_invalid`、`effective_ip_not_local`、`runtime_bind_conflict`、`runtime_bind_error`。
-  - 静态 `冲突` 结果必须与 runtime issue 分开暴露，至少能直接知道某个 tunnel 当前是否命中静态冲突，以及冲突对端是谁。
-  - 最终派生状态也必须直接暴露，至少包含 `finalStatus / finalReason`，便于直接断言“静态 `冲突` 优先于 runtime `异常`”，而不是测试重新抄一遍管理 API 派生逻辑。
+  - 最终派生状态也必须直接暴露，至少包含 `finalStatus / finalReason`，便于直接断言 runtime `异常` 与恢复结果，而不是测试重新抄一遍管理 API 派生逻辑。
 - snapshot 与恢复语义：
   - 每个 active session 当前已生效 snapshot、pending snapshot、最后 ack 版本。
   - 当前是否处于“完整配置可下发”“空配置保活”“等待恢复补推完整快照”“仅补未监听健康 tunnel listener”中的哪一种恢复模式。
@@ -565,17 +557,16 @@ type ObservedState struct {
 - 所有观测结果都必须在锁内复制，返回只读快照，不返回 live 指针。
 - 不允许把字符串日志当主状态源；字符串只能作为补充 reason，人类可读，但测试断言优先消费结构化字段。
 - 对“同一结论的不同来源”必须拆开暴露，例如：
-  - 静态 `冲突`
   - runtime `异常`
   - 空配置保活
   - 待恢复完整快照
   - 仅缺 listener 的局部恢复
 - 对“同一对象的不同生命周期”必须直接暴露稳定 ID，而不是靠地址比较，例如 `groupID / tunnelID / sessionID / connID / configVersion / requestID`。
-- 观测层不得要求测试重复执行业务计算，例如再次跑一遍 `detectTunnelConflicts()`、再次扫描 listener map 推断“谁是 active session”；这些应在观测快照里直接给出。
+- 观测层不得要求测试重复执行业务计算，例如再次扫描 listener map 推断“谁是 active session”；这些应在观测快照里直接给出。
 
 状态观测与 hook / fake / harness / manual scheduler 的边界固定如下：
 
-- hook / barrier 负责把执行流卡在“观测前后”的边界，例如首轮扫描完成未发布、`config.push` 已写出未标记 pending、`config.ack` 已解析未 accept、管理 API 已创建未放行。
+- hook / barrier 负责把执行流卡在“观测前后”的边界，例如 `config.push` 已写出未标记 pending、`config.ack` 已解析未 accept、管理 API 已创建未放行、巡检决定重试前。
 - fake snapshot / listener / transport 负责暴露“外部世界当前被脚本制造成什么样”，例如端口被谁占用、下一轮快照是什么、哪些 frame 仍在 delay 队列。
 - manual scheduler 负责推进“什么时候发生下一轮扫描 / heartbeat / backoff / poll”，但不直接替代业务状态观测。
 - 场景编排器负责在“放行某个 barrier 之后”拉取一份统一快照做断言，避免测试一边读服务端状态、一边读 fake 状态时跨过了两个不同时间点。
@@ -583,9 +574,9 @@ type ObservedState struct {
 当前代码落点固定如下：
 
 - `frps/internal/app/app.go`
-  - 收口 `InitialRuntimeScanDone -> 控制端口开放 -> 管理 API 首次可见` 这条启动门闩状态。
+  - 收口 `控制端口开放 -> 管理 API 首次可见` 这条启动顺序状态。
 - `frps/internal/control/wiring/server.go`
-  - 收口 `initialRuntimeScanDone`、control listener 是否已开放。
+  - 收口 control listener 是否已开放。
 - `frps/internal/control/session/supervisor/supervisor.go`
   - 收口 `sessions`、`groupSlots` 和 session agent 状态。
 - `frps/internal/control/runtime/issues.go` 与 `frps/internal/control/wiring/runtime_issues.go`
@@ -607,9 +598,9 @@ type ObservedState struct {
 
 第一版验收口径固定如下：
 
-- 任一测试在一次统一观测调用里，都能直接断言“首轮扫描是否完成”“控制端口是否已开放”“管理 API 是否已首次可见”，不再靠拨端口或看日志旁证。
+- 任一测试在一次统一观测调用里，都能直接断言“控制端口是否已开放”“管理 API 是否已首次可见”，不再靠拨端口或看日志旁证。
 - 任一测试都能直接断言“每个 active session 当前最多一个有效 pending config”，且能看到它对应的 request/version/group/snapshot。
-- 任一测试都能直接断言“某个 tunnel 当前是静态 `冲突`、runtime `异常`、还是已恢复”，并能同时拿到原始 runtime issue 与最终派生状态。
+- 任一测试都能直接断言“某个 tunnel 当前是 runtime `异常` 还是已恢复”，并能同时拿到原始 runtime issue 与最终派生状态。
 - 任一测试都能直接断言“当前是空配置保活，还是天然无 tunnel，还是等待恢复补推完整快照”，不再靠 `len(snapshot.Tunnels)` 猜业务模式。
 - 任一测试都能直接断言“旧 session 的晚到 ack / heartbeat / error 最终落到哪个连接和 session 身份上”，不再只得到一条模糊日志。
 - 如果某个场景仍然必须靠日志关键字、端口探活、或临时读取私有字段来判断是否成功，说明状态观测骨架还不够，先补观测口子，不进入不变量断言库和具体场景实现。
@@ -618,24 +609,24 @@ type ObservedState struct {
 
 不变量断言相关测试后续统一按“直接消费结构化状态快照，不从日志和端口旁证反推业务结论”收口，避免测试断言本身又退回非确定性：
 
-- 当前状态：已可用（最小实现）；已提供启动门闩、single pending config、静态 `冲突` 优先级、空配置恢复顺序、旧 session 隔离等 helper，并已有最小单测覆盖。更丰富的 diff 输出与规则矩阵仍待扩展。
+- 当前状态：已可用（最小实现）；已提供控制端口 / 管理 API 可见性、single pending config、空配置恢复顺序、旧 session 隔离等 helper，并已有最小单测覆盖。更丰富的 diff 输出与规则矩阵仍待扩展。
 
-- 断言 helper 必须直接读取上一节状态观测骨架导出的 `ObservedState` 或等价不可变快照，不能自己重新扫描 listener、重跑冲突判定、重算 session 归属。
+- 断言 helper 必须直接读取上一节状态观测骨架导出的 `ObservedState` 或等价不可变快照，不能自己重新扫描 listener、重新判定端口占用、重算 session 归属。
 - 日志只能作为失败时的补充线索，不能作为主断言输入；日志存在丢行、异步刷新、语义漂移问题，无法稳定支撑竞争态测试。
 - 端口探活、HTTP 首次可见性探测、真实连接拨测也只能作为补充旁证，不能代替状态断言；这些方法会把测试结果重新绑回 OS 调度、网络栈和机器速度。
 - 断言库的职责是“把已经观测到的结构化状态变成统一规则校验与稳定失败输出”，不是替代 hook、manual scheduler、fake listener 或 fake transport。
 
 第一版断言 helper 建议固定为分层设计，而不是把所有规则塞进一个巨型 `AssertEverything()`：
 
-- 启动门闩断言：
-  - 校验 `InitialRuntimeScanDone`、`ControlListenerOpen`、`LoginGateOpen`、`ManagementAPIVisible` 的先后关系。
-  - 用于首轮扫描、控制端口开放、管理 API 首次可见这类启动序列场景。
+- 外部可见性断言：
+  - 校验 `ControlListenerOpen`、`ManagementAPIVisible` 的先后关系。
+  - 用于控制端口开放、管理 API 首次可见这类启动序列场景。
 - session / pending config 断言：
   - 校验 active session 唯一性、group slot 归属、`pendingConfigRequestID`、`pendingSnapshot.Version`、`LastAckedConfigVersion` 的一致关系。
   - 用于首登、热更新、断线重连、session replacement、旧 ack 晚到场景。
 - listener / runtime issue / 最终状态断言：
-  - 校验 listener 集合、缺失端口集合、runtime issue、静态 `冲突`、最终派生状态之间是否匹配。
-  - 用于端口冲突、轮询恢复、局部补 listener、静态 `冲突` 优先级场景。
+  - 校验 listener 集合、缺失端口集合、runtime issue、最终派生状态之间是否匹配。
+  - 用于端口占用、巡检重试、局部补 listener 场景。
 - 空配置保活与恢复顺序断言：
   - 校验 `effective_ip` 失效时是否进入空配置保活，恢复时是否先补推完整快照，再等待 `config.ack`，最后恢复 listener。
   - 用于运行时 `effective_ip` 非法、非本机、网络快照恢复、热更新恢复场景。
@@ -645,13 +636,11 @@ type ObservedState struct {
 
 第一版最少必须沉淀的核心不变量固定如下：
 
-- 首轮扫描未完成前，不允许任何客户端登录路径进入“已通过登录门闩”的状态；如果当前实现通过“控制端口尚未监听”达成，也必须在快照里体现为 `LoginGateOpen=false`。
-- 管理 API 首次可见前，不允许暴露半成品状态；至少要保证首轮扫描结论、初始 tunnel 派生状态、管理 API 首次可见门闩已经一起收敛。
+- 管理 API 首次可见前，不允许暴露半成品状态；至少要保证初始 tunnel 派生状态已经收敛。
 - 任一时刻，同一 active session 最多只有一个有效 `pending config`；同一 group 也不能同时存在两个“当前有效”的 `pendingConfigRequestID`。
 - 旧 session 的晚到消息不能污染新 session；旧 `ConnID / SessionID` 上收到的 `config.ack`、heartbeat、error 只能被连接层拒绝、协议层拒绝或被显式忽略，不能改变当前 active session 状态。
 - 运行时 `effective_ip` 失效后进入空配置保活时，不允许直接恢复 listener；恢复顺序必须是“网络快照恢复有效 -> 补推完整快照 -> 等待 `config.ack` -> listener 恢复”。
-- 静态 `冲突` 优先于 runtime `异常`；如果某个 tunnel 同时命中两类原因，最终派生状态必须稳定显示 `冲突`，runtime issue 只作为原始观测存在。
-- 后续轮询只扫描当前没有监听的 tunnel 时，断言结果必须允许“之前冲突/异常的 tunnel 在条件恢复后被重新评估并补启动”，而不是永远停在旧异常。
+- 后续巡检只处理当前没有监听的 tunnel 时，断言结果必须允许“之前因外部占用或 bind 失败未启动的 tunnel 在条件恢复后按退避重新绑定”，而不是永远停在旧异常。
 
 断言 helper 的输入输出形式建议固定如下：
 
@@ -680,10 +669,10 @@ type InvariantViolation struct {
 
 失败输出格式必须优先可定位，而不是只打一段泛化报错；建议统一包含以下信息：
 
-- 规则名，例如 `startup.login_gate_before_initial_scan`、`session.single_pending_config`、`recovery.full_snapshot_before_listener_resume`。
+- 规则名，例如 `session.single_pending_config`、`recovery.full_snapshot_before_listener_resume`。
 - 失败摘要，直接说明违反了什么顺序或唯一性约束。
 - 关键身份字段：`groupID / tunnelID / connID / sessionID / requestID / configVersion`。
-- 关键状态差异：例如 `expected LoginGateOpen=false, actual=true`，或 `expected pending request count<=1, actual=2`。
+- 关键状态差异：例如 `expected ControlListenerOpen=false, actual=true`，或 `expected pending request count<=1, actual=2`。
 - 必要时附上观测快照子树 diff，但只打印相关字段，不整份 dump 所有状态，避免失败输出被噪声淹没。
 
 断言库与场景编排器的边界固定如下：
@@ -695,9 +684,9 @@ type InvariantViolation struct {
 
 第一版验收口径固定如下：
 
-- 任一后续测试都能复用同一组 helper 直接断言“首轮扫描门闩”“管理 API 首次可见”“pending config 唯一性”“旧 session 晚到消息隔离”“空配置恢复顺序”“静态 `冲突` 优先级”这些规则。
+- 任一后续测试都能复用同一组 helper 直接断言“控制端口与管理 API 可见性”“pending config 唯一性”“旧 session 晚到消息隔离”“空配置恢复顺序”“巡检重试”这些规则。
 - 任一后续测试失败时，都能输出稳定的规则名、身份字段和状态差异，不再出现“只知道某条日志没打出来”这类不可定位失败。
-- 任一后续测试若仍必须自己重新扫 listener、重算冲突、拼接 session 上下文后才能断言，说明断言库或状态观测骨架还不够，先补基建，不进入场景实现。
+- 任一后续测试若仍必须自己重新扫 listener、重新判定端口占用、拼接 session 上下文后才能断言，说明断言库或状态观测骨架还不够，先补基建，不进入场景实现。
 
 ## 10. 场景编排基座
 
@@ -714,10 +703,10 @@ type InvariantViolation struct {
   - 何时做不变量断言
   - 失败时输出哪一步、哪个 actor、哪个状态 diff
 - 编排器必须优先服务当前主线场景：
-  - `frps` 启动后首轮全面扫描、控制端口开放、管理 API 首次可见的启动门闩。
+  - `frps` 启动后控制端口开放、管理 API 首次可见的启动顺序。
   - 首次登录时 `effective_ip` 非法直接拒绝。
   - 运行中 `effective_ip` 失效后下发空配置保活，恢复后补推完整快照并等待 `config.ack`。
-  - 后续轮询只扫描当前未监听 tunnel，之前因冲突/异常未启动的 tunnel 在条件恢复后重新评估并补启动。
+  - 后续巡检只处理当前未监听 tunnel，之前因外部占用或 bind 失败未启动的 tunnel 在条件恢复后按退避重新绑定。
   - 热更新与 session replacement 并发发生时，旧 session 晚到消息不能污染新 session。
 
 第一版编排模型建议固定为“场景 -> 阶段 -> 步骤 -> 采样点”四层，而不是让测试直接调一堆散落 helper：
@@ -773,13 +762,13 @@ type ScenarioStep struct {
 - `InjectFrame(action)`：修改 fake transport 世界，例如“延迟旧 ack”“重复 heartbeat”“在写出前断线”。
 - `Observe(label)`：抓取统一 `ObservedState` 快照，并给后续断言或失败 diff 使用。
 - `Assert(ruleSet)`：执行断言库中的稳定规则。
-- `ExpectEvent(...)`：断言某类 hook/frame/bind/probe 在当前阶段必须出现或不得出现。
+- `ExpectEvent(...)`：断言某类 hook/frame/bind 在当前阶段必须出现或不得出现。
 
 单进程单测、子进程 harness、双进程脚本的职责边界必须先固定，再进入具体场景：
 
 - 单进程单测：
   - 优先覆盖纯状态机和确定性边界。
-  - 适合首轮扫描门闩、轮询恢复、单 session 热更新、空配置恢复顺序、旧 ack 晚到但仍在同一进程内可控的场景。
+  - 适合启动顺序、巡检重试、单 session 热更新、空配置恢复顺序、旧 ack 晚到但仍在同一进程内可控的场景。
 - 子进程或双进程 harness：
   - 用于验证跨进程真实生命周期、真实网络监听、真实管理 API 首次可见、双客户端/双连接接管。
   - 仍然必须复用同一套脚本步骤模型和同一套观测/断言接口，不能进入 e2e 就退回“shell 脚本 + 日志 grep”。
@@ -787,11 +776,11 @@ type ScenarioStep struct {
 
 第一版场景脚本至少要能稳定表达以下组合：
 
-- `frps` 首轮扫描完成前卡住，验证控制端口未开放、登录门闩未放行、管理 API 未首次可见。
-- 首轮扫描完成后先采样，再放行控制端口开放，再放行管理 API 首次可见，验证三者严格有序。
+- `frps` 控制端口开放前卡住，验证管理 API 未首次可见。
+- 控制端口开放前先采样，再放行控制端口，再放行管理 API 首次可见，验证顺序。
 - `frpc#1` 首次登录使用非法 `effective_ip`，验证服务端拒绝登录且不会占住 group slot。
 - 运行中热更新把 `effective_ip` 改成非法值，验证空配置保活；随后网络快照恢复有效，再验证“完整快照 -> `config.ack` -> listener 恢复”。
-- 外部占用导致 tunnel 首轮冲突未监听；后续轮询前释放占用，再推进一拍，验证 tunnel 被重新评估并补启动。
+- 外部占用导致 tunnel 监听失败；后续巡检前释放占用，再推进一拍，验证 tunnel 按重试恢复监听。
 - `session#1` 待 ack 时触发 `session#2` 接管，随后投递旧 `config.ack`、旧 heartbeat、旧错误帧，验证都不会污染新 session。
 - 连续两次配置变更在 `pending config` 尚未完成前到达，验证旧 pending 被正确替换或拒绝，不出现双 pending。
 
@@ -860,13 +849,13 @@ type ScenarioStep struct {
 
 | Capability | Faults | Main Scenarios | Required Seams | Current Status | Gap |
 | --- | --- | --- | --- | --- | --- |
-| 启动门闩编排 | 首轮扫描未完成前阻止控制端口开放、阻止管理 API 首次可见、阻止登录进入 | 启动序列、管理 API 首次可见、首登前门闩 | hook、场景编排器、状态观测 | 已可用（最小实现） | 已有单进程 hook/controller；仍需统一跨进程 barrier 控制面与更多登录/配置阶段命中点 |
+| 启动顺序编排 | 控制端口与管理 API 首次可见顺序 | 启动序列、管理 API 首次可见 | hook、场景编排器、状态观测 | 已可用（最小实现） | 已有单进程 hook/controller；仍需统一跨进程 barrier 控制面与更多登录/配置阶段命中点 |
 | 手动时间推进 | 轮询、heartbeat、backoff、超时、网络快照刷新 | 未监听 tunnel 轮询恢复、热更新恢复、断线重连 | manual clock、manual scheduler、场景编排器 | 已可用（最小实现） | `runtime scan` 与 `network snapshot` 已接入；`frpc` backoff/heartbeat 与更多 `time.*` 路径仍待切 seam |
-| listener 绑定世界 | bind 失败、probe 失败、close 晚到、外部占用、部分端口失败、释放后复占 | 首轮冲突、后续恢复、局部补 listener、close/rebind 竞态 | fake listener、hook、状态观测 | 已可用（最小实现） | `start/probe/close` 已统一走 seam；close 延迟释放、部分 range 脚本与真实 accept/read 数据面仍未覆盖 |
+| listener 绑定世界 | bind 失败、close 晚到、外部占用、部分端口失败、释放后复占 | 后续恢复、局部补 listener、close/rebind 竞态 | fake listener、hook、状态观测 | 已可用（最小实现） | `start/close` 已统一走 seam；close 延迟释放、部分 range 脚本与真实 accept/read 数据面仍未覆盖 |
 | 网络快照世界 | 非法 IP、非本机 IP、地址族变化、快照抖动、采集错误、发布延迟 | 首登非法 `effective_ip`、运行时空配置保活、恢复补推完整快照 | fake snapshot、hook、manual scheduler、状态观测 | 已可用（最小实现） | fake collector / reader 与手动轮询已落地；发布版本号、消费侧统一观测和更复杂抖动剧本仍待补齐 |
 | 控制连接世界 | `config.push` 前后断线、`config.ack` 晚到/重复/乱序、heartbeat 丢失/晚到、半关闭、旧连接残帧 | 热更新、session replacement、旧 session 晚到消息隔离 | fake transport、session harness、hook、manual scheduler | 已可用（最小实现） | 已有共享 `FrameIO` seam、scripted conn pair 与基础规则注入；跨进程控制接口、半关闭/残帧更复杂剧本仍待增强 |
 | 统一状态观测 | active session、pending config、listener 集合、runtime issue、恢复模式、管理 API 门闩 | 所有主线场景 | 观测骨架、场景编排器 | 已可用（最小实现） | `frps` / `frpc` / listener fake / transport fake 已提供结构化观测；跨端总快照自动聚合仍待补齐 |
-| 不变量断言 | 启动门闩、单 pending、静态 `冲突` 优先级、空配置恢复顺序、旧 session 隔离 | 所有进入矩阵的正式场景 | 断言库、观测骨架 | 已可用（最小实现） | 已有核心 helper 和最小单测；更丰富的 diff 输出、更多恢复/竞争态规则仍待补齐 |
+| 不变量断言 | 单 pending、空配置恢复顺序、旧 session 隔离、巡检重试 | 所有进入矩阵的正式场景 | 断言库、观测骨架 | 已可用（最小实现） | 已有核心 helper 和最小单测；更丰富的 diff 输出、更多恢复/竞争态规则仍待补齐 |
 | 场景编排 | 多 actor 交错、显式 barrier、显式采样、显式失败定位 | 双 session、双进程、外部占用、连续配置变更 | 场景编排器、上述全部 seam | 已可用（最小实现） | 已有 step runner 与 trace 骨架；跨进程 actor、联合注入动作和脚本原语仍待扩展 |
 
 在上述能力之外，当前还必须额外标出“已知不可测或暂不可稳定制造”的空白区，避免误判已经覆盖：
@@ -884,7 +873,7 @@ type ScenarioStep struct {
 
 第一版验收口径固定如下：
 
-- 覆盖表必须覆盖当前端口冲突与热更新交互主线涉及的所有外部世界：启动门闩、listener、snapshot、transport、时间推进、状态观测、断言、编排。
+- 覆盖表必须覆盖当前监听重试与热更新交互主线涉及的所有外部世界：启动顺序、listener、snapshot、transport、时间推进、状态观测、断言、编排。
 - 任一后续场景在开工前都能明确知道自己依赖哪些能力、哪些能力已可用、哪些仍缺口。
 - 如果后续某个关键场景在实现时才第一次暴露“缺注入点”，说明覆盖表不完整，需要先补表和补基建，再继续场景实现。
 

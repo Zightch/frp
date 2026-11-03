@@ -20,7 +20,6 @@ type RuntimeReadiness interface {
 type RuntimeIssueWriter interface {
 	RecordTunnelRuntimeIssueForConfig(tunnelID uint32, configVersion uint64, reason string)
 	ClearUnknownTunnelRuntimeIssues(knownTunnelIDs map[int64]struct{})
-	ApplyScannedTunnelRuntimeIssues(snapshot ConfigSnapshot, staticConflictIDs map[int64]struct{}, issues map[uint32]string, preserved map[uint32]struct{})
 }
 
 // RuntimeIPResolver resolves the effective bind IP for a runtime group.
@@ -28,25 +27,14 @@ type RuntimeIPResolver interface {
 	ResolveGroupEffectiveIP(group GroupRuntime) (string, error)
 }
 
-// ListenerStarter starts and probes public tunnel listeners.
+// ListenerStarter starts public tunnel listeners.
 type ListenerStarter interface {
 	StartTunnelListeners(opCtx TunnelListenerOperationContext) (TunnelListenerBatch, error)
-	ProbeTunnelRuntimeIssue(groupID int64, bindIP string, tunnel protocol.TunnelEntry) string
-}
-
-// RuntimeListenerProbe is the read-only listener capability used by scans.
-type RuntimeListenerProbe interface {
-	ProbeTunnelRuntimeIssue(groupID int64, bindIP string, tunnel protocol.TunnelEntry) string
 }
 
 // RuntimeActiveSessionFinder exposes active session lookup by group.
 type RuntimeActiveSessionFinder interface {
 	ActiveSession(groupID int64) (*ActiveSession, bool)
-}
-
-// RuntimeActiveGroupProvider exposes currently listening runtime groups.
-type RuntimeActiveGroupProvider interface {
-	ActiveRuntimeGroups(exclude SessionStateProjectionTarget) []RuntimeGroupSnapshot
 }
 
 // RuntimeSnapshotProvider exposes the runtime snapshot index.
@@ -142,7 +130,6 @@ type RuntimeDataPlaneServicer interface {
 type RuntimeStartPlannerDeps interface {
 	RuntimeReadiness
 	RuntimeIPResolver
-	RuntimeActiveGroupProvider
 }
 
 // RuntimeStartApplyDeps are the side-effect dependencies needed to apply a start plan.
@@ -160,11 +147,15 @@ type RuntimeStartDeps interface {
 	RuntimeStartApplyDeps
 }
 
+// RuntimeRetryCoordinator exposes the per-tunnel listener retry state.
+type RuntimeRetryCoordinator interface {
+	RetryTracker() *TunnelRetryTracker
+}
+
 // RuntimeScannerDeps is the target dependency seam for scan and recovery code.
 type RuntimeScannerDeps interface {
 	RuntimeIssueWriter
-	RuntimeListenerProbe
-	RuntimeActiveGroupProvider
+	RuntimeRetryCoordinator
 	RuntimeSnapshotProvider
 	RuntimeScannedSessionRecoveryDeps
 	RuntimeScanCoordinator

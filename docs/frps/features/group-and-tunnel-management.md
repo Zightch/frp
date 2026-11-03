@@ -92,41 +92,29 @@
 - `backend_tls_load_system_ca` 在启用 backend TLS 时默认开启
 - 如果 backend TLS 需要向 `frpc` 下发自定义 CA 或客户端证书，但全局 `frpc_tls` 未启用（控制连接为明文），保存仍允许成功，但会返回 warning
 
-## 跨平台统一端口冲突规则
+## 端口占用
 
-管理面当前已经固定采用统一静态冲突矩阵：
+管理面写库不检查端口冲突，也不预判组内或组间占用。一个端口能否使用只由运行时 `bind` 结果决定。
 
-- 只比较同协议监听空间
-- 只在远端端口区间相交时继续比较
-- `tcp` 与 `udp` 完全隔离
-- 即使某些平台偶然允许第二次绑定，只要命中矩阵冲突，管理面仍拒绝写库
-
-当前冲突结果直接影响：
-
-- `POST /api/v1/tunnels`
-- `PATCH /api/v1/tunnels/{id}`
-- `PATCH /api/v1/proxy-groups/{id}` 中会改变监听空间的字段
+监听失败时，`status_reason` 记录协议、监听地址和失败原因。端口冲突原因同时携带占用进程的进程名与 PID；能解析且 PID 等于本进程时，原因标记 `（本进程）`。WebUI header 展示本进程 PID，用于直接比较。
 
 ## 隧道状态
 
 当前管理 API 会返回隧道运行态派生状态：
 
 - `禁用`
-- `冲突`
 - `异常`
 - `启用`
 
 优先级固定为：
 
 1. `proxy_group` 或隧道禁用
-2. 命中静态端口冲突
-3. 启动期扫描、轮询恢复、listener 启动或 `effective_ip` 本地重绑发现运行态失败
-4. 其余情况
+2. listener `bind` 失败或 `effective_ip` 当前不可绑定
+3. 其余情况
 
 `status_reason` 用于承接：
 
-- 冲突对端说明
-- 外部端口占用
+- 外部端口占用，包含占用进程名与 PID
 - listener `bind` 失败
 - `effective_ip` 当前不可绑定
 

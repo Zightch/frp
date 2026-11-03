@@ -5,12 +5,10 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
-	"strconv"
 	"strings"
 	"time"
 
 	"github.com/zightch/frp/frps/internal/api/httpx"
-	"github.com/zightch/frp/frps/internal/ports"
 	"github.com/zightch/frp/frps/internal/settings/entrycerts"
 	"github.com/zightch/frp/frps/internal/storage"
 	"github.com/zightch/frp/frps/pkg/protocol"
@@ -33,16 +31,9 @@ func (s *Service) CreateTunnel(ctx context.Context, payload TunnelRequest) (Tunn
 		return TunnelMutationResult{}, err
 	}
 
-	var (
-		createdID int64
-		group     ProxyGroupView
-	)
+	var createdID int64
 	err = s.store.WithTxContext(ctx, nil, func(tx *storage.Tx) error {
-		group, err = s.loadProxyGroupByID(ctx, tx, normalized.GroupID)
-		if err != nil {
-			return err
-		}
-		if err := s.ensureConflictFreeForTunnelCreate(ctx, tx, normalized, group); err != nil {
+		if _, err := s.loadProxyGroupByID(ctx, tx, normalized.GroupID); err != nil {
 			return err
 		}
 
@@ -128,7 +119,6 @@ func (s *Service) UpdateTunnel(ctx context.Context, id int64, payload TunnelRequ
 	var (
 		item        TunnelView
 		previousGID int64
-		group       ProxyGroupView
 	)
 	err = s.store.WithTxContext(ctx, nil, func(tx *storage.Tx) error {
 		row, err := tx.QueryOneContext(ctx, "SELECT group_id FROM tunnels WHERE id = ?", id)
@@ -143,14 +133,10 @@ func (s *Service) UpdateTunnel(ctx context.Context, id int64, payload TunnelRequ
 			return fmt.Errorf("decode tunnel group_id: %w", err)
 		}
 
-		group, err = s.loadProxyGroupByID(ctx, tx, normalized.GroupID)
-		if err != nil {
+		if _, err := s.loadProxyGroupByID(ctx, tx, normalized.GroupID); err != nil {
 			return err
 		}
 		if err := s.ensureRatePolicyBindingCompatibleWithTunnelUpdate(ctx, tx, id, normalized); err != nil {
-			return err
-		}
-		if err := s.ensureConflictFreeForTunnelUpdate(ctx, tx, id, normalized, group); err != nil {
 			return err
 		}
 
@@ -327,84 +313,6 @@ ORDER BY t.id
 		items = append(items, item)
 	}
 	return items, nil
-}
-
-func (s *Service) ensureConflictFreeForTunnelCreate(ctx context.Context, conn storage.Conn, normalized normalizedTunnel, group ProxyGroupView) error {
-	if !group.Enabled || !normalized.Enabled {
-		return nil
-	}
-
-	items, err := s.loadTunnelsWithGroupState(ctx, conn)
-	if err != nil {
-		return err
-	}
-	items = append(items, TunnelView{
-		ID:               -1,
-		GroupID:          group.ID,
-		GroupName:        group.Name,
-		GroupEffectiveIP: group.EffectiveIP,
-		GroupEnabled:     group.Enabled,
-		Name:             normalized.Name,
-		Protocol:         normalized.Protocol,
-		RemoteType:       normalized.RemoteType,
-		RemoteStart:      normalized.RemoteStart,
-		RemoteEnd:        normalized.RemoteEnd,
-		LocalHost:        normalized.LocalHost,
-		LocalStart:       normalized.LocalStart,
-		LocalEnd:         normalized.LocalEnd,
-		Enabled:          normalized.Enabled,
-	})
-	return conflictErrorForTargets(items, map[int64]struct{}{-1: {}})
-}
-
-func (s *Service) ensureConflictFreeForTunnelUpdate(ctx context.Context, conn storage.Conn, tunnelID int64, normalized normalizedTunnel, group ProxyGroupView) error {
-	items, err := s.loadTunnelsWithGroupState(ctx, conn)
-	if err != nil {
-		return err
-	}
-
-	for index := range items {
-		if items[index].ID != tunnelID {
-			continue
-		}
-		items[index].GroupID = group.ID
-		items[index].GroupName = group.Name
-		items[index].GroupEffectiveIP = group.EffectiveIP
-		items[index].GroupEnabled = group.Enabled
-		items[index].Name = normalized.Name
-		items[index].Protocol = normalized.Protocol
-		items[index].RemoteType = normalized.RemoteType
-		items[index].RemoteStart = normalized.RemoteStart
-		items[index].RemoteEnd = normalized.RemoteEnd
-		items[index].LocalHost = normalized.LocalHost
-		items[index].LocalStart = normalized.LocalStart
-		items[index].LocalEnd = normalized.LocalEnd
-		items[index].Enabled = normalized.Enabled
-		return conflictErrorForTargets(items, map[int64]struct{}{tunnelID: {}})
-	}
-
-	return &Error{Status: 404, Message: "tunnel not found"}
-}
-
-func conflictErrorForTargets(items []TunnelView, targetIDs map[int64]struct{}) error {
-	if len(targetIDs) == 0 {
-		return nil
-	}
-
-	conflicts, itemsByID := detectTunnelConflicts(items)
-	for tunnelID := range targetIDs {
-		conflict, ok := conflicts[tunnelID]
-		if !ok {
-			continue
-		}
-		target := itemsByID[tunnelID]
-		other := itemsByID[conflict.OtherOwnerID]
-		return &Error{
-			Status:  409,
-			Message: buildTunnelConflictReason(target, other, conflict),
-		}
-	}
-	return nil
 }
 
 func normalizeTunnel(payload TunnelRequest) (normalizedTunnel, error) {
@@ -588,7 +496,6 @@ func int64Ptr(value int64) *int64 {
 }
 
 func (s *Service) withTunnelStatuses(items []TunnelView) []TunnelView {
-	conflicts, itemsByID := detectTunnelConflicts(items)
 	runtimeIssues := map[int64]string(nil)
 	if s != nil && s.runtime != nil {
 		runtimeIssues = s.runtime.TunnelRuntimeIssues()
@@ -600,9 +507,6 @@ func (s *Service) withTunnelStatuses(items []TunnelView) []TunnelView {
 		case !item.GroupEnabled || !item.Enabled:
 			item.Status = tunnelStatusDisabled
 			item.StatusReason = ""
-		case conflictReasonForTunnel(item.ID, conflicts, itemsByID) != "":
-			item.Status = tunnelStatusConflict
-			item.StatusReason = conflictReasonForTunnel(item.ID, conflicts, itemsByID)
 		case strings.TrimSpace(runtimeIssues[item.ID]) != "":
 			item.Status = tunnelStatusAbnormal
 			item.StatusReason = strings.TrimSpace(runtimeIssues[item.ID])
@@ -613,57 +517,6 @@ func (s *Service) withTunnelStatuses(items []TunnelView) []TunnelView {
 	}
 
 	return items
-}
-
-func detectTunnelConflicts(items []TunnelView) (map[int64]ports.Conflict, map[int64]TunnelView) {
-	claims := make([]ports.Claim, 0, len(items))
-	itemsByID := make(map[int64]TunnelView, len(items))
-	for _, item := range items {
-		itemsByID[item.ID] = item
-		if !item.GroupEnabled || !item.Enabled {
-			continue
-		}
-		claims = append(claims, ports.Claim{
-			OwnerID:     item.ID,
-			Protocol:    strings.ToLower(strings.TrimSpace(item.Protocol)),
-			EffectiveIP: item.GroupEffectiveIP,
-			PortStart:   item.RemoteStart,
-			PortEnd:     item.RemoteEnd,
-		})
-	}
-	return ports.DetectConflicts(claims), itemsByID
-}
-
-func conflictReasonForTunnel(tunnelID int64, conflicts map[int64]ports.Conflict, itemsByID map[int64]TunnelView) string {
-	conflict, ok := conflicts[tunnelID]
-	if !ok {
-		return ""
-	}
-	target := itemsByID[tunnelID]
-	other := itemsByID[conflict.OtherOwnerID]
-	return buildTunnelConflictReason(target, other, conflict)
-}
-
-func buildTunnelConflictReason(target, other TunnelView, conflict ports.Conflict) string {
-	effectiveIP := conflict.OwnerEffectiveIP
-	if strings.TrimSpace(conflict.OwnerEffectiveIP) != "" && strings.TrimSpace(conflict.OtherEffectiveIP) != "" && conflict.OwnerEffectiveIP != conflict.OtherEffectiveIP {
-		effectiveIP = conflict.OwnerEffectiveIP + " <-> " + conflict.OtherEffectiveIP
-	}
-	return fmt.Sprintf(
-		`与分组"%s"中的隧道"%s"在 %s %s:%s 上冲突`,
-		other.GroupName,
-		other.Name,
-		strings.ToUpper(conflict.Protocol),
-		effectiveIP,
-		formatPortRange(conflict.ConflictStart, conflict.ConflictEnd),
-	)
-}
-
-func formatPortRange(start, end int64) string {
-	if start == end {
-		return strconv.FormatInt(start, 10)
-	}
-	return fmt.Sprintf("%d-%d", start, end)
 }
 
 func wrapUniqueConstraintError(err error, message string) error {
