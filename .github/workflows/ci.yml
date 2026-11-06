@@ -1,0 +1,109 @@
+name: CI
+
+on:
+  push:
+    branches:
+      - master
+  pull_request:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  go:
+    name: Go ${{ matrix.os }}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 25
+    strategy:
+      fail-fast: false
+      matrix:
+        os:
+          - ubuntu-latest
+          - windows-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: frps/go.mod
+          cache-dependency-path: frps/go.sum
+
+      - name: Vet frps
+        working-directory: frps
+        run: go vet ./...
+
+      - name: Test frps
+        working-directory: frps
+        run: go test ./...
+
+      - name: Test frps (testhooks)
+        working-directory: frps
+        run: go test -tags testhooks ./...
+
+      - name: Test frpc
+        working-directory: frpc
+        run: go test ./...
+
+  webui:
+    name: WebUI
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: frps/webui/package-lock.json
+
+      - name: Install
+        working-directory: frps/webui
+        run: npm ci
+
+      - name: Typecheck and build
+        working-directory: frps/webui
+        run: npm run build
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: webui-dist
+          path: frps/webui/dist
+          retention-days: 1
+
+  e2e:
+    name: E2E ${{ matrix.scenario }}
+    needs: webui
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - scenario: tcp-single
+            command: python test/e2e_tcp_single.py --scenario happy_path
+          - scenario: management-webui
+            command: python test/e2e_management_webui.py
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: frps/go.mod
+          cache-dependency-path: frps/go.sum
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - uses: actions/download-artifact@v4
+        with:
+          name: webui-dist
+          path: frps/webui/dist
+
+      - name: Run e2e
+        run: ${{ matrix.command }}

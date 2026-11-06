@@ -2,12 +2,10 @@
 .vscode/
 
 **/node_modules/
-**/package-lock.json
 **/dist/
 **/.vite/
 **/*.tsbuildinfo
 **/config.toml
-**/go.sum
 **/*.exe
 **/*.log
 **/tmp*/
