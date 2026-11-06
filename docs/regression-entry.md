@@ -1,14 +1,24 @@
 # 仓库级回归入口
 
-更新时间：2026-05-04
+更新时间：2026-11-06
 
-本文档是当前仓库的统一回归入口，只收口已经存在且当前真实有效的 Go 定向测试、模块级 `go test` 和 Python e2e 命令矩阵。
+本文档是当前仓库的统一回归入口，只收口已经存在且当前真实有效的 Go 定向测试、模块级 `go test`、WebUI 构建和 Python e2e 命令矩阵。
 
 边界固定如下：
 
-- 不新增自动化脚本。
+- CI 自动执行最小矩阵，本地按改动面补跑；不新增自动化脚本。
 - 不替代 `docs/frps/development/testing-debugging.md` 与 `docs/frpc/testing-debugging.md` 的细节说明。
 - 日常回归以本文为入口；子项目内部测试设计和稳定性补充层细节仍以对应开发文档为准。
+
+## 0. CI 入口
+
+`.github/workflows/ci.yml` 在 push / pull_request 时执行：
+
+- `Go ubuntu-latest / windows-latest`：`go vet ./...`、`go test ./...`、`go test -tags testhooks ./...`（`frps`）、`go test ./...`（`frpc`）。
+- `WebUI`：`npm ci` + `npm run build`（含 `vue-tsc -b`），并把 `dist` 作为 e2e 输入。
+- `E2E ubuntu-latest`：`e2e_tcp_single.py --scenario happy_path` 与 `e2e_management_webui.py`。
+
+`frps/go.sum` 与 `frps/webui/package-lock.json` 已入库：Go 回归按只读模块模式执行，`npm ci` 依赖锁文件。缺少任一文件时本地与 CI 都会直接失败。
 
 ## 1. 使用约定
 
@@ -19,7 +29,7 @@
 - 如果设置了 `FRPS_TEST_MYSQL_DSN`，`frps` 的 Go 回归只能串行执行，统一显式加 `-p 1 -parallel 1`，避免多个测试包共享同一 MySQL 库时互相删表或污染数据。
 - 如果当前改动只是 `docs/`、`todo` 或进度归档文档，可以不额外执行代码回归。
 
-## 2. 当前核心 Go 定向回归
+## 2. 当前核心 Go / WebUI 回归
 
 ### 2.1 `frps`
 
@@ -90,6 +100,17 @@ cd frpc
 go test ./internal/client -run 'TestClientRunSessionMaintainsTCPWorkPool|TestClientRunSessionReplenishesClosedTCPWorkConn|TestClientRunSessionRebuildsTCPWorkPoolAcrossSessions|TestClientHandleWorkStreamOpenUsesSnapshotForFirstStream|TestClientHandleWorkStreamOpenUsesReloadedSnapshotForNewStreams|TestClientRunExitsOnTerminalRemoteErrorWithoutReconnect' -count=1
 ```
 
+### 2.3 WebUI
+
+```powershell
+cd frps/webui
+npm ci
+npx vue-tsc -b
+npm run build
+```
+
+`npm run build` 已包含 `vue-tsc -b`；`dist` 是 Python e2e 和 `make package` 的共同输入。
+
 ## 3. 当前核心 Python e2e 矩阵
 
 以下命令组成当前必须守住的最小端到端闭环：
@@ -147,5 +168,7 @@ python test/e2e_tcp_perf.py --transfer-concurrency 8 --transfer-bytes-per-connec
 1. 先按改动面跑对应 Go 定向测试。
 2. 控制面改动必须补跑 `go test -tags testhooks ./internal/control/...`。
 3. 当前子步骤收束后，跑受影响模块的 `go test ./...`；发布前再跑 `go test -tags testhooks ./...`。
-4. 准备归档当前阶段或关闭当前轮时，跑一遍核心 Python e2e 矩阵。
-5. 涉及并发、恢复、资源或平台稳定性风险时，再跑 `go run ./cmd/stabilitymatrix -profile all`。
+4. WebUI 改动跑 `npx vue-tsc -b` 与 `npm run build`。
+5. 准备归档当前阶段或关闭当前轮时，跑一遍核心 Python e2e 矩阵。
+6. 涉及并发、恢复、资源或平台稳定性风险时，再跑 `go run ./cmd/stabilitymatrix -profile all`。
+7. CI 是上述矩阵的兜底：push 后在 Actions 中确认 `Go`、`WebUI`、`E2E` 三个 job 全绿。

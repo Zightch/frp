@@ -59,6 +59,17 @@
   - 只在 `frps` 令牌桶执行
   - `frpc` 不执行限速
   - `config.push` 不下发限速字段
+- 证书资产当前已经形成完整闭环：
+  - 导入（上传文件 / 粘贴 PEM）、服务端生成、下载（原始 / 当前节点 / 证书链 / 子树）
+  - 名称 / 备注编辑、删除影响分析、签发链关系与绑定复用
+  - 运行期证书校验刷新：替换 / 损坏 / 删除 / 过期 / 全部不可用 / 恢复都会反映到资产健康状态
+- 全局入口证书当前支持多绑定与按 SNI 选择，覆盖管理面 HTTPS、控制端口 TLS 和隧道监听侧证书。
+- 超时设置当前已经持久化并提供管理 API / WebUI / 变更历史，控制面、数据面和管理面都从同一份运行时值读取。
+- 公网监听以“listener 是否真正启动”为唯一事实来源：
+  - 绑定失败直接记录真实 bind 错误，隧道状态只保留 `启用 / 禁用 / 异常`
+  - 失败原因带占用端口的进程名与 PID
+  - 巡检按 `runtime_scan_poll` 指数退避重试，配置版本变化立即重置
+- 单端口 TCP 隧道支持监听侧 TLS / 后端 TLS（`off / tls / mtls`），由证书资产提供证书材料。
 
 ## 3. 当前明确未实现
 
@@ -68,7 +79,6 @@
 - 抓包执行。
 - 一个 `proxy_group` 多个在线 `frpc`。
 - 数据库 schema 迁移兼容层。
-
 当前配置明确分成两层：
 
 - 持久化配置：管理 API / WebUI 写入 SQLite / MySQL 中的 `proxy_groups`、`tunnels`、`rate_policies`、`rate_policy_bindings`。
@@ -118,34 +128,46 @@ External clients
 
 ```text
 .
+├── .github/workflows/        # CI：Go / WebUI / e2e
+├── build/                    # 构建产物（不入库）
+├── docs/
 ├── frps/
 │   ├── cmd/frps/
-│   ├── internal/api/
+│   ├── cmd/perftarget/
+│   ├── cmd/stabilitymatrix/
+│   ├── internal/api/         # 根包 + groupconfig / ratepolicy / certassets / settings
 │   ├── internal/app/
 │   ├── internal/auth/
+│   ├── internal/certassets/
 │   ├── internal/config/
 │   ├── internal/control/
+│   ├── internal/dbschema/
 │   ├── internal/logging/
+│   ├── internal/settings/    # entrycerts / timeouts
 │   ├── internal/storage/
-│   ├── pkg/
+│   ├── internal/system/
+│   ├── internal/tlscerts/
+│   ├── pkg/                  # protocol / transport / ratepolicy / observe / testsupport
 │   ├── webui/
-│   └── data/
+│   └── data/                 # 本地运行数据（不入库）
 ├── frpc/
 │   ├── cmd/frpc/
 │   └── internal/
-└── docs/
+├── scripts/
+└── test/                     # Python e2e
 ```
 
-仓库根目录当前不是统一 Go 模块；`frps/` 和 `frpc/` 各自维护 `go.mod`。
+仓库根目录当前不是统一 Go 模块；`frps/` 和 `frpc/` 各自维护 `go.mod`，`frpc` 通过 `replace` 复用 `frps/pkg` 下的协议、传输、观测态和速率包。`frps/go.sum` 与 `frps/webui/package-lock.json` 都已入库，保证 `go test` 与 `npm ci` 可复现。
 
 ## 6. 当前验证基线
 
 当前已固定的最小验证包括：
 
+- `go vet ./...`（`frps/`）
 - `go test ./...`（`frps/`）
-- `go test -tags testhooks ./internal/control/...`（`frps/`）
-- `go test -tags testhooks ./...`（`frps/`，发布前补跑）
+- `go test -tags testhooks ./...`（`frps/`）
 - `go test ./...`（`frpc/`）
+- `npx vue-tsc -b` + `npm run build`（`frps/webui/`）
 - `python test/e2e_tcp_single.py --scenario happy_path`
 - `python test/e2e_tcp_single.py --scenario hot_reload`
 - `python test/e2e_tcp_single.py --scenario rate_limit_independent`
@@ -156,6 +178,8 @@ External clients
 - `python test/e2e_udp_range.py`
 - `python test/e2e_management_webui.py`
 - `python test/e2e_tcp_perf.py`
+
+CI 会执行 Go 单测 / `testhooks` / WebUI 构建，以及 `tcp_single happy_path` 与 `management_webui` 两条 e2e 冒烟；工作流见 `.github/workflows/ci.yml`。
 
 仓库级回归入口见 [regression-entry.md](regression-entry.md)。
 
