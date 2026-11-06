@@ -8,13 +8,14 @@ import (
 	"time"
 
 	"github.com/zightch/frp/frps/internal/clock"
+	"github.com/zightch/frp/frps/internal/control/bind/bindtest"
 	controlruntime "github.com/zightch/frp/frps/internal/control/runtime"
 	"github.com/zightch/frp/frps/internal/system"
 	"github.com/zightch/frp/frps/pkg/protocol"
 )
 
 func TestStartTunnelListenersUsesInjectedListenerFactory(t *testing.T) {
-	factory := NewScriptedListenerFactory()
+	factory := bindtest.NewScriptedListenerFactory()
 	server := NewServer(
 		Options{
 			ListenerFactory: factory,
@@ -62,11 +63,11 @@ func TestRuntimeIssuePollingUsesInjectedManualScheduler(t *testing.T) {
 
 	server := NewServer(
 		Options{
-			Repository: repo,
-			Clock:      manual,
-			Scheduler:  manual,
+			Repository:      repo,
+			Clock:           manual,
+			Scheduler:       manual,
 			Timeouts:        testTimeouts(withRuntimeScanPoll(time.Second)),
-			ListenerFactory: NewScriptedListenerFactory(),
+			ListenerFactory: bindtest.NewScriptedListenerFactory(),
 		},
 		slog.New(slog.NewTextHandler(io.Discard, nil)),
 		"test-server",

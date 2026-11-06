@@ -106,7 +106,7 @@ flowchart TB
 - `pkg/transport`：定义 4 字节长度前缀帧读写、超时和最大帧限制。
 - `pkg/ratepolicy`：令牌桶实现，供 `frps` 数据面执行限速。
 - `pkg/observe`：各层 `ObserveState()` 返回的观测态 DTO，属于生产代码的对外投影。
-- `pkg/testsupport`：只保留断言 / 不变量辅助（`InvariantCheckInput`、`InvariantViolation`、`CloneObservedState`），对 `pkg/observe` 做类型别名；`pkg/transport/transporttest` 承接 `ScriptedFrameIO` 假 FrameIO；`internal/testhooks` 承接故障注入，仅由测试和 `cmd/stabilitymatrix` 使用。
+- `pkg/testsupport`：只保留断言 / 不变量辅助（`InvariantCheckInput`、`InvariantViolation`、`CloneObservedState`），对 `pkg/observe` 做类型别名；`pkg/transport/transporttest` 承接 `ScriptedFrameIO` 假 FrameIO；`internal/control/bind/bindtest` 承接可编排的 `ScriptedListenerFactory` 假 listener 世界；`internal/testhooks` 承接故障注入。三者都只被测试和 `cmd/stabilitymatrix` 调度，不进入 `cmd/frps` / `cmd/frpc` 的依赖图。
 
 ## 3. frpc 进程内架构
 
@@ -418,6 +418,7 @@ erDiagram
 - `frps/pkg/observe/types.go`
 - `frps/pkg/testsupport/invariants.go`
 - `frps/pkg/transport/transporttest/scripted_frame_io.go`
+- `frps/internal/control/bind/bindtest/`
 - `frpc/cmd/frpc/main.go`
 - `frpc/internal/config/config.go`
 - `frpc/internal/client/{client,login,session,targets}.go`

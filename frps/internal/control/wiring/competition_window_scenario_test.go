@@ -13,6 +13,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/zightch/frp/frps/internal/control/bind/bindtest"
 	controlruntime "github.com/zightch/frp/frps/internal/control/runtime"
 	controlsession "github.com/zightch/frp/frps/internal/control/session"
 	"github.com/zightch/frp/frps/internal/testhooks"
@@ -28,7 +29,7 @@ func TestServerScenarioLateDelayedAckFromClosedSessionDoesNotPolluteReplacementS
 
 	initialKey := ListenKey{Protocol: "tcp", IP: "127.0.0.1", Port: uint16(freeTCPPort(t))}
 	replacementKey := ListenKey{Protocol: "tcp", IP: "127.0.0.1", Port: uint16(freeTCPPortExcept(t, int(initialKey.Port)))}
-	listenerFactory := NewScriptedListenerFactory()
+	listenerFactory := bindtest.NewScriptedListenerFactory()
 	frameIO := transporttest.NewScriptedFrameIO()
 	frameIO.AddRule(transporttest.ScriptedRule{
 		ConnID:     "old-session",
@@ -197,7 +198,7 @@ func TestServerScenarioRefreshConfigPushWriteFailureDoesNotLeakPendingIntoReplac
 
 	initialKey := ListenKey{Protocol: "tcp", IP: "127.0.0.1", Port: uint16(freeTCPPort(t))}
 	replacementKey := ListenKey{Protocol: "tcp", IP: "127.0.0.1", Port: uint16(freeTCPPortExcept(t, int(initialKey.Port)))}
-	listenerFactory := NewScriptedListenerFactory()
+	listenerFactory := bindtest.NewScriptedListenerFactory()
 	frameIO := transporttest.NewScriptedFrameIO()
 	frameIO.AddRule(transporttest.ScriptedRule{
 		ConnID:     "old-session",
@@ -414,7 +415,7 @@ func TestServerScenarioRejectsOutOfOrderRecoveryAckWithoutLeavingPendingOrListen
 	host := mustParseTestHost(t, "127.0.0.1")
 
 	listenKey := ListenKey{Protocol: "tcp", IP: "127.0.0.1", Port: uint16(freeTCPPort(t))}
-	listenerFactory := NewScriptedListenerFactory()
+	listenerFactory := bindtest.NewScriptedListenerFactory()
 	repo := &scriptedRuntimeRepository{
 		group: GroupRuntime{
 			ID:               1,
@@ -577,7 +578,7 @@ func TestServerScenarioRejectsDuplicateRefreshAckWithoutLeavingListenersOrPendin
 	host := mustParseTestHost(t, "127.0.0.1")
 
 	listenKey := ListenKey{Protocol: "tcp", IP: "127.0.0.1", Port: uint16(freeTCPPort(t))}
-	listenerFactory := NewScriptedListenerFactory()
+	listenerFactory := bindtest.NewScriptedListenerFactory()
 	repo := &scriptedRuntimeRepository{
 		group: GroupRuntime{
 			ID:               1,
@@ -718,7 +719,7 @@ func TestServerScenarioDelayedOldHeartbeatAndErrorFramesDoNotAffectReplacementSe
 	host := mustParseTestHost(t, "127.0.0.1")
 
 	listenKey := ListenKey{Protocol: "tcp", IP: "127.0.0.1", Port: uint16(freeTCPPort(t))}
-	listenerFactory := NewScriptedListenerFactory()
+	listenerFactory := bindtest.NewScriptedListenerFactory()
 	frameIO := transporttest.NewScriptedFrameIO()
 	frameIO.AddRule(transporttest.ScriptedRule{
 		ConnID:     "old-session",
@@ -926,7 +927,7 @@ func TestServerScenarioReleasingBlockedStartupBindAfterClientDisconnectLeavesNoL
 	host := mustParseTestHost(t, "127.0.0.1")
 
 	listenKey := ListenKey{Protocol: "tcp", IP: "127.0.0.1", Port: uint16(freeTCPPort(t))}
-	listenerFactory := NewScriptedListenerFactory()
+	listenerFactory := bindtest.NewScriptedListenerFactory()
 	repo := &scriptedRuntimeRepository{
 		group: GroupRuntime{
 			ID:               1,
@@ -1011,7 +1012,7 @@ func TestServerScenarioReleasingBlockedStartupBindAfterReplacementTakeoverDoesNo
 
 	initialKey := ListenKey{Protocol: "tcp", IP: "127.0.0.1", Port: uint16(freeTCPPort(t))}
 	replacementKey := ListenKey{Protocol: "tcp", IP: "127.0.0.1", Port: uint16(freeTCPPortExcept(t, int(initialKey.Port)))}
-	listenerFactory := NewScriptedListenerFactory()
+	listenerFactory := bindtest.NewScriptedListenerFactory()
 	repo := &scriptedRuntimeRepository{
 		group: GroupRuntime{
 			ID:               1,
@@ -1172,7 +1173,7 @@ func TestServerScenarioReleasingBlockedStartupBindAfterDisableRefreshDoesNotAtta
 	host := mustParseTestHost(t, "127.0.0.1")
 
 	listenKey := ListenKey{Protocol: "tcp", IP: "127.0.0.1", Port: uint16(freeTCPPort(t))}
-	listenerFactory := NewScriptedListenerFactory()
+	listenerFactory := bindtest.NewScriptedListenerFactory()
 	repo := &scriptedRuntimeRepository{
 		group: GroupRuntime{
 			ID:               1,
@@ -1328,7 +1329,7 @@ func TestServerScenarioReleasingBlockedStartupBindAfterGroupDeletionLeavesNoList
 	host := mustParseTestHost(t, "127.0.0.1")
 
 	listenKey := ListenKey{Protocol: "tcp", IP: "127.0.0.1", Port: uint16(freeTCPPort(t))}
-	listenerFactory := NewScriptedListenerFactory()
+	listenerFactory := bindtest.NewScriptedListenerFactory()
 	repo := &deletableRuntimeRepository{
 		group: GroupRuntime{
 			ID:               1,

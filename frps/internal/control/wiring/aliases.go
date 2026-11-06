@@ -7,18 +7,15 @@ import (
 )
 
 type (
-	Repository              = controlrepo.Repository
-	SQLRepository           = controlrepo.SQLRepository
-	GroupRuntime            = controlrepo.GroupRuntime
-	ConfigSnapshot          = controlrepo.ConfigSnapshot
-	UDPListener             = controlbind.UDPListener
-	ListenKey               = controlbind.ListenKey
-	BindKind                = controlbind.BindKind
-	ListenerBind            = controlbind.ListenerBind
-	ListenerFactory         = controlbind.ListenerFactory
-	ScriptedListenerFactory = controlbind.ScriptedListenerFactory
-	ListenerCall            = controlbind.ListenerCall
-	ScriptedListenerFailure = controlbind.ScriptedListenerFailure
+	Repository      = controlrepo.Repository
+	SQLRepository   = controlrepo.SQLRepository
+	GroupRuntime    = controlrepo.GroupRuntime
+	ConfigSnapshot  = controlrepo.ConfigSnapshot
+	UDPListener     = controlbind.UDPListener
+	ListenKey       = controlbind.ListenKey
+	BindKind        = controlbind.BindKind
+	ListenerBind    = controlbind.ListenerBind
+	ListenerFactory = controlbind.ListenerFactory
 )
 
 var ErrGroupNotFound = controlrepo.ErrGroupNotFound
@@ -33,8 +30,4 @@ func NewRepository(store *storage.SQL) *SQLRepository {
 
 func NewNetListenerFactory() ListenerFactory {
 	return controlbind.NewNetListenerFactory()
-}
-
-func NewScriptedListenerFactory() *ScriptedListenerFactory {
-	return controlbind.NewScriptedListenerFactory()
 }

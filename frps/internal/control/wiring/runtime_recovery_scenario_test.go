@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"github.com/zightch/frp/frps/internal/clock"
+	"github.com/zightch/frp/frps/internal/control/bind/bindtest"
 	controlruntime "github.com/zightch/frp/frps/internal/control/runtime"
 	"github.com/zightch/frp/frps/internal/system"
 	"github.com/zightch/frp/frps/internal/testhooks"
@@ -39,7 +40,7 @@ func TestServerScenarioRecoversNonListeningTunnelAfterPollingSeesOccupancyGone(t
 	}
 
 	manual := clock.NewManual(time.Unix(0, 0))
-	listenerFactory := NewScriptedListenerFactory()
+	listenerFactory := bindtest.NewScriptedListenerFactory()
 	listenKey := ListenKey{Protocol: "tcp", IP: "127.0.0.1", Port: 21001}
 	listenerFactory.SetExternallyOccupied(listenKey, true)
 
@@ -76,7 +77,7 @@ func TestServerScenarioRecoversNonListeningTunnelAfterPollingSeesOccupancyGone(t
 			Clock:           manual,
 			Scheduler:       manual,
 			ListenerFactory: listenerFactory,
-			Timeouts: testTimeouts(withRuntimeScanPoll(time.Second)),
+			Timeouts:        testTimeouts(withRuntimeScanPoll(time.Second)),
 		},
 		slog.New(slog.NewTextHandler(io.Discard, nil)),
 		"test-server",
@@ -170,7 +171,7 @@ func TestServerScenarioKeepsRuntimeIssueUntilSamePortFlappingReallyRecovers(t *t
 	}
 
 	listenKey := ListenKey{Protocol: "tcp", IP: "127.0.0.1", Port: 21003}
-	listenerFactory := NewScriptedListenerFactory()
+	listenerFactory := bindtest.NewScriptedListenerFactory()
 	listenerFactory.SetExternallyOccupied(listenKey, true)
 
 	repo := &mutableRepository{
@@ -366,7 +367,7 @@ func TestServerScenarioDeduplicatesMatchingRefreshAndScanRecoveryPush(t *testing
 			},
 		},
 	}
-	listenerFactory := NewScriptedListenerFactory()
+	listenerFactory := bindtest.NewScriptedListenerFactory()
 	server := NewServer(
 		Options{
 			Repository:      repo,
@@ -550,7 +551,7 @@ func TestServerScenarioIgnoresStaleScanSnapshotAfterRefreshAdvancesVersion(t *te
 		listStarted: make(chan struct{}, 1),
 		allowList:   make(chan struct{}),
 	}
-	listenerFactory := NewScriptedListenerFactory()
+	listenerFactory := bindtest.NewScriptedListenerFactory()
 	server := NewServer(
 		Options{
 			Repository:      repo,
@@ -760,7 +761,7 @@ func TestServerScenarioUsesFreshSnapshotWhenRepositoryChangesDuringLoginHandshak
 			},
 		},
 	}
-	listenerFactory := NewScriptedListenerFactory()
+	listenerFactory := bindtest.NewScriptedListenerFactory()
 
 	server := NewServer(
 		Options{
@@ -919,7 +920,7 @@ func TestServerScenarioKeepsSessionAliveWhenPortBecomesOccupiedRightAfterStartup
 	}
 
 	listenKey := ListenKey{Protocol: "tcp", IP: "127.0.0.1", Port: 21021}
-	listenerFactory := NewScriptedListenerFactory()
+	listenerFactory := bindtest.NewScriptedListenerFactory()
 	repo := &mutableRepository{
 		group: GroupRuntime{
 			ID:               1,
@@ -1035,7 +1036,7 @@ func TestServerScenarioShrinksToEmptyConfigWhenEffectiveIPBecomesInvalidRightAft
 	}
 
 	listenKey := ListenKey{Protocol: "tcp", IP: "127.0.0.1", Port: 21031}
-	listenerFactory := NewScriptedListenerFactory()
+	listenerFactory := bindtest.NewScriptedListenerFactory()
 	repo := &mutableRepository{
 		group: GroupRuntime{
 			ID:               1,
@@ -1203,7 +1204,7 @@ func localIPv4Snapshot(addrs ...string) system.Snapshot {
 	return snapshot
 }
 
-func observeServerAndListeners(server *Server, listenerFactory *ScriptedListenerFactory) sharedtestsupport.ObservedState {
+func observeServerAndListeners(server *Server, listenerFactory *bindtest.ScriptedListenerFactory) sharedtestsupport.ObservedState {
 	observed := sharedtestsupport.ObservedState{
 		Server: server.ObserveState(),
 	}
@@ -1217,7 +1218,7 @@ func observeServerAndListeners(server *Server, listenerFactory *ScriptedListener
 func waitForObservedState(
 	t *testing.T,
 	server *Server,
-	listenerFactory *ScriptedListenerFactory,
+	listenerFactory *bindtest.ScriptedListenerFactory,
 	predicate func(sharedtestsupport.ObservedState) bool,
 ) sharedtestsupport.ObservedState {
 	t.Helper()

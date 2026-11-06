@@ -11,6 +11,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/zightch/frp/frps/internal/control/bind/bindtest"
 	"github.com/zightch/frp/frps/internal/testhooks"
 	"github.com/zightch/frp/frps/pkg/protocol"
 	sharedtestsupport "github.com/zightch/frp/frps/pkg/testsupport"
@@ -40,7 +41,7 @@ func TestServerScenarioSkipsOverlappingRuntimeScanRoundDuringRecoveryPush(t *tes
 		listStarted: make(chan struct{}, 2),
 		allowList:   make(chan struct{}),
 	}
-	listenerFactory := NewScriptedListenerFactory()
+	listenerFactory := bindtest.NewScriptedListenerFactory()
 	server := NewServer(
 		Options{
 			Repository:      repo,
@@ -231,7 +232,7 @@ func TestServerScenarioScanReusesFreshNetworkSnapshotBeforeRecoveryPush(t *testi
 			},
 		},
 	}
-	listenerFactory := NewScriptedListenerFactory()
+	listenerFactory := bindtest.NewScriptedListenerFactory()
 	server := NewServer(
 		Options{
 			Repository:      repo,
@@ -424,7 +425,7 @@ func TestServerScenarioShutdownWhileScanRecoveryBindBlockedLeavesNoListenerLeak(
 	host := mustParseTestHost(t, "127.0.0.1")
 
 	listenKey := ListenKey{Protocol: "tcp", IP: "127.0.0.1", Port: uint16(freeTCPPort(t))}
-	listenerFactory := NewScriptedListenerFactory()
+	listenerFactory := bindtest.NewScriptedListenerFactory()
 	listenerFactory.SetExternallyOccupied(listenKey, true)
 	repo := &scriptedRuntimeRepository{
 		group: GroupRuntime{
@@ -552,7 +553,7 @@ func TestServerScenarioShutdownWhileRefreshBindBlockedDoesNotAttachStaleListener
 
 	initialListenKey := ListenKey{Protocol: "tcp", IP: "127.0.0.1", Port: uint16(freeTCPPort(t))}
 	refreshedListenKey := ListenKey{Protocol: "tcp", IP: "127.0.0.1", Port: uint16(freeTCPPortExcept(t, int(initialListenKey.Port)))}
-	listenerFactory := NewScriptedListenerFactory()
+	listenerFactory := bindtest.NewScriptedListenerFactory()
 	repo := &scriptedRuntimeRepository{
 		group: GroupRuntime{
 			ID:               1,

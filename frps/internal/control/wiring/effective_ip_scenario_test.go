@@ -13,6 +13,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/zightch/frp/frps/internal/control/bind/bindtest"
 	"github.com/zightch/frp/frps/internal/system"
 	"github.com/zightch/frp/frps/internal/testhooks"
 	"github.com/zightch/frp/frps/pkg/protocol"
@@ -415,7 +416,7 @@ func TestServerScenarioReconnectAfterEmptyConfigClearsOldRuntimeIssueAndListener
 	port := uint16(freeTCPPort(t))
 	initialListenKey := ListenKey{Protocol: "tcp", IP: "127.0.0.1", Port: port}
 	recoveredListenKey := ListenKey{Protocol: "tcp", IP: "127.0.0.2", Port: port}
-	listenerFactory := NewScriptedListenerFactory()
+	listenerFactory := bindtest.NewScriptedListenerFactory()
 	repo := &mutableRepository{
 		group: GroupRuntime{
 			ID:               1,
@@ -625,7 +626,7 @@ func TestServerScenarioReconnectAfterPendingRecoveryPushDropsOldPendingConfig(t 
 	port := uint16(freeTCPPort(t))
 	initialListenKey := ListenKey{Protocol: "tcp", IP: "127.0.0.1", Port: port}
 	recoveredListenKey := ListenKey{Protocol: "tcp", IP: "127.0.0.2", Port: port}
-	listenerFactory := NewScriptedListenerFactory()
+	listenerFactory := bindtest.NewScriptedListenerFactory()
 	repo := &mutableRepository{
 		group: GroupRuntime{
 			ID:               1,
@@ -869,7 +870,7 @@ func TestServerScenarioKeepsEffectiveIPRuntimeIssueAcrossHighFrequencyEmptyAndFu
 	port := uint16(freeTCPPort(t))
 	initialListenKey := ListenKey{Protocol: "tcp", IP: "127.0.0.1", Port: port}
 	recoveredListenKey := ListenKey{Protocol: "tcp", IP: "127.0.0.2", Port: port}
-	listenerFactory := NewScriptedListenerFactory()
+	listenerFactory := bindtest.NewScriptedListenerFactory()
 	repo := &mutableRepository{
 		group: GroupRuntime{
 			ID:               1,

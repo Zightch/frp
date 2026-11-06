@@ -12,6 +12,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/zightch/frp/frps/internal/control/bind/bindtest"
 	controllistener "github.com/zightch/frp/frps/internal/control/runtime/listener"
 	"github.com/zightch/frp/frps/internal/system"
 	"github.com/zightch/frp/frps/internal/testhooks"
@@ -24,7 +25,7 @@ func TestServerScenarioKeepsSessionAliveWhenTCPRecoveryBindFailsWithPermissionDe
 	host := mustParseTestHost(t, "127.0.0.1")
 
 	listenKey := ListenKey{Protocol: "tcp", IP: "127.0.0.1", Port: uint16(freeTCPPort(t))}
-	listenerFactory := NewScriptedListenerFactory()
+	listenerFactory := bindtest.NewScriptedListenerFactory()
 	listenerFactory.SetExternallyOccupied(listenKey, true)
 
 	repo := &mutableRepository{
@@ -89,7 +90,7 @@ func TestServerScenarioKeepsSessionAliveWhenTCPRecoveryBindFailsWithPermissionDe
 		t.Fatalf("expected blocked session to keep group slot, got %#v", blockedState.Server.GroupSlots)
 	}
 
-	listenerFactory.AddFailure(ScriptedListenerFailure{
+	listenerFactory.AddFailure(bindtest.ScriptedListenerFailure{
 		Op:         "listen_tcp",
 		Kind:       BindKindRuntimeStart,
 		Key:        listenKey,
@@ -171,9 +172,9 @@ func TestServerScenarioClosesPartiallyStartedTCPListenersAcrossRepeatedEMFILERec
 	}
 	failingKey := listenKeys[len(listenKeys)-1]
 
-	listenerFactory := NewScriptedListenerFactory()
+	listenerFactory := bindtest.NewScriptedListenerFactory()
 	for range 3 {
-		listenerFactory.AddFailure(ScriptedListenerFailure{
+		listenerFactory.AddFailure(bindtest.ScriptedListenerFailure{
 			Op:         "listen_tcp",
 			Kind:       BindKindRuntimeStart,
 			Key:        failingKey,
@@ -337,7 +338,7 @@ func TestServerScenarioKeepsSessionAliveWhenUDPRecoveryBindFailsWithPermissionDe
 	host := mustParseTestHost(t, "127.0.0.1")
 
 	listenKey := ListenKey{Protocol: "udp", IP: "127.0.0.1", Port: uint16(freeTCPPort(t))}
-	listenerFactory := NewScriptedListenerFactory()
+	listenerFactory := bindtest.NewScriptedListenerFactory()
 	listenerFactory.SetExternallyOccupied(listenKey, true)
 
 	repo := &mutableRepository{
@@ -402,7 +403,7 @@ func TestServerScenarioKeepsSessionAliveWhenUDPRecoveryBindFailsWithPermissionDe
 		t.Fatalf("expected udp blocked session to keep group slot, got %#v", blockedState.Server.GroupSlots)
 	}
 
-	listenerFactory.AddFailure(ScriptedListenerFailure{
+	listenerFactory.AddFailure(bindtest.ScriptedListenerFailure{
 		Op:         "listen_udp",
 		Kind:       BindKindRuntimeStart,
 		Key:        listenKey,
@@ -481,8 +482,8 @@ func TestServerScenarioKeepsSessionAliveWhenUDPResolveFailsRightAfterStartupAck(
 	host := mustParseTestHost(t, "127.0.0.1")
 
 	listenKey := ListenKey{Protocol: "udp", IP: "127.0.0.1", Port: uint16(freeUDPPort(t))}
-	listenerFactory := NewScriptedListenerFactory()
-	listenerFactory.AddFailure(ScriptedListenerFailure{
+	listenerFactory := bindtest.NewScriptedListenerFactory()
+	listenerFactory.AddFailure(bindtest.ScriptedListenerFailure{
 		Op:         "resolve_udp",
 		Kind:       BindKindRuntimeStart,
 		Key:        listenKey,
@@ -624,7 +625,7 @@ func TestServerScenarioServesHeartbeatWhileEmptyAndFullRecoveryConfigsArePending
 	port := uint16(freeTCPPort(t))
 	initialListenKey := ListenKey{Protocol: "tcp", IP: "127.0.0.1", Port: port}
 	recoveredListenKey := ListenKey{Protocol: "tcp", IP: "127.0.0.2", Port: port}
-	listenerFactory := NewScriptedListenerFactory()
+	listenerFactory := bindtest.NewScriptedListenerFactory()
 
 	repo := &mutableRepository{
 		group: GroupRuntime{

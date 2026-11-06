@@ -10,6 +10,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/zightch/frp/frps/internal/control/bind/bindtest"
 	controlruntime "github.com/zightch/frp/frps/internal/control/runtime"
 	controlsession "github.com/zightch/frp/frps/internal/control/session"
 	"github.com/zightch/frp/frps/internal/system"
@@ -472,7 +473,7 @@ func TestServerScanBacksOffRepeatedTunnelRecoveryAttempts(t *testing.T) {
 	}
 
 	listenKey := ListenKey{Protocol: "tcp", IP: "127.0.0.1", Port: uint16(freeTCPPort(t))}
-	factory := NewScriptedListenerFactory()
+	factory := bindtest.NewScriptedListenerFactory()
 	factory.SetExternallyOccupied(listenKey, true)
 
 	group := GroupRuntime{

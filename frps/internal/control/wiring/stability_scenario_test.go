@@ -17,6 +17,7 @@ import (
 	"time"
 
 	"github.com/zightch/frp/frps/internal/clock"
+	"github.com/zightch/frp/frps/internal/control/bind/bindtest"
 	"github.com/zightch/frp/frps/internal/settings/timeouts"
 	"github.com/zightch/frp/frps/pkg/protocol"
 	sharedtestsupport "github.com/zightch/frp/frps/pkg/testsupport"
@@ -193,7 +194,7 @@ type stabilityFixture struct {
 	manual          *clock.Manual
 	repo            *mutableRepository
 	network         *mutableSnapshotReader
-	listenerFactory *ScriptedListenerFactory
+	listenerFactory *bindtest.ScriptedListenerFactory
 	server          *Server
 	clientConn      *connWithRemoteAddr
 	done            chan struct{}
@@ -228,7 +229,7 @@ func newStabilityFixture(t *testing.T, options stabilityFixtureOptions) *stabili
 	tokenHash := sha256.Sum256(tokenSecret[:])
 
 	manual := clock.NewManual(time.Unix(0, 0))
-	listenerFactory := NewScriptedListenerFactory()
+	listenerFactory := bindtest.NewScriptedListenerFactory()
 	repo := &mutableRepository{
 		group: GroupRuntime{
 			ID:               1,

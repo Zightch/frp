@@ -8,21 +8,18 @@ import (
 )
 
 type (
-	Options                 = wiring.Options
-	Server                  = wiring.Server
-	Logger                  = wiring.Logger
-	Repository              = wiring.Repository
-	SQLRepository           = wiring.SQLRepository
-	GroupRuntime            = wiring.GroupRuntime
-	ConfigSnapshot          = wiring.ConfigSnapshot
-	UDPListener             = wiring.UDPListener
-	ListenKey               = wiring.ListenKey
-	BindKind                = wiring.BindKind
-	ListenerBind            = wiring.ListenerBind
-	ListenerFactory         = wiring.ListenerFactory
-	ScriptedListenerFactory = wiring.ScriptedListenerFactory
-	ListenerCall            = wiring.ListenerCall
-	ScriptedListenerFailure = wiring.ScriptedListenerFailure
+	Options         = wiring.Options
+	Server          = wiring.Server
+	Logger          = wiring.Logger
+	Repository      = wiring.Repository
+	SQLRepository   = wiring.SQLRepository
+	GroupRuntime    = wiring.GroupRuntime
+	ConfigSnapshot  = wiring.ConfigSnapshot
+	UDPListener     = wiring.UDPListener
+	ListenKey       = wiring.ListenKey
+	BindKind        = wiring.BindKind
+	ListenerBind    = wiring.ListenerBind
+	ListenerFactory = wiring.ListenerFactory
 )
 
 var ErrGroupNotFound = wiring.ErrGroupNotFound
@@ -41,8 +38,4 @@ func NewRepository(store *storage.SQL) *SQLRepository {
 
 func NewNetListenerFactory() ListenerFactory {
 	return wiring.NewNetListenerFactory()
-}
-
-func NewScriptedListenerFactory() *ScriptedListenerFactory {
-	return wiring.NewScriptedListenerFactory()
 }

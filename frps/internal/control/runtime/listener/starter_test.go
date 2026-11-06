@@ -7,11 +7,12 @@ import (
 	"testing"
 
 	controlbind "github.com/zightch/frp/frps/internal/control/bind"
+	"github.com/zightch/frp/frps/internal/control/bind/bindtest"
 	"github.com/zightch/frp/frps/pkg/protocol"
 )
 
 func TestStarterUsesInjectedFactoryForTCP(t *testing.T) {
-	factory := controlbind.NewScriptedListenerFactory()
+	factory := bindtest.NewScriptedListenerFactory()
 	starter := NewStarter(StarterOptions{Factory: factory})
 
 	tunnel := protocol.TunnelEntry{
@@ -41,7 +42,7 @@ func TestStarterUsesInjectedFactoryForTCP(t *testing.T) {
 }
 
 func TestStarterUsesInjectedFactoryForUDP(t *testing.T) {
-	factory := controlbind.NewScriptedListenerFactory()
+	factory := bindtest.NewScriptedListenerFactory()
 	starter := NewStarter(StarterOptions{Factory: factory})
 
 	tunnel := protocol.TunnelEntry{
@@ -71,7 +72,7 @@ func TestStarterUsesInjectedFactoryForUDP(t *testing.T) {
 }
 
 func TestStarterExpandsAnyTCPToBothFamilies(t *testing.T) {
-	factory := controlbind.NewScriptedListenerFactory()
+	factory := bindtest.NewScriptedListenerFactory()
 	starter := NewStarter(StarterOptions{Factory: factory})
 	tunnel := protocol.TunnelEntry{
 		TunnelID:    7,
@@ -95,7 +96,7 @@ func TestStarterExpandsAnyTCPToBothFamilies(t *testing.T) {
 }
 
 func TestStarterExpandsAnyUDPToBothFamilies(t *testing.T) {
-	factory := controlbind.NewScriptedListenerFactory()
+	factory := bindtest.NewScriptedListenerFactory()
 	starter := NewStarter(StarterOptions{Factory: factory})
 	tunnel := protocol.TunnelEntry{
 		TunnelID:    8,
@@ -121,8 +122,8 @@ func TestStarterExpandsAnyUDPToBothFamilies(t *testing.T) {
 }
 
 func TestStarterCleansFirstAnyFamilyWhenSecondFails(t *testing.T) {
-	factory := controlbind.NewScriptedListenerFactory()
-	factory.AddFailure(controlbind.ScriptedListenerFailure{
+	factory := bindtest.NewScriptedListenerFactory()
+	factory.AddFailure(bindtest.ScriptedListenerFailure{
 		Op:  "listen_tcp",
 		Key: controlbind.ListenKey{Protocol: "tcp", IP: "::", Port: 7000},
 		Err: errors.New("injected ipv6 bind failure"),
@@ -144,8 +145,8 @@ func TestStarterCleansFirstAnyFamilyWhenSecondFails(t *testing.T) {
 }
 
 func TestStarterCleansFirstAnyUDPFamilyWhenSecondFails(t *testing.T) {
-	factory := controlbind.NewScriptedListenerFactory()
-	factory.AddFailure(controlbind.ScriptedListenerFailure{
+	factory := bindtest.NewScriptedListenerFactory()
+	factory.AddFailure(bindtest.ScriptedListenerFailure{
 		Op:  "listen_udp",
 		Key: controlbind.ListenKey{Protocol: "udp", IP: "::", Port: 7001},
 		Err: errors.New("injected ipv6 udp bind failure"),
@@ -167,8 +168,8 @@ func TestStarterCleansFirstAnyUDPFamilyWhenSecondFails(t *testing.T) {
 }
 
 func TestStarterClosesStartedListenersOnLaterFailure(t *testing.T) {
-	factory := controlbind.NewScriptedListenerFactory()
-	factory.AddFailure(controlbind.ScriptedListenerFailure{
+	factory := bindtest.NewScriptedListenerFactory()
+	factory.AddFailure(bindtest.ScriptedListenerFailure{
 		Op:   "listen_tcp",
 		Kind: controlbind.BindKindRuntimeStart,
 		Key: controlbind.ListenKey{
@@ -199,8 +200,8 @@ func TestStarterClosesStartedListenersOnLaterFailure(t *testing.T) {
 }
 
 func TestStarterClosesStartedUDPListenersOnLaterResolveFailure(t *testing.T) {
-	factory := controlbind.NewScriptedListenerFactory()
-	factory.AddFailure(controlbind.ScriptedListenerFailure{
+	factory := bindtest.NewScriptedListenerFactory()
+	factory.AddFailure(bindtest.ScriptedListenerFailure{
 		Op:   "resolve_udp",
 		Kind: controlbind.BindKindRuntimeStart,
 		Key: controlbind.ListenKey{
@@ -244,7 +245,7 @@ func TestStarterClosesStartedUDPListenersOnLaterResolveFailure(t *testing.T) {
 }
 
 func TestStarterLoadsTCPListenerTLSBeforeBind(t *testing.T) {
-	factory := controlbind.NewScriptedListenerFactory()
+	factory := bindtest.NewScriptedListenerFactory()
 	starter := NewStarter(StarterOptions{
 		Factory: factory,
 		TLSLoader: func(_ context.Context, tunnelID uint32) (*tls.Config, error) {
