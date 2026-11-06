@@ -107,6 +107,11 @@ GO_BUILD_ENV_CMD := GOOS=$(GOOS) GOARCH=$(GOARCH) GOARM=$(GOARM)
 endif
 endif
 
+GIT_DESCRIBE := $(shell git describe --tags --always --dirty)
+VERSION ?= $(GIT_DESCRIBE)
+APP_VERSION := $(if $(strip $(VERSION)),$(strip $(VERSION)),dev)
+GO_LDFLAGS := -X main.version=$(APP_VERSION)
+
 .PHONY: all init package clean clean-target prepare init-frps init-frpc init-webui build-frps build-frpc build-webui build-config create-archive print-target
 
 all: clean-target prepare build-frps build-frpc build-webui build-config
@@ -118,6 +123,7 @@ package: all create-archive
 print-target:
 	@echo PLATFORM=$(PLATFORM)
 	@echo ARCH=$(ARCH)
+	@echo VERSION=$(APP_VERSION)
 	@echo GOOS=$(GOOS)
 	@echo GOARCH=$(GOARCH)
 	@echo GOARM=$(GOARM)
@@ -152,11 +158,11 @@ init-webui:
 
 build-frps:
 	@echo Building frps for $(PLATFORM)/$(ARCH)
-	@cd /D frps && $(GO_BUILD_ENV_CMD) go build -o ../$(FRPS_BIN) ./cmd/frps
+	@cd /D frps && $(GO_BUILD_ENV_CMD) go build -ldflags "$(GO_LDFLAGS)" -o ../$(FRPS_BIN) ./cmd/frps
 
 build-frpc:
 	@echo Building frpc for $(PLATFORM)/$(ARCH)
-	@cd /D frpc && $(GO_BUILD_ENV_CMD) go build -o ../$(FRPC_BIN) ./cmd/frpc
+	@cd /D frpc && $(GO_BUILD_ENV_CMD) go build -ldflags "$(GO_LDFLAGS)" -o ../$(FRPC_BIN) ./cmd/frpc
 
 build-webui:
 	@echo Building webui
@@ -202,11 +208,11 @@ init-webui:
 
 build-frps:
 	@echo "Building frps for $(PLATFORM)/$(ARCH)"
-	@cd frps && $(GO_BUILD_ENV_CMD) go build -o ../$(FRPS_BIN) ./cmd/frps
+	@cd frps && $(GO_BUILD_ENV_CMD) go build -ldflags "$(GO_LDFLAGS)" -o ../$(FRPS_BIN) ./cmd/frps
 
 build-frpc:
 	@echo "Building frpc for $(PLATFORM)/$(ARCH)"
-	@cd frpc && $(GO_BUILD_ENV_CMD) go build -o ../$(FRPC_BIN) ./cmd/frpc
+	@cd frpc && $(GO_BUILD_ENV_CMD) go build -ldflags "$(GO_LDFLAGS)" -o ../$(FRPC_BIN) ./cmd/frpc
 
 build-webui:
 	@echo "Building webui"
