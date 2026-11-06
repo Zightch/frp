@@ -74,7 +74,7 @@ func findSocketInode(paths []string, port uint16) (string, bool) {
 
 func findSocketProcess(inode string) (int, string, bool) {
 	target := "socket:[" + inode + "]"
-	descriptors, err := filepath.Glob("/proc/[0-9]*/fd")
+	descriptors, err := filepath.Glob("/proc/[0-9]*/fd/*")
 	if err != nil {
 		return 0, "", false
 	}
