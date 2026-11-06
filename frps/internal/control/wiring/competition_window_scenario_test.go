@@ -19,6 +19,7 @@ import (
 	"github.com/zightch/frp/frps/pkg/protocol"
 	sharedtestsupport "github.com/zightch/frp/frps/pkg/testsupport"
 	"github.com/zightch/frp/frps/pkg/transport"
+	"github.com/zightch/frp/frps/pkg/transport/transporttest"
 )
 
 func TestServerScenarioLateDelayedAckFromClosedSessionDoesNotPolluteReplacementSession(t *testing.T) {
@@ -28,8 +29,8 @@ func TestServerScenarioLateDelayedAckFromClosedSessionDoesNotPolluteReplacementS
 	initialKey := ListenKey{Protocol: "tcp", IP: "127.0.0.1", Port: uint16(freeTCPPort(t))}
 	replacementKey := ListenKey{Protocol: "tcp", IP: "127.0.0.1", Port: uint16(freeTCPPortExcept(t, int(initialKey.Port)))}
 	listenerFactory := NewScriptedListenerFactory()
-	frameIO := transport.NewScriptedFrameIO()
-	frameIO.AddRule(transport.ScriptedRule{
+	frameIO := transporttest.NewScriptedFrameIO()
+	frameIO.AddRule(transporttest.ScriptedRule{
 		ConnID:     "old-session",
 		Direction:  sharedtestsupport.FrameDirectionClientToServer,
 		FrameType:  protocol.TypeConfigAck,
@@ -167,7 +168,7 @@ func TestServerScenarioLateDelayedAckFromClosedSessionDoesNotPolluteReplacementS
 		t.Fatalf("expected replacement session to own group slot, got %#v", runningState.Server.GroupSlots)
 	}
 
-	if released := frameIO.ReleaseDelayed(transport.ReleaseFilter{
+	if released := frameIO.ReleaseDelayed(transporttest.ReleaseFilter{
 		ConnID:    "old-session",
 		Direction: sharedtestsupport.FrameDirectionClientToServer,
 		FrameType: protocol.TypeConfigAck.String(),
@@ -197,8 +198,8 @@ func TestServerScenarioRefreshConfigPushWriteFailureDoesNotLeakPendingIntoReplac
 	initialKey := ListenKey{Protocol: "tcp", IP: "127.0.0.1", Port: uint16(freeTCPPort(t))}
 	replacementKey := ListenKey{Protocol: "tcp", IP: "127.0.0.1", Port: uint16(freeTCPPortExcept(t, int(initialKey.Port)))}
 	listenerFactory := NewScriptedListenerFactory()
-	frameIO := transport.NewScriptedFrameIO()
-	frameIO.AddRule(transport.ScriptedRule{
+	frameIO := transporttest.NewScriptedFrameIO()
+	frameIO.AddRule(transporttest.ScriptedRule{
 		ConnID:     "old-session",
 		Direction:  sharedtestsupport.FrameDirectionServerToClient,
 		FrameType:  protocol.TypeConfigPush,
@@ -718,15 +719,15 @@ func TestServerScenarioDelayedOldHeartbeatAndErrorFramesDoNotAffectReplacementSe
 
 	listenKey := ListenKey{Protocol: "tcp", IP: "127.0.0.1", Port: uint16(freeTCPPort(t))}
 	listenerFactory := NewScriptedListenerFactory()
-	frameIO := transport.NewScriptedFrameIO()
-	frameIO.AddRule(transport.ScriptedRule{
+	frameIO := transporttest.NewScriptedFrameIO()
+	frameIO.AddRule(transporttest.ScriptedRule{
 		ConnID:     "old-session",
 		Direction:  sharedtestsupport.FrameDirectionClientToServer,
 		FrameType:  protocol.TypeHeartbeatPing,
 		Occurrence: 1,
 		Action:     sharedtestsupport.FrameActionDelay,
 	})
-	frameIO.AddRule(transport.ScriptedRule{
+	frameIO.AddRule(transporttest.ScriptedRule{
 		ConnID:     "old-session",
 		Direction:  sharedtestsupport.FrameDirectionServerToClient,
 		FrameType:  protocol.TypeError,
@@ -841,14 +842,14 @@ func TestServerScenarioDelayedOldHeartbeatAndErrorFramesDoNotAffectReplacementSe
 		t.Fatalf("expected replacement session to own group slot, got %#v", replacementState.Server.GroupSlots)
 	}
 
-	if released := frameIO.ReleaseDelayed(transport.ReleaseFilter{
+	if released := frameIO.ReleaseDelayed(transporttest.ReleaseFilter{
 		ConnID:    "old-session",
 		Direction: sharedtestsupport.FrameDirectionClientToServer,
 		FrameType: protocol.TypeHeartbeatPing.String(),
 	}); released != 0 {
 		t.Fatalf("expected delayed old heartbeat to stay undeliverable after replacement, got %d", released)
 	}
-	if released := frameIO.ReleaseDelayed(transport.ReleaseFilter{
+	if released := frameIO.ReleaseDelayed(transporttest.ReleaseFilter{
 		ConnID:    "old-session",
 		Direction: sharedtestsupport.FrameDirectionServerToClient,
 		FrameType: protocol.TypeError.String(),
@@ -892,6 +893,11 @@ func TestServerUnregisterOldSessionKeepsReplacementSlotAndSession(t *testing.T) 
 		t.Fatalf("expected old session to own group slot, got %#v", state.GroupSlots)
 	}
 
+	// 该测试绕过登录流程直接挂载 session，因此这里用零值 client_id 显式模拟生产路径
+	// （auth.go 的 ClaimAuthenticatedGroupSlot）中的认证抢槽；AttachSession 只接受已持有槽位的 session。
+	if claim := server.supervisor.ClaimAuthenticatedGroupSlot(group.ID, newSession.ID, [16]byte{}, ""); !claim.Accepted {
+		t.Fatalf("expected replacement claim to be accepted, got %#v", claim)
+	}
 	attachProjectedRuntimeSessionForTest(context.Background(), server.supervisor, server.logger, newServer, newSession)
 	if state := server.ObserveState(); state.GroupSlots[group.ID] != newSession.ID {
 		t.Fatalf("expected replacement session to own group slot, got %#v", state.GroupSlots)
@@ -1400,7 +1406,7 @@ func TestServerScenarioReleasingBlockedStartupBindAfterGroupDeletionLeavesNoList
 
 type scriptedControlClient struct {
 	conn      net.Conn
-	frames    *transport.ScriptedFrameIO
+	frames    *transporttest.ScriptedFrameIO
 	connID    string
 	sessionID uint64
 }
@@ -1408,7 +1414,7 @@ type scriptedControlClient struct {
 func authenticateScriptedServerSession(
 	t *testing.T,
 	server *Server,
-	frames *transport.ScriptedFrameIO,
+	frames *transporttest.ScriptedFrameIO,
 	connID string,
 	tokenID [16]byte,
 	tokenHash [32]byte,
