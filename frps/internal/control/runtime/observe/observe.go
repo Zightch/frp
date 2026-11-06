@@ -6,7 +6,7 @@ import (
 
 	controlruntime "github.com/zightch/frp/frps/internal/control/runtime"
 	"github.com/zightch/frp/frps/pkg/protocol"
-	"github.com/zightch/frp/frps/pkg/testsupport"
+	"github.com/zightch/frp/frps/pkg/observe"
 )
 
 const (
@@ -30,9 +30,9 @@ type Input struct {
 }
 
 // Build projects runtime snapshots and repository groups into public observed state.
-func Build(input Input) testsupport.ServerObservedState {
+func Build(input Input) observe.ServerObservedState {
 	viewIndex := controlruntime.NewRuntimeSnapshotIndex(input.Sessions)
-	state := testsupport.ServerObservedState{
+	state := observe.ServerObservedState{
 		ControlListenerOpen: input.Lifecycle.ControlListenerOpen,
 		GroupSlots:          input.GroupSlots,
 	}
@@ -81,7 +81,7 @@ func RuntimeIssueKind(reason string) string {
 }
 
 // Sort applies deterministic ordering to all observed collections.
-func Sort(state *testsupport.ServerObservedState) {
+func Sort(state *observe.ServerObservedState) {
 	if state == nil {
 		return
 	}

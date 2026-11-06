@@ -1,4 +1,4 @@
-package transport
+package transporttest
 
 import (
 	"errors"
@@ -10,25 +10,26 @@ import (
 	"sync/atomic"
 	"time"
 
+	"github.com/zightch/frp/frps/pkg/observe"
 	"github.com/zightch/frp/frps/pkg/protocol"
-	"github.com/zightch/frp/frps/pkg/testsupport"
+	"github.com/zightch/frp/frps/pkg/transport"
 )
 
 type ScriptedRule struct {
 	ConnID     string
-	Direction  testsupport.FrameDirection
+	Direction  observe.FrameDirection
 	FrameType  protocol.Type
 	RequestID  uint32
 	StreamID   uint32
 	SessionID  uint64
 	Occurrence int
-	Action     testsupport.FrameAction
+	Action     observe.FrameAction
 	Err        error
 }
 
 type ReleaseFilter struct {
 	ConnID    string
-	Direction testsupport.FrameDirection
+	Direction observe.FrameDirection
 	RequestID uint32
 	FrameType string
 }
@@ -39,14 +40,14 @@ type ScriptedFrameIO struct {
 	rules     []ScriptedRule
 	ruleHits  map[int]int
 	pairs     map[string]*scriptedPair
-	delivered []testsupport.FrameObservedState
+	delivered []observe.FrameObservedState
 	delayed   []delayedFrame
-	dropped   []testsupport.FrameObservedState
-	errFrames []testsupport.FrameObservedState
+	dropped   []observe.FrameObservedState
+	errFrames []observe.FrameObservedState
 }
 
 type delayedFrame struct {
-	state testsupport.FrameObservedState
+	state observe.FrameObservedState
 	bytes []byte
 	peer  *scriptedEndpoint
 }
@@ -59,7 +60,7 @@ type scriptedPair struct {
 
 type scriptedEndpoint struct {
 	id          string
-	side        FrameSide
+	side        transport.FrameSide
 	inbox       chan []byte
 	rawIOError  error
 	readClosed  atomic.Bool
@@ -99,7 +100,7 @@ func (s *ScriptedFrameIO) OpenConnPair(connID string) (net.Conn, net.Conn) {
 
 	clientEndpoint := &scriptedEndpoint{
 		id:         connID,
-		side:       FrameSideClient,
+		side:       transport.FrameSideClient,
 		inbox:      make(chan []byte, 32),
 		closedCh:   make(chan struct{}),
 		rawIOError: errors.New("scripted conn raw io is unsupported; use FrameIO"),
@@ -108,7 +109,7 @@ func (s *ScriptedFrameIO) OpenConnPair(connID string) (net.Conn, net.Conn) {
 	}
 	serverEndpoint := &scriptedEndpoint{
 		id:         connID,
-		side:       FrameSideServer,
+		side:       transport.FrameSideServer,
 		inbox:      make(chan []byte, 32),
 		closedCh:   make(chan struct{}),
 		rawIOError: errors.New("scripted conn raw io is unsupported; use FrameIO"),
@@ -179,27 +180,27 @@ func (s *ScriptedFrameIO) ReleaseDelayed(filter ReleaseFilter) int {
 	return released
 }
 
-func (s *ScriptedFrameIO) ObserveState() testsupport.TransportObservedState {
+func (s *ScriptedFrameIO) ObserveState() observe.TransportObservedState {
 	if s == nil {
-		return testsupport.TransportObservedState{}
+		return observe.TransportObservedState{}
 	}
 
 	s.mu.Lock()
 	defer s.mu.Unlock()
 
-	state := testsupport.TransportObservedState{
+	state := observe.TransportObservedState{
 		Delivered: cloneFrames(s.delivered),
 		Dropped:   cloneFrames(s.dropped),
 		Errors:    cloneFrames(s.errFrames),
 	}
 	if len(s.delayed) > 0 {
-		state.Delayed = make([]testsupport.FrameObservedState, len(s.delayed))
+		state.Delayed = make([]observe.FrameObservedState, len(s.delayed))
 		for index, delayed := range s.delayed {
 			state.Delayed[index] = delayed.state
 		}
 	}
 	if len(s.pairs) > 0 {
-		state.Connections = make([]testsupport.TransportConnObservedState, 0, len(s.pairs))
+		state.Connections = make([]observe.TransportConnObservedState, 0, len(s.pairs))
 		for _, pair := range s.pairs {
 			delayedCount := 0
 			for _, delayed := range s.delayed {
@@ -207,7 +208,7 @@ func (s *ScriptedFrameIO) ObserveState() testsupport.TransportObservedState {
 					delayedCount++
 				}
 			}
-			state.Connections = append(state.Connections, testsupport.TransportConnObservedState{
+			state.Connections = append(state.Connections, observe.TransportConnObservedState{
 				ConnID:       pair.id,
 				ClientState:  endpointState(pair.client),
 				ServerState:  endpointState(pair.server),
@@ -218,7 +219,7 @@ func (s *ScriptedFrameIO) ObserveState() testsupport.TransportObservedState {
 	return state
 }
 
-func (s *ScriptedFrameIO) ReadFrame(conn net.Conn, timeout time.Duration, _ FrameContext) ([]byte, error) {
+func (s *ScriptedFrameIO) ReadFrame(conn net.Conn, timeout time.Duration, _ transport.FrameContext) ([]byte, error) {
 	scripted, ok := conn.(*ScriptedConn)
 	if !ok || scripted == nil {
 		return nil, fmt.Errorf("scripted frame transport requires scripted conn")
@@ -226,7 +227,7 @@ func (s *ScriptedFrameIO) ReadFrame(conn net.Conn, timeout time.Duration, _ Fram
 	return scripted.transport.readFrame(scripted.endpoint, timeout)
 }
 
-func (s *ScriptedFrameIO) WriteFrame(conn net.Conn, frame []byte, _ time.Duration, context FrameContext) error {
+func (s *ScriptedFrameIO) WriteFrame(conn net.Conn, frame []byte, _ time.Duration, context transport.FrameContext) error {
 	scripted, ok := conn.(*ScriptedConn)
 	if !ok || scripted == nil {
 		return fmt.Errorf("scripted frame transport requires scripted conn")
@@ -264,18 +265,18 @@ func (s *ScriptedFrameIO) readFrame(endpoint *scriptedEndpoint, timeout time.Dur
 	}
 }
 
-func (s *ScriptedFrameIO) writeFrame(pair *scriptedPair, source *scriptedEndpoint, frame []byte, context FrameContext) error {
+func (s *ScriptedFrameIO) writeFrame(pair *scriptedPair, source *scriptedEndpoint, frame []byte, context transport.FrameContext) error {
 	if pair == nil || source == nil {
 		return net.ErrClosed
 	}
 
 	sourceState := endpointState(source)
-	if sourceState == testsupport.TransportConnStateWriteClosed || sourceState == testsupport.TransportConnStateClosed {
+	if sourceState == observe.TransportConnStateWriteClosed || sourceState == observe.TransportConnStateClosed {
 		return net.ErrClosed
 	}
 
 	peer := pair.peer(source.side)
-	if peer == nil || endpointState(peer) == testsupport.TransportConnStateReadClosed || endpointState(peer) == testsupport.TransportConnStateClosed {
+	if peer == nil || endpointState(peer) == observe.TransportConnStateReadClosed || endpointState(peer) == observe.TransportConnStateClosed {
 		return io.EOF
 	}
 
@@ -291,7 +292,7 @@ func (s *ScriptedFrameIO) writeFrame(pair *scriptedPair, source *scriptedEndpoin
 	rule := s.matchRuleLocked(observed)
 	s.mu.Unlock()
 
-	action := testsupport.FrameActionDeliver
+	action := observe.FrameActionDeliver
 	var actionErr error
 	if rule != nil {
 		if rule.Action != "" {
@@ -302,12 +303,12 @@ func (s *ScriptedFrameIO) writeFrame(pair *scriptedPair, source *scriptedEndpoin
 	observed.Action = action
 
 	switch action {
-	case testsupport.FrameActionDrop:
+	case observe.FrameActionDrop:
 		s.mu.Lock()
 		s.dropped = append(s.dropped, observed)
 		s.mu.Unlock()
 		return nil
-	case testsupport.FrameActionDelay:
+	case observe.FrameActionDelay:
 		s.mu.Lock()
 		s.delayed = append(s.delayed, delayedFrame{
 			state: observed,
@@ -316,7 +317,7 @@ func (s *ScriptedFrameIO) writeFrame(pair *scriptedPair, source *scriptedEndpoin
 		})
 		s.mu.Unlock()
 		return nil
-	case testsupport.FrameActionDuplicate:
+	case observe.FrameActionDuplicate:
 		delivered := 0
 		if s.deliverToPeer(peer, frame) {
 			delivered++
@@ -330,7 +331,7 @@ func (s *ScriptedFrameIO) writeFrame(pair *scriptedPair, source *scriptedEndpoin
 		}
 		s.mu.Unlock()
 		return nil
-	case testsupport.FrameActionError:
+	case observe.FrameActionError:
 		if actionErr == nil {
 			actionErr = net.ErrClosed
 		}
@@ -349,7 +350,7 @@ func (s *ScriptedFrameIO) writeFrame(pair *scriptedPair, source *scriptedEndpoin
 	}
 }
 
-func (s *ScriptedFrameIO) matchRuleLocked(frame testsupport.FrameObservedState) *ScriptedRule {
+func (s *ScriptedFrameIO) matchRuleLocked(frame observe.FrameObservedState) *ScriptedRule {
 	for index := range s.rules {
 		rule := &s.rules[index]
 		if rule.ConnID != "" && rule.ConnID != frame.ConnID {
@@ -412,12 +413,12 @@ func (s *ScriptedFrameIO) closeWrite(endpoint *scriptedEndpoint) bool {
 	return true
 }
 
-func (pair *scriptedPair) peer(side FrameSide) *scriptedEndpoint {
+func (pair *scriptedPair) peer(side transport.FrameSide) *scriptedEndpoint {
 	if pair == nil {
 		return nil
 	}
 	switch side {
-	case FrameSideServer:
+	case transport.FrameSideServer:
 		return pair.client
 	default:
 		return pair.server
@@ -495,16 +496,16 @@ func (a scriptedAddr) String() string {
 	return a.address
 }
 
-func endpointState(endpoint *scriptedEndpoint) testsupport.TransportConnState {
+func endpointState(endpoint *scriptedEndpoint) observe.TransportConnState {
 	switch {
 	case endpoint == nil || endpoint.isClosed():
-		return testsupport.TransportConnStateClosed
+		return observe.TransportConnStateClosed
 	case endpoint.isReadClosed():
-		return testsupport.TransportConnStateReadClosed
+		return observe.TransportConnStateReadClosed
 	case endpoint.isWriteClosed():
-		return testsupport.TransportConnStateWriteClosed
+		return observe.TransportConnStateWriteClosed
 	default:
-		return testsupport.TransportConnStateOpen
+		return observe.TransportConnStateOpen
 	}
 }
 
@@ -530,15 +531,15 @@ func (e *scriptedEndpoint) close() {
 	})
 }
 
-func directionFor(side FrameSide) testsupport.FrameDirection {
-	if side == FrameSideServer {
-		return testsupport.FrameDirectionServerToClient
+func directionFor(side transport.FrameSide) observe.FrameDirection {
+	if side == transport.FrameSideServer {
+		return observe.FrameDirectionServerToClient
 	}
-	return testsupport.FrameDirectionClientToServer
+	return observe.FrameDirectionClientToServer
 }
 
-func buildObservedFrame(connID string, direction testsupport.FrameDirection, frame []byte, context FrameContext) testsupport.FrameObservedState {
-	observed := testsupport.FrameObservedState{
+func buildObservedFrame(connID string, direction observe.FrameDirection, frame []byte, context transport.FrameContext) observe.FrameObservedState {
+	observed := observe.FrameObservedState{
 		ConnID:    connID,
 		Direction: direction,
 		SessionID: context.SessionID,
@@ -566,7 +567,7 @@ func buildObservedFrame(connID string, direction testsupport.FrameDirection, fra
 	return observed
 }
 
-func matchesReleaseFilter(frame testsupport.FrameObservedState, filter ReleaseFilter) bool {
+func matchesReleaseFilter(frame observe.FrameObservedState, filter ReleaseFilter) bool {
 	if filter.ConnID != "" && filter.ConnID != frame.ConnID {
 		return false
 	}
@@ -582,11 +583,11 @@ func matchesReleaseFilter(frame testsupport.FrameObservedState, filter ReleaseFi
 	return true
 }
 
-func cloneFrames(src []testsupport.FrameObservedState) []testsupport.FrameObservedState {
+func cloneFrames(src []observe.FrameObservedState) []observe.FrameObservedState {
 	if len(src) == 0 {
 		return nil
 	}
-	cloned := make([]testsupport.FrameObservedState, len(src))
+	cloned := make([]observe.FrameObservedState, len(src))
 	copy(cloned, src)
 	return cloned
 }

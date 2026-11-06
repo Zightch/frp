@@ -4,7 +4,7 @@ import (
 	"time"
 
 	"github.com/zightch/frp/frps/pkg/protocol"
-	"github.com/zightch/frp/frps/pkg/testsupport"
+	"github.com/zightch/frp/frps/pkg/observe"
 )
 
 // SessionReadTimeout calculates the session read timeout based on heartbeat interval.
@@ -34,19 +34,19 @@ func EmptyConfigSnapshot(snapshot ConfigSnapshot) ConfigSnapshot {
 }
 
 // PendingRecoveryModeForSnapshot returns the appropriate recovery mode for a pending config snapshot.
-func PendingRecoveryModeForSnapshot(snapshot ConfigSnapshot) testsupport.RecoveryMode {
+func PendingRecoveryModeForSnapshot(snapshot ConfigSnapshot) observe.RecoveryMode {
 	if len(snapshot.Tunnels) == 0 {
-		return testsupport.RecoveryModePendingEmptyConfig
+		return observe.RecoveryModePendingEmptyConfig
 	}
-	return testsupport.RecoveryModePendingFullConfig
+	return observe.RecoveryModePendingFullConfig
 }
 
 // AppliedRecoveryModeForSnapshot returns the appropriate recovery mode for an applied config snapshot.
-func AppliedRecoveryModeForSnapshot(snapshot ConfigSnapshot) testsupport.RecoveryMode {
+func AppliedRecoveryModeForSnapshot(snapshot ConfigSnapshot) observe.RecoveryMode {
 	if len(snapshot.Tunnels) == 0 {
-		return testsupport.RecoveryModeEmptyConfig
+		return observe.RecoveryModeEmptyConfig
 	}
-	return testsupport.RecoveryModeRunning
+	return observe.RecoveryModeRunning
 }
 
 // SamePushedConfigSnapshot checks if two config snapshots are the same for config push purposes.

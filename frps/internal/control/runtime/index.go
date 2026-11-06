@@ -5,7 +5,7 @@ import (
 
 	controldomainruntime "github.com/zightch/frp/frps/internal/control/domain/runtime"
 	"github.com/zightch/frp/frps/pkg/protocol"
-	"github.com/zightch/frp/frps/pkg/testsupport"
+	"github.com/zightch/frp/frps/pkg/observe"
 	"github.com/zightch/frp/frps/pkg/transport"
 )
 
@@ -213,8 +213,8 @@ func (t RuntimeSessionTarget) HasPendingConfig() bool {
 }
 
 // ObservedState returns the observed state for the session target.
-func (t RuntimeSessionTarget) ObservedState() testsupport.SessionObservedState {
-	observed := testsupport.SessionObservedState{
+func (t RuntimeSessionTarget) ObservedState() observe.SessionObservedState {
+	observed := observe.SessionObservedState{
 		GroupID:                t.ID.GroupID,
 		SessionID:              t.ID.SessionID,
 		ConnID:                 t.ConnID,
@@ -230,7 +230,7 @@ func (t RuntimeSessionTarget) ObservedState() testsupport.SessionObservedState {
 		ActiveUDPSessions:      t.ActiveUDPCount,
 	}
 	if t.Pending != nil {
-		observed.Pending = &testsupport.PendingConfigObservedState{
+		observed.Pending = &observe.PendingConfigObservedState{
 			RequestID:   t.Pending.RequestID,
 			Version:     t.Pending.Snapshot.Version,
 			TunnelCount: len(t.Pending.Snapshot.Tunnels),
@@ -241,10 +241,10 @@ func (t RuntimeSessionTarget) ObservedState() testsupport.SessionObservedState {
 }
 
 // ObservedListeners returns the observed listeners for the session target.
-func (t RuntimeSessionTarget) ObservedListeners() []testsupport.AttachedListenerObservedState {
-	listeners := make([]testsupport.AttachedListenerObservedState, 0, len(t.Listeners))
+func (t RuntimeSessionTarget) ObservedListeners() []observe.AttachedListenerObservedState {
+	listeners := make([]observe.AttachedListenerObservedState, 0, len(t.Listeners))
 	for _, attached := range t.Listeners {
-		listeners = append(listeners, testsupport.AttachedListenerObservedState{
+		listeners = append(listeners, observe.AttachedListenerObservedState{
 			GroupID:       attached.ID.GroupID,
 			SessionID:     attached.ID.SessionID,
 			TunnelID:      attached.ID.TunnelID,
@@ -259,11 +259,11 @@ func (t RuntimeSessionTarget) ObservedListeners() []testsupport.AttachedListener
 }
 
 // ObservedMissingListeners returns the observed missing listeners for the session target.
-func (t RuntimeSessionTarget) ObservedMissingListeners() []testsupport.MissingListenerObservedState {
-	missing := make([]testsupport.MissingListenerObservedState, 0, len(t.MissingListeners))
+func (t RuntimeSessionTarget) ObservedMissingListeners() []observe.MissingListenerObservedState {
+	missing := make([]observe.MissingListenerObservedState, 0, len(t.MissingListeners))
 	for _, listener := range t.MissingListeners {
 		ports := append([]uint16(nil), listener.MissingPorts...)
-		missing = append(missing, testsupport.MissingListenerObservedState{
+		missing = append(missing, observe.MissingListenerObservedState{
 			GroupID:      listener.ID.GroupID,
 			SessionID:    listener.ID.SessionID,
 			TunnelID:     listener.ID.TunnelID,
@@ -275,10 +275,10 @@ func (t RuntimeSessionTarget) ObservedMissingListeners() []testsupport.MissingLi
 }
 
 // ObservedConnections returns the observed connections for the session target.
-func (t RuntimeSessionTarget) ObservedConnections() []testsupport.ConnectionObservedState {
-	connections := make([]testsupport.ConnectionObservedState, 0, len(t.Connections))
+func (t RuntimeSessionTarget) ObservedConnections() []observe.ConnectionObservedState {
+	connections := make([]observe.ConnectionObservedState, 0, len(t.Connections))
 	for _, connection := range t.Connections {
-		connections = append(connections, testsupport.ConnectionObservedState{
+		connections = append(connections, observe.ConnectionObservedState{
 			GroupID:        connection.ID.GroupID,
 			SessionID:      connection.ID.SessionID,
 			ConnectionID:   connection.ID.ConnectionID,
@@ -296,8 +296,8 @@ func (t RuntimeSessionTarget) ObservedConnections() []testsupport.ConnectionObse
 }
 
 // ObservedState returns the observed state for the tunnel target.
-func (t RuntimeTunnelTarget) ObservedState() testsupport.TunnelObservedState {
-	return testsupport.TunnelObservedState{
+func (t RuntimeTunnelTarget) ObservedState() observe.TunnelObservedState {
+	return observe.TunnelObservedState{
 		GroupID:      t.ID.GroupID,
 		TunnelID:     t.ID.TunnelID,
 		RuntimeIssue: t.RuntimeIssue,

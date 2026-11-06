@@ -10,7 +10,7 @@ import (
 	"time"
 
 	"github.com/zightch/frp/frps/pkg/protocol"
-	"github.com/zightch/frp/frps/pkg/testsupport"
+	"github.com/zightch/frp/frps/pkg/observe"
 )
 
 type sessionState struct {
@@ -26,7 +26,7 @@ type sessionState struct {
 	activeUDPSessions      atomic.Uint32
 	sessionID              uint64
 	connID                 string
-	recoveryMode           testsupport.RecoveryMode
+	recoveryMode           observe.RecoveryMode
 	workPoolTarget         uint16
 	workSecret             [32]byte
 
@@ -316,16 +316,16 @@ func (s *sessionState) closeAllTCPWorkConns() {
 	s.tcpWork.CloseAll()
 }
 
-func (s *sessionState) setRecoveryMode(mode testsupport.RecoveryMode) {
+func (s *sessionState) setRecoveryMode(mode observe.RecoveryMode) {
 	s.snapshotMu.Lock()
 	defer s.snapshotMu.Unlock()
 	s.recoveryMode = mode
 }
 
-func (s *sessionState) observeState(attempt uint64) testsupport.ClientObservedState {
+func (s *sessionState) observeState(attempt uint64) observe.ClientObservedState {
 	s.snapshotMu.RLock()
 	defer s.snapshotMu.RUnlock()
-	return testsupport.ClientObservedState{
+	return observe.ClientObservedState{
 		Attempt:                attempt,
 		ConnID:                 s.connID,
 		SessionID:              s.sessionID,
@@ -336,7 +336,7 @@ func (s *sessionState) observeState(attempt uint64) testsupport.ClientObservedSt
 		ActiveStreams:          s.activeStreams.Load(),
 		ActiveUDPSessions:      s.activeUDPSessions.Load(),
 		RecoveryMode:           s.recoveryMode,
-		LastReload: testsupport.ReloadSummaryObservedState{
+		LastReload: observe.ReloadSummaryObservedState{
 			AddedTunnels:      s.lastReload.addedTunnels,
 			RemovedTunnels:    s.lastReload.removedTunnels,
 			ReplacedTunnels:   s.lastReload.replacedTunnels,

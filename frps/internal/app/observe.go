@@ -1,13 +1,13 @@
 package app
 
-import "github.com/zightch/frp/frps/pkg/testsupport"
+import "github.com/zightch/frp/frps/pkg/observe"
 
-func (a *App) ObserveState() testsupport.ObservedState {
+func (a *App) ObserveState() observe.ObservedState {
 	if a == nil {
-		return testsupport.ObservedState{}
+		return observe.ObservedState{}
 	}
 
-	var state testsupport.ObservedState
+	var state observe.ObservedState
 	if a.control != nil {
 		state.Server = a.control.ObserveState()
 		state.App.ControlListenerOpen = state.Server.ControlListenerOpen

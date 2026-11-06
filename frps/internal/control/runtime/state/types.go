@@ -15,7 +15,7 @@ import (
 	controlsession "github.com/zightch/frp/frps/internal/control/session"
 	"github.com/zightch/frp/frps/internal/system"
 	"github.com/zightch/frp/frps/pkg/protocol"
-	"github.com/zightch/frp/frps/pkg/testsupport"
+	"github.com/zightch/frp/frps/pkg/observe"
 	"github.com/zightch/frp/frps/pkg/transport"
 )
 
@@ -34,13 +34,13 @@ type ConfigPushOperation struct {
 	RequestID    uint32
 	Group        GroupRuntime
 	Snapshot     ConfigSnapshot
-	RecoveryMode testsupport.RecoveryMode
+	RecoveryMode observe.RecoveryMode
 }
 
 type ConfigApplyResult struct {
 	Group        GroupRuntime
 	Snapshot     ConfigSnapshot
-	RecoveryMode testsupport.RecoveryMode
+	RecoveryMode observe.RecoveryMode
 }
 
 type ListenerState struct {
@@ -75,7 +75,7 @@ type ConcreteSessionState struct {
 	DesiredGroup GroupRuntime
 	Group        GroupRuntime
 	Pending      GroupRuntime
-	Recovery     testsupport.RecoveryMode
+	Recovery     observe.RecoveryMode
 
 	WriteMu     sync.Mutex
 	RuntimeMu   sync.Mutex
@@ -89,7 +89,7 @@ type ObservedConfigState struct {
 	State        controlsession.SessionState
 	Group        GroupRuntime
 	PendingGroup GroupRuntime
-	RecoveryMode testsupport.RecoveryMode
+	RecoveryMode observe.RecoveryMode
 }
 
 type RuntimePendingConfig struct {
@@ -1016,7 +1016,7 @@ func (s *ConcreteSessionState) CurrentSnapshot() ConfigSnapshot {
 	return s.Group.Snapshot
 }
 
-func (s *ConcreteSessionState) RecoveryModeValue() testsupport.RecoveryMode {
+func (s *ConcreteSessionState) RecoveryModeValue() observe.RecoveryMode {
 	s.ControlMu.Lock()
 	defer s.ControlMu.Unlock()
 	return s.Recovery

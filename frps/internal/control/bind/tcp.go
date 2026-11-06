@@ -7,7 +7,7 @@ import (
 	"sync"
 	"syscall"
 
-	"github.com/zightch/frp/frps/pkg/testsupport"
+	"github.com/zightch/frp/frps/pkg/observe"
 )
 
 type ListenKey struct {
@@ -155,19 +155,19 @@ func (f *ScriptedListenerFactory) Calls() []ListenerCall {
 	return cloned
 }
 
-func (f *ScriptedListenerFactory) ObserveState() testsupport.ListenerWorldObservedState {
+func (f *ScriptedListenerFactory) ObserveState() observe.ListenerWorldObservedState {
 	if f == nil {
-		return testsupport.ListenerWorldObservedState{}
+		return observe.ListenerWorldObservedState{}
 	}
 
 	f.mu.Lock()
 	defer f.mu.Unlock()
 
-	state := testsupport.ListenerWorldObservedState{}
+	state := observe.ListenerWorldObservedState{}
 	if len(f.externalOwners) > 0 {
-		state.Occupied = make([]testsupport.ListenerOccupancyObservedState, 0, len(f.externalOwners))
+		state.Occupied = make([]observe.ListenerOccupancyObservedState, 0, len(f.externalOwners))
 		for key := range f.externalOwners {
-			state.Occupied = append(state.Occupied, testsupport.ListenerOccupancyObservedState{
+			state.Occupied = append(state.Occupied, observe.ListenerOccupancyObservedState{
 				Protocol: key.Protocol,
 				IP:       key.IP,
 				Port:     key.Port,
@@ -176,9 +176,9 @@ func (f *ScriptedListenerFactory) ObserveState() testsupport.ListenerWorldObserv
 		}
 	}
 	if len(f.handles) > 0 {
-		state.Handles = make([]testsupport.ListenerHandleObservedState, 0, len(f.handles))
+		state.Handles = make([]observe.ListenerHandleObservedState, 0, len(f.handles))
 		for key, count := range f.handles {
-			state.Handles = append(state.Handles, testsupport.ListenerHandleObservedState{
+			state.Handles = append(state.Handles, observe.ListenerHandleObservedState{
 				Protocol: key.Protocol,
 				IP:       key.IP,
 				Port:     key.Port,
@@ -187,9 +187,9 @@ func (f *ScriptedListenerFactory) ObserveState() testsupport.ListenerWorldObserv
 		}
 	}
 	if len(f.calls) > 0 {
-		state.Calls = make([]testsupport.ListenerCallObservedState, len(f.calls))
+		state.Calls = make([]observe.ListenerCallObservedState, len(f.calls))
 		for index, call := range f.calls {
-			state.Calls[index] = testsupport.ListenerCallObservedState{
+			state.Calls[index] = observe.ListenerCallObservedState{
 				Sequence:      call.Sequence,
 				Op:            call.Op,
 				GroupID:       call.Bind.GroupID,

@@ -13,7 +13,7 @@ import (
 
 	appconfig "github.com/zightch/frp/frpc/internal/config"
 	"github.com/zightch/frp/frps/pkg/protocol"
-	"github.com/zightch/frp/frps/pkg/testsupport"
+	"github.com/zightch/frp/frps/pkg/observe"
 	"github.com/zightch/frp/frps/pkg/transport"
 )
 
@@ -179,9 +179,9 @@ func (c *Client) applyConfigPush(conn net.Conn, state *sessionState, frame proto
 
 	reloadSummary := state.applyReloadedSnapshot(push)
 	if len(push.Tunnels) == 0 {
-		state.setRecoveryMode(testsupport.RecoveryModeEmptyConfig)
+		state.setRecoveryMode(observe.RecoveryModeEmptyConfig)
 	} else {
-		state.setRecoveryMode(testsupport.RecoveryModeRunning)
+		state.setRecoveryMode(observe.RecoveryModeRunning)
 	}
 	ackBody, err := protocol.MarshalConfigAck(protocol.ConfigAck{
 		ConfigVersion: push.ConfigVersion,
@@ -257,12 +257,12 @@ func (c *Client) frameContext(conn net.Conn, state *sessionState) transport.Fram
 	return frameContext
 }
 
-func (c *Client) ObserveState() testsupport.ClientObservedState {
+func (c *Client) ObserveState() observe.ClientObservedState {
 	state := c.currentState()
 	if state == nil {
-		return testsupport.ClientObservedState{
+		return observe.ClientObservedState{
 			Attempt:      c.attempt.Load(),
-			RecoveryMode: testsupport.RecoveryModeReconnect,
+			RecoveryMode: observe.RecoveryModeReconnect,
 		}
 	}
 	return state.observeState(c.attempt.Load())

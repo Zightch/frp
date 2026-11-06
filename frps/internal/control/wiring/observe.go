@@ -4,12 +4,12 @@ import (
 	"context"
 
 	controlobserve "github.com/zightch/frp/frps/internal/control/runtime/observe"
-	"github.com/zightch/frp/frps/pkg/testsupport"
+	"github.com/zightch/frp/frps/pkg/observe"
 )
 
-func (s *Server) ObserveState() testsupport.ServerObservedState {
+func (s *Server) ObserveState() observe.ServerObservedState {
 	if s == nil {
-		return testsupport.ServerObservedState{}
+		return observe.ServerObservedState{}
 	}
 
 	s.mu.Lock()

@@ -10,7 +10,7 @@ import (
 	controlruntimestate "github.com/zightch/frp/frps/internal/control/runtime/state"
 	controlsession "github.com/zightch/frp/frps/internal/control/session"
 	"github.com/zightch/frp/frps/pkg/protocol"
-	"github.com/zightch/frp/frps/pkg/testsupport"
+	"github.com/zightch/frp/frps/pkg/observe"
 )
 
 // SessionState 是 controlsession.SessionState 的别名
@@ -89,7 +89,7 @@ type RuntimeSessionTarget struct {
 	Snapshot          ConfigSnapshot
 	LastAckedVersion  uint64
 	Pending           *RuntimePendingConfigTarget
-	RecoveryMode      testsupport.RecoveryMode
+	RecoveryMode      observe.RecoveryMode
 	RuntimeFrozen     bool
 	ListenersStarted  bool
 	RuntimeGeneration uint64

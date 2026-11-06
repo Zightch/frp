@@ -1,228 +1,69 @@
 package testsupport
 
-import "time"
+import "github.com/zightch/frp/frps/pkg/observe"
 
-type RecoveryMode string
+// 观测状态本身是生产代码的对外投影（各层 ObserveState 返回值），因此类型定义收敛在
+// frps/pkg/observe；本包只保留断言辅助与别名，避免测试代码大范围改签名。
 
-const (
-	RecoveryModeUnknown            RecoveryMode = "unknown"
-	RecoveryModeRunning            RecoveryMode = "running"
-	RecoveryModePendingFullConfig  RecoveryMode = "pending_full_config"
-	RecoveryModePendingEmptyConfig RecoveryMode = "pending_empty_config"
-	RecoveryModeEmptyConfig        RecoveryMode = "empty_config"
-	RecoveryModeListenerRecovery   RecoveryMode = "listener_recovery"
-	RecoveryModeReconnect          RecoveryMode = "reconnecting"
-	RecoveryModeReplaced           RecoveryMode = "replaced"
-)
-
-type AppObservedState struct {
-	ControlListenerOpen  bool
-	ManagementAPIVisible bool
-}
-
-type PendingConfigObservedState struct {
-	RequestID   uint32
-	Version     uint64
-	TunnelCount int
-	EffectiveIP string
-}
-
-type SessionObservedState struct {
-	GroupID                int64
-	SessionID              uint64
-	ConnID                 string
-	EffectiveIP            string
-	SnapshotVersion        uint64
-	SnapshotTunnelCount    int
-	LastAckedConfigVersion uint64
-	Pending                *PendingConfigObservedState
-	RuntimeFrozen          bool
-	ListenersStarted       bool
-	RuntimeGeneration      uint64
-	RecoveryMode           RecoveryMode
-	ActiveStreams          uint32
-	ActiveUDPSessions      uint32
-}
-
-type TunnelObservedState struct {
-	GroupID      int64
-	TunnelID     uint32
-	RuntimeIssue string
-	RuntimeKind  string
-	FinalStatus  string
-	FinalReason  string
-}
-
-type AttachedListenerObservedState struct {
-	GroupID       int64
-	SessionID     uint64
-	TunnelID      uint32
-	Protocol      string
-	BindIP        string
-	Port          uint16
-	ConfigVersion uint64
-	Kind          string
-}
-
-type MissingListenerObservedState struct {
-	GroupID      int64
-	SessionID    uint64
-	TunnelID     uint32
-	Protocol     string
-	MissingPorts []uint16
-}
-
-type ConnectionObservedState struct {
-	GroupID        int64
-	SessionID      uint64
-	ConnectionID   uint32
-	Kind           string
-	Protocol       string
-	TunnelID       uint32
-	RemotePort     uint16
-	ClientAddr     string
-	OpenedAtMs     uint64
-	LastActiveAtMs uint64
-	IdleTimeoutMs  uint32
-}
-
-type ServerObservedState struct {
-	ControlListenerOpen bool
-	GroupSlots          map[int64]uint64
-	Sessions               []SessionObservedState
-	Tunnels                []TunnelObservedState
-	Listeners              []AttachedListenerObservedState
-	MissingListeners       []MissingListenerObservedState
-	Connections            []ConnectionObservedState
-}
-
-type ReloadSummaryObservedState struct {
-	AddedTunnels      int
-	RemovedTunnels    int
-	ReplacedTunnels   int
-	UnchangedTunnels  int
-	ClosedStreams     int
-	ClosedUDPSessions int
-}
-
-type ClientObservedState struct {
-	Attempt                uint64
-	ConnID                 string
-	SessionID              uint64
-	GroupID                int64
-	Replaced               bool
-	SnapshotVersion        uint64
-	SnapshotGeneratedAtMs  uint64
-	SnapshotTunnelCount    int
-	LastAckedConfigVersion uint64
-	ActiveStreams          uint32
-	ActiveUDPSessions      uint32
-	RecoveryMode           RecoveryMode
-	LastReload             ReloadSummaryObservedState
-}
-
-type SnapshotObservedState struct {
-	Started              bool
-	Version              uint64
-	LastCollectSucceeded bool
-	LastCollectError     string
-	CapturedAt           time.Time
-	AvailableIPs         []string
-}
-
-type ListenerOccupancyObservedState struct {
-	Protocol string
-	IP       string
-	Port     uint16
-	Owner    string
-}
-
-type ListenerHandleObservedState struct {
-	Protocol string
-	IP       string
-	Port     uint16
-	Count    int
-}
-
-type ListenerCallObservedState struct {
-	Sequence      int
-	Op            string
-	GroupID       int64
-	TunnelID      uint32
-	ConfigVersion uint64
-	Kind          string
-	Protocol      string
-	IP            string
-	Port          uint16
-}
-
-type ListenerWorldObservedState struct {
-	Occupied []ListenerOccupancyObservedState
-	Handles  []ListenerHandleObservedState
-	Calls    []ListenerCallObservedState
-}
-
-type FrameDirection string
+type RecoveryMode = observe.RecoveryMode
 
 const (
-	FrameDirectionClientToServer FrameDirection = "c2s"
-	FrameDirectionServerToClient FrameDirection = "s2c"
+	RecoveryModeUnknown            = observe.RecoveryModeUnknown
+	RecoveryModeRunning            = observe.RecoveryModeRunning
+	RecoveryModePendingFullConfig  = observe.RecoveryModePendingFullConfig
+	RecoveryModePendingEmptyConfig = observe.RecoveryModePendingEmptyConfig
+	RecoveryModeEmptyConfig        = observe.RecoveryModeEmptyConfig
+	RecoveryModeListenerRecovery   = observe.RecoveryModeListenerRecovery
+	RecoveryModeReconnect          = observe.RecoveryModeReconnect
+	RecoveryModeReplaced           = observe.RecoveryModeReplaced
 )
 
-type TransportConnState string
+type AppObservedState = observe.AppObservedState
+type PendingConfigObservedState = observe.PendingConfigObservedState
+type SessionObservedState = observe.SessionObservedState
+type TunnelObservedState = observe.TunnelObservedState
+type AttachedListenerObservedState = observe.AttachedListenerObservedState
+type MissingListenerObservedState = observe.MissingListenerObservedState
+type ConnectionObservedState = observe.ConnectionObservedState
+type ServerObservedState = observe.ServerObservedState
+type ReloadSummaryObservedState = observe.ReloadSummaryObservedState
+type ClientObservedState = observe.ClientObservedState
+type SnapshotObservedState = observe.SnapshotObservedState
+type ListenerOccupancyObservedState = observe.ListenerOccupancyObservedState
+type ListenerHandleObservedState = observe.ListenerHandleObservedState
+type ListenerCallObservedState = observe.ListenerCallObservedState
+type ListenerWorldObservedState = observe.ListenerWorldObservedState
+
+type FrameDirection = observe.FrameDirection
 
 const (
-	TransportConnStateOpen        TransportConnState = "open"
-	TransportConnStateReadClosed  TransportConnState = "read_closed"
-	TransportConnStateWriteClosed TransportConnState = "write_closed"
-	TransportConnStateClosed      TransportConnState = "closed"
+	FrameDirectionClientToServer = observe.FrameDirectionClientToServer
+	FrameDirectionServerToClient = observe.FrameDirectionServerToClient
 )
 
-type FrameAction string
+type TransportConnState = observe.TransportConnState
 
 const (
-	FrameActionDeliver   FrameAction = "deliver"
-	FrameActionDelay     FrameAction = "delay"
-	FrameActionDrop      FrameAction = "drop"
-	FrameActionDuplicate FrameAction = "duplicate"
-	FrameActionError     FrameAction = "error"
+	TransportConnStateOpen        = observe.TransportConnStateOpen
+	TransportConnStateReadClosed  = observe.TransportConnStateReadClosed
+	TransportConnStateWriteClosed = observe.TransportConnStateWriteClosed
+	TransportConnStateClosed      = observe.TransportConnStateClosed
 )
 
-type FrameObservedState struct {
-	Sequence      uint64
-	ConnID        string
-	Direction     FrameDirection
-	FrameType     string
-	RequestID     uint32
-	StreamID      uint32
-	SessionID     uint64
-	ConfigVersion uint64
-	Action        FrameAction
-}
+type FrameAction = observe.FrameAction
 
-type TransportConnObservedState struct {
-	ConnID       string
-	ClientState  TransportConnState
-	ServerState  TransportConnState
-	DelayedCount int
-}
+const (
+	FrameActionDeliver   = observe.FrameActionDeliver
+	FrameActionDelay     = observe.FrameActionDelay
+	FrameActionDrop      = observe.FrameActionDrop
+	FrameActionDuplicate = observe.FrameActionDuplicate
+	FrameActionError     = observe.FrameActionError
+)
 
-type TransportObservedState struct {
-	Connections []TransportConnObservedState
-	Delivered   []FrameObservedState
-	Delayed     []FrameObservedState
-	Dropped     []FrameObservedState
-	Errors      []FrameObservedState
-}
-
-type ObservedState struct {
-	App       AppObservedState
-	Server    ServerObservedState
-	Client    ClientObservedState
-	Snapshot  *SnapshotObservedState
-	Listeners *ListenerWorldObservedState
-	Transport *TransportObservedState
-}
+type FrameObservedState = observe.FrameObservedState
+type TransportConnObservedState = observe.TransportConnObservedState
+type TransportObservedState = observe.TransportObservedState
+type ObservedState = observe.ObservedState
 
 type InvariantCheckInput struct {
 	Before *ObservedState

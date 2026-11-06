@@ -9,7 +9,7 @@ import (
 
 	"github.com/zightch/frp/frps/internal/clock"
 	"github.com/zightch/frp/frps/internal/testhooks"
-	"github.com/zightch/frp/frps/pkg/testsupport"
+	"github.com/zightch/frp/frps/pkg/observe"
 )
 
 const defaultPollInterval = 5 * time.Second
@@ -254,14 +254,14 @@ func (s *NetworkSnapshotService) storeSnapshot(next Snapshot) bool {
 	return changed
 }
 
-func (s *NetworkSnapshotService) ObserveState() testsupport.SnapshotObservedState {
+func (s *NetworkSnapshotService) ObserveState() observe.SnapshotObservedState {
 	if s == nil {
-		return testsupport.SnapshotObservedState{}
+		return observe.SnapshotObservedState{}
 	}
 
 	s.mu.RLock()
 	defer s.mu.RUnlock()
-	state := testsupport.SnapshotObservedState{
+	state := observe.SnapshotObservedState{
 		Started:              s.started,
 		Version:              s.version,
 		LastCollectSucceeded: s.lastCollectSucceeded,

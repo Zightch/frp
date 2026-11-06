@@ -9,7 +9,7 @@ import (
 	controlruntimestate "github.com/zightch/frp/frps/internal/control/runtime/state"
 	controlsession "github.com/zightch/frp/frps/internal/control/session"
 	"github.com/zightch/frp/frps/pkg/protocol"
-	"github.com/zightch/frp/frps/pkg/testsupport"
+	"github.com/zightch/frp/frps/pkg/observe"
 )
 
 type ObservedListener = controlruntimestate.ObservedListener
@@ -21,7 +21,7 @@ type SessionSnapshot struct {
 	SessionID    uint64
 	Conn         net.Conn
 	Config       ObservedConfigState
-	RecoveryMode testsupport.RecoveryMode
+	RecoveryMode observe.RecoveryMode
 	State        controlsession.SessionState
 	Runtime      ObservedState
 }

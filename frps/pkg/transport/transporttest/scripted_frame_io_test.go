@@ -1,11 +1,12 @@
-package transport
+package transporttest
 
 import (
 	"testing"
 	"time"
 
+	"github.com/zightch/frp/frps/pkg/observe"
 	"github.com/zightch/frp/frps/pkg/protocol"
-	"github.com/zightch/frp/frps/pkg/testsupport"
+	"github.com/zightch/frp/frps/pkg/transport"
 )
 
 func TestScriptedFrameIODelaysAndReleasesFrame(t *testing.T) {
@@ -30,13 +31,13 @@ func TestScriptedFrameIODelaysAndReleasesFrame(t *testing.T) {
 
 	frames.AddRule(ScriptedRule{
 		ConnID:    "conn-1",
-		Direction: testsupport.FrameDirectionClientToServer,
+		Direction: observe.FrameDirectionClientToServer,
 		FrameType: protocol.TypeConfigAck,
-		Action:    testsupport.FrameActionDelay,
+		Action:    observe.FrameActionDelay,
 	})
 
-	if err := frames.WriteFrame(clientConn, frameBytes, time.Second, FrameContext{
-		Side:      FrameSideClient,
+	if err := frames.WriteFrame(clientConn, frameBytes, time.Second, transport.FrameContext{
+		Side:      transport.FrameSideClient,
 		ConnID:    "conn-1",
 		SessionID: 12,
 	}); err != nil {
@@ -45,7 +46,7 @@ func TestScriptedFrameIODelaysAndReleasesFrame(t *testing.T) {
 
 	done := make(chan []byte, 1)
 	go func() {
-		payload, err := frames.ReadFrame(serverConn, 50*time.Millisecond, FrameContext{Side: FrameSideServer, ConnID: "conn-1", SessionID: 12})
+		payload, err := frames.ReadFrame(serverConn, 50*time.Millisecond, transport.FrameContext{Side: transport.FrameSideServer, ConnID: "conn-1", SessionID: 12})
 		if err == nil {
 			done <- payload
 		}
@@ -62,7 +63,7 @@ func TestScriptedFrameIODelaysAndReleasesFrame(t *testing.T) {
 		t.Fatalf("expected 1 released frame, got %d", released)
 	}
 
-	payload, err := frames.ReadFrame(serverConn, time.Second, FrameContext{Side: FrameSideServer, ConnID: "conn-1", SessionID: 12})
+	payload, err := frames.ReadFrame(serverConn, time.Second, transport.FrameContext{Side: transport.FrameSideServer, ConnID: "conn-1", SessionID: 12})
 	if err != nil {
 		t.Fatalf("read released frame: %v", err)
 	}

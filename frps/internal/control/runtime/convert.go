@@ -6,7 +6,7 @@ import (
 	controldomainruntime "github.com/zightch/frp/frps/internal/control/domain/runtime"
 	controlsession "github.com/zightch/frp/frps/internal/control/session"
 	"github.com/zightch/frp/frps/pkg/protocol"
-	"github.com/zightch/frp/frps/pkg/testsupport"
+	"github.com/zightch/frp/frps/pkg/observe"
 )
 
 type GroupRuntime = controldomainruntime.GroupRuntime
@@ -61,12 +61,12 @@ func EmptyConfigSnapshot(snapshot ConfigSnapshot) ConfigSnapshot {
 }
 
 // PendingRecoveryModeForSnapshot returns the appropriate recovery mode for a pending config snapshot.
-func PendingRecoveryModeForSnapshot(snapshot ConfigSnapshot) testsupport.RecoveryMode {
+func PendingRecoveryModeForSnapshot(snapshot ConfigSnapshot) observe.RecoveryMode {
 	return controldomainruntime.PendingRecoveryModeForSnapshot(snapshot)
 }
 
 // AppliedRecoveryModeForSnapshot returns the appropriate recovery mode for an applied config snapshot.
-func AppliedRecoveryModeForSnapshot(snapshot ConfigSnapshot) testsupport.RecoveryMode {
+func AppliedRecoveryModeForSnapshot(snapshot ConfigSnapshot) observe.RecoveryMode {
 	return controldomainruntime.AppliedRecoveryModeForSnapshot(snapshot)
 }
 
