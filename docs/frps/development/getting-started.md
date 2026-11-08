@@ -39,6 +39,9 @@ frps/data/config.json
     "dist_dir": "../webui/dist",
     "path_prefix": ""
   },
+  "capture": {
+    "dir": "./capture"
+  },
   "log": {
     "level": "info",
     "format": "text"
@@ -47,6 +50,8 @@ frps/data/config.json
 ```
 
 相对路径按 `config.json` 所在目录解析。
+
+`capture.dir` 是抓包文件目录，默认 `./capture`。抓包文件按 `.pcap.gz` 保存，文件名包含记录 id、分组、隧道和时间。
 
 运行时超时不在此文件中配置：它们保存在数据库的 `timeout_settings` 表，由 WebUI「系统设置 → 超时设置」维护并即时生效。
 

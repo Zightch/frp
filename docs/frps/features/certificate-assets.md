@@ -1,6 +1,6 @@
 # 证书资产
 
-当前 `frps` 已经具备统一证书 / CA 资产层，并且已经作为入口证书和 tunnel TLS 的底层资产来源。
+当前 `frps` 已经具备统一证书 / CA 资产层，并且已经作为全局入口证书的底层资产来源。
 
 ## 当前已实现范围
 
@@ -13,8 +13,6 @@
 - 支持被证书绑定层复用：
   - `webui_https`
   - `frpc_tls`
-  - tunnel 监听侧 TLS
-  - tunnel backend TLS
 
 对应设计见 [../design/certificate-binding.md](../design/certificate-binding.md)。
 

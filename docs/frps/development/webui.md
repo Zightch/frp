@@ -14,12 +14,16 @@
 
 ## 当前页面边界
 
-当前 WebUI 主要承接：
+当前 WebUI 承接：
 
 - `/init`
 - `/login`
 - `/proxy-groups`
-- 证书资产管理入口
+- `/rate-policies`
+- `/certificate-assets`
+- `/settings/entry-certificates`
+- `/settings/timeouts`
+- `/diagnostics`
 
 ## 命令
 
@@ -43,3 +47,4 @@ npm.cmd run build
 - [docs/webui/overview.md](../../webui/overview.md)
 - [docs/webui/style-guide.md](../../webui/style-guide.md)
 - [docs/webui/certificate-assets.md](../../webui/certificate-assets.md)
+- [docs/webui/diagnostics.md](../../webui/diagnostics.md)

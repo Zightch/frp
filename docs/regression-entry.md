@@ -1,8 +1,8 @@
 # 仓库级回归入口
 
-更新时间：2026-11-06
+更新时间：2026-11-08
 
-本文档是当前仓库的统一回归入口，只收口已经存在且当前真实有效的 Go 定向测试、模块级 `go test`、WebUI 构建和 Python e2e 命令矩阵。
+本文档是当前仓库的统一回归入口，只收录已经存在且当前有效的 Go 定向测试、模块级 `go test`、WebUI 构建和 Python e2e 命令矩阵。
 
 边界固定如下：
 
@@ -77,6 +77,17 @@ go test ./internal/control/wiring -run 'TestServerAcceptsTCPWorkConnection|TestS
 go test ./internal/control/session ./internal/control/session/executor ./internal/control/runtime/serve/tcp -count=1
 ```
 
+诊断面定向补充入口：
+
+```powershell
+cd frps
+go test ./internal/diagnostics/... ./pkg/tap/...
+go test ./internal/api -run 'TestDiagnostics'
+go test ./internal/control/wiring -run 'TestCopyTCPRawConn'
+```
+
+抓包文件写在 `capture.dir`，默认 `./capture`，相对路径按配置文件所在目录解析。
+
 ### 2.2 `frpc`
 
 常用定向回归入口：
@@ -113,7 +124,7 @@ npm run build
 
 ## 3. 当前核心 Python e2e 矩阵
 
-以下命令组成当前必须守住的最小端到端闭环：
+以下命令组成当前必须守住的最小端到端链路：
 
 ```powershell
 python test/e2e_tcp_single.py --scenario happy_path
@@ -133,7 +144,7 @@ python test/e2e_management_webui.py --webui-prefix /frps
 对应覆盖边界如下：
 
 - `e2e_tcp_single.py --scenario happy_path`：TCP 单端口最小正向链路。
-- `e2e_tcp_single.py --scenario hot_reload`：在线整组热重载后，旧 TCP 运行态被收口，新快照继续接流。
+- `e2e_tcp_single.py --scenario hot_reload`：在线整组热重载后，旧 TCP 运行态被关闭，新快照继续接流。
 - `e2e_tcp_single.py --scenario rate_limit_independent`：独享限速策略按 tunnel 各自持有令牌桶。
 - `e2e_tcp_single.py --scenario rate_limit_shared`：共享限速策略下多条单端口 TCP 隧道竞争同一对令牌桶。
 - `e2e_tcp_single.py --scenario rate_limit_reload`：在线策略更新后，新速率立即进入真实 TCP 数据面。

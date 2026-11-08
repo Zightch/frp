@@ -1,8 +1,8 @@
 # 分组配置页面 UI 规范
 
-更新时间：2026-04-25
+更新时间：2026-11-08
 
-本文档描述当前已经落地的“分组配置”页面。页面旧称“接入管理”，但当前 UI、路由名和组件签名都已经切换到“分组配置”语义。
+本文档描述当前实现的“分组配置”页面。
 
 ## 1. 路由与命名
 
@@ -10,7 +10,7 @@
 |------|--------|------|
 | 页面标题 | `分组配置` | 导航文案、页面标题统一使用该名称 |
 | 路由名 | `GroupConfig` | 前端内部路由标识 |
-| 路由路径 | `/proxy-groups` | 为兼容现有入口继续保留旧路径 |
+| 路由路径 | `/proxy-groups` | 当前入口路径 |
 | 视图组件 | `GroupConfigView.vue` | 当前主管理页组件 |
 
 兼容边界：
@@ -28,7 +28,7 @@
 │  分组配置                                           [刷新]   │
 ├──────────────────────────────────────────────────────────────┤
 │  已选中: production | 状态: 启用 | Client ID: 9d9c...       │
-│  生效 IP: 0.0.0.0 | frpc TLS: 启用 [重置密钥][编辑][删除] │
+│  生效 IP: 0.0.0.0 [重置密钥][编辑][删除]                     │
 ├────────────────────────┬────────────────────────────────────┤
 │  分组列表    [新建分组] │  隧道列表（production） [新建隧道] │
 │  ┌───────────────────┐ │ ┌────────────────────────────────┐ │
@@ -56,7 +56,6 @@
 |------|------|
 | 名称 | 分组名称，点击整行即可选中 |
 | Client ID | 分组稳定公开标识 |
-| frpc TLS | `禁用 / 启用` |
 | 状态 | `启用 / 禁用 / 异常` Tag，异常时可悬停查看原因 |
 
 当前实现中，分组表格没有单独“操作”列。
@@ -105,7 +104,7 @@
 
 - 点击分组表格行后，左侧表格行高亮。
 - 右侧隧道列表立即切换为当前分组的数据。
-- 顶部操作栏同步显示当前选中分组名称、状态、`client_id`、`effective_ip` 和 `frpc TLS`。
+- 顶部操作栏同步显示当前选中分组名称、状态、`client_id` 和 `effective_ip`。
 
 ### 5.2 认证与跳转
 
@@ -134,7 +133,6 @@
 |------|------|------|------|
 | 名称 | `el-input` | 是 | 分组名称 |
 | 生效 IP | `el-select` | 是 | 该分组下全部代理统一绑定的本机监听 IP |
-| frpc TLS | `el-select` | 是 | `禁用 / 启用` |
 | 启用 | `el-switch` | 否 | 是否启用 |
 
 当前校验：
@@ -183,8 +181,8 @@
 移动端通过 `useMobile` 与桌面模板分流，不把双表格压缩到手机宽度：
 
 - 顶部使用分组 `el-select`，分组状态在选项中显示。
-- 当前分组使用字段：值摘要，保留状态、Client ID、生效 IP 和 frpc TLS。
-- 隧道列表使用 `el-card` 卡片，显示名称、协议、远端到本地映射、TLS 和状态。
+- 当前分组使用字段：值摘要，保留状态、Client ID 和生效 IP。
+- 隧道列表使用 `el-card` 卡片，显示名称、协议、远端到本地映射和状态。
 - 分组编辑、Key 展示和隧道编辑在移动端使用底部 `el-drawer`；隧道表单使用纵向标签。
 - 删除和重置仍使用 `ElMessageBox.confirm`，业务校验和 API 与桌面端共用。
 - `GroupConfigView.vue` 是唯一业务状态源；`group-config/` 下的移动页面、分组选择、分组摘要和隧道卡片组件只负责展示与事件转发。
@@ -252,16 +250,6 @@ interface Tunnel {
   local_host: string
   local_start: number
   local_end: number
-  listen_tls_mode: 'off' | 'tls' | 'mtls'
-  listen_tls_load_system_ca: boolean
-  listen_tls_server_cert_asset_id?: number
-  listen_tls_client_ca_asset_ids?: number[]
-  backend_tls_mode: 'off' | 'tls' | 'mtls'
-  backend_tls_server_name?: string
-  backend_tls_load_system_ca: boolean
-  backend_tls_insecure_skip_verify: boolean
-  backend_tls_client_cert_asset_id?: number
-  backend_tls_ca_asset_ids?: number[]
   enabled: boolean
   status: string
   status_reason?: string
@@ -280,26 +268,8 @@ interface Tunnel {
 | `/proxy-groups/{id}/key` POST | `{item: ProxyGroup, key: string}` |
 | `/local-ips` GET | `{items: LocalIP[]}` |
 | `/tunnels` GET | `{items: Tunnel[]}` |
-| `/tunnels` POST | `{item: Tunnel, warnings: string[]}` |
-| `/tunnels/{id}` PATCH | `{item: Tunnel, warnings: string[]}` |
-
-### Tunnel TLS 选项来源
-
-Tunnel TLS 表单仅在 `protocol='tcp'` 且 `remote_type='single'` 时展示；UDP 和端口范围隧道不提交 tunnel TLS 字段。
-
-隧道编辑表单后续接入时，证书选择不需要单独的新接口，直接复用：
-
-- `GET /api/v1/certificate-assets`
-
-前端筛选规则：
-
-- 监听证书 / backend client cert：`asset_type=certificate` 且 `key_present=true`
-- CA 池：`asset_type=ca`
-
-当前 `warnings` 主要用于提示：
-
-- backend TLS 需要向 `frpc` 下发自定义 CA 或客户端证书
-- 但控制端口当前未启用全局 `frpc_tls`
+| `/tunnels` POST | `{item: Tunnel}` |
+| `/tunnels/{id}` PATCH | `{item: Tunnel}` |
 
 ## 10. 当前状态展示边界
 

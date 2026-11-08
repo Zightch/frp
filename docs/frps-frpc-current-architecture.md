@@ -1,6 +1,6 @@
 # frps / frpc 当前代码架构图
 
-本文根据当前代码实现绘制，不包含尚未落地的设计目标。代码现状以 `2026-11-06` 的工作区为准（`3838026` 之后）。
+本文根据当前代码实现绘制，不包含尚未实现的设计目标。代码现状以 `2026-11-08` 的工作区为准。
 
 ## 1. 总体运行拓扑
 
@@ -67,11 +67,19 @@ flowchart TB
     API --> RatePolicy[internal/api/ratepolicy]
     API --> CertAssetsAPI[internal/api/certassets]
     API --> SettingsAPI[internal/api/settings entry certificates + timeouts]
+    API --> DiagnosticsAPI[internal/api/diagnostics]
     GroupConfig --> Store
     RatePolicy --> Store
     CertAssetsAPI --> CertRuntime
     SettingsAPI --> EntryCerts[internal/settings/entrycerts]
     SettingsAPI --> Timeouts
+    DiagnosticsAPI --> Diagnostics[internal/diagnostics]
+
+    App --> Diagnostics
+    Diagnostics --> Stats[internal/system stats]
+    Diagnostics --> Capture[internal/diagnostics capture + records]
+    Capture --> Tap[pkg/tap pcap]
+    Capture --> Store
 
     Control --> Repo[control/repo SQLRepository]
     Repo --> Store
@@ -95,12 +103,14 @@ flowchart TB
 - `cmd/frps/main.go`：零参数启动，固定读取当前工作目录下的 `data/config.json`，加载配置和日志，启动 `app.App`。
 - `internal/app`：按顺序初始化认证管理器、数据库、超时设置、证书资产运行时、本机网络快照，再并发启动管理面、控制面和证书校验刷新循环。
 - `internal/dbschema`：同时提供 SQLite / MySQL 建表语句和严格的表结构校验；启动时只校验当前代码依赖的业务表，额外残留表不参与业务关系，不做 schema 迁移兼容。
-- `internal/api`：根包只保留认证、健康检查、系统信息、WebUI 静态托管和子路由装配；业务按 `groupconfig`、`ratepolicy`、`certassets`、`settings` 分包。
+- `internal/api`：根包只保留认证、健康检查、系统信息、WebUI 静态托管和子路由装配；业务按 `groupconfig`、`ratepolicy`、`certassets`、`settings`、`diagnostics` 分包。
 - `internal/control`：根包只保留 app/api 稳定 facade；实际业务由 `wiring` 拼装 `protocol`、`session`、`runtime`、`domain/runtime`、`repo` 和 `bind` 子包。`ConcreteSessionState` 是单 session 控制状态、desired/applied/pending 配置、listener、TCP stream、UDP session 和恢复模式的状态所有者；`session/supervisor` 只负责 group slot、agent 生命周期和事件分发。
 - `internal/control/runtime`：负责监听器启动、失败重试、巡检恢复和数据面 serve；`TunnelRetryTracker` 按隧道做指数退避。
-- `internal/settings`：`entrycerts` 管理全局入口证书绑定（WebUI HTTPS、控制端口 TLS、隧道监听 / 后端证书），`timeouts` 管理可持久化的超时设置和变更历史。
+- `internal/settings`：`entrycerts` 管理全局入口证书绑定（WebUI HTTPS、控制端口 TLS），`timeouts` 管理可持久化的超时设置和变更历史。
 - `internal/certassets` + `internal/tlscerts`：证书资产生命周期与按 SNI / usage 的证书选择规则。
-- `internal/system`：本机网卡 / IP 快照，以及端口占用进程查询（Windows `iphlpapi`，Linux `/proc`）。
+- `internal/system`：本机网卡 / IP 快照，端口占用进程查询（Windows `iphlpapi`，Linux `/proc`），以及 CPU / 内存 / 网卡字节计数采集（Linux `/proc`，Windows `GetSystemTimes` / `GlobalMemoryStatusEx` / `MibIfRow2`）。
+- `internal/diagnostics`：每秒读取一次宿主指标和运行时连接快照，算连接速率与两分钟历史；管理抓包记录和抓包文件。
+- `pkg/tap`：连接旁路 sink 和 pcap 序列化；链路类型 `101`，IPv4 / IPv6 与 TCP / UDP 头由连接两端地址合成。
 - `internal/storage`：包装已打开的 `*sql.DB` / `*sql.Tx`，提供统一查询、执行、事务接口。
 - `pkg/protocol`：定义业务帧、消息类型、错误码、隧道结构和编解码，并承接跨端共享纯规则 `ComputeAuthProof`（HMAC-SHA512）。
 - `pkg/transport`：定义 4 字节长度前缀帧读写、超时和最大帧限制。
@@ -138,7 +148,6 @@ flowchart TB
     Target --> LocalDial[net.DialTimeout local target]
     LocalDial --> LocalStream[localStream registry]
     LocalStream --> Relay[raw relay local <-> work conn]
-    LocalDial --> BackendTLS[backend TLS handshake]
 
     Login --> Protocol[frps/pkg/protocol]
     ReadLoop --> Protocol
@@ -157,7 +166,6 @@ flowchart TB
 - `work_conn.go` / `work_pool.go` / `tcp_work_pool.go`：承接 `tcp work connection` 的建连、注册和池化。
 - `tcp_work_runtime.go` / `tcp_bridge.go`：承接 `stream.open` 建链和 busy work conn 上的 raw relay。
 - `udp_bridge.go`：承接 UDP session 的本地桥接逻辑。
-- `backend_tls.go`：按服务端下发的后端 TLS 参数建立到本地目标的 TLS 连接。
 - `runtime_info.go`：提供主机名、OS、架构等登录期运行时信息。
 
 ## 4. 登录和配置下发时序
@@ -252,7 +260,9 @@ sequenceDiagram
 - `frps` 当前不会再把 TCP 业务字节写回 `control connection`；`control connection` 上只剩 `config.push/config.ack`、heartbeat、UDP 和少量错误帧。
 - `frps` 为每个在线 session 维护 idle / busy `tcp work connection` 池；公网 TCP accept 必须先拿到一条 idle work conn，拿不到就直接关闭该公网连接，不保留悬挂 stream。
 - 单端口 TCP / UDP 隧道在 `frps` 数据面执行限速策略，`frpc` 不执行限速，`config.push` 不下发限速字段。
-- 单端口 TCP 隧道可选监听侧 TLS / 后端 TLS（`off / tls / mtls`），证书来自 `certificate_assets`；后端 TLS 由 `frpc` 发起。
+- `frps` 在中继路径上按方向累加连接字节数：TCP 两个方向各一个计数器，UDP 按数据报 payload 长度累加；计数只用于管理面展示，不参与转发判定。
+- 诊断面按 1 秒读取一次运行时连接快照，用相邻两次计数差计算每条连接、每条隧道和每个分组的吞吐。
+- 抓包只在 `frps` 进程内完成：中继读取到的 payload 复制给挂在该连接上的 sink，由 `pkg/tap` 序列化成 pcap 后经 gzip 写入 `capture.dir`；不引入抓包库，也不调用 `tcpdump`。
 - `frps` 能把公网 UDP datagram 按 `tunnelId + remotePort + 公网客户端地址` 绑定到 `sessionId`，并向 `frpc` 顺序发送 `udp.open` / `udp.data`，同时接收 `udp.data` 回写公网客户端。
 - `frps` 是 UDP session 生命周期的唯一裁决方；按 `udp_idle_ms` 和 `udp_idle_sweep_ms` 清理空闲会话并下发 `udp.close`。
 - TCP / UDP range 都按 `offset = remotePort - remoteStart` 计算目标本地端口。
@@ -289,12 +299,6 @@ erDiagram
         text local_host
         integer local_start
         integer local_end
-        text listen_tls_mode
-        integer listen_tls_load_system_ca
-        text backend_tls_mode
-        text backend_tls_server_name
-        integer backend_tls_load_system_ca
-        integer backend_tls_insecure_skip_verify
         integer enabled
         text created_at
         text updated_at
@@ -343,9 +347,7 @@ erDiagram
 
     certificate_asset_usages {
         integer id
-        text target_type
         text usage_type
-        integer target_id
         integer asset_id
         text created_at
         text updated_at
@@ -376,13 +378,34 @@ erDiagram
         text before_json
         text created_at
     }
+
+    capture_records {
+        integer id
+        integer group_id
+        text group_name
+        integer tunnel_id
+        text tunnel_name
+        text protocol
+        text connection_kind
+        integer connection_id
+        text client_addr
+        text format
+        text status
+        text file_name
+        integer packet_count
+        integer byte_count
+        text error
+        text started_at
+        text stopped_at
+    }
 ```
 
 说明：
 
 - 关系图表达的是当前代码中的逻辑关联，schema 中未声明外键约束。
-- `proxy_groups`、`tunnels`、`rate_policies`、`rate_policy_bindings`、`certificate_assets`、`certificate_asset_relations`、`certificate_asset_usages`、`timeout_settings`、`timeout_settings_history` 是当前正式 schema 的全部业务表。
-- 证书资产通过 `certificate_asset_usages` 绑定到全局入口用途（`webui_https`、`frpc_tls`、`tunnel_listen_server_cert`、`tunnel_listen_client_ca`、`tunnel_backend_client_cert`、`tunnel_backend_ca`），通过 `certificate_asset_relations` 表达签发链。
+- `proxy_groups`、`tunnels`、`rate_policies`、`rate_policy_bindings`、`certificate_assets`、`certificate_asset_relations`、`certificate_asset_usages`、`timeout_settings`、`timeout_settings_history`、`capture_records` 是当前正式 schema 的全部业务表。
+- 证书资产通过 `certificate_asset_usages` 绑定到全局入口用途（`webui_https`、`frpc_tls`），通过 `certificate_asset_relations` 表达签发链。
+- `capture_records` 只保存抓包任务元数据；抓包文件写在 `capture.dir`，删除记录时连带删除文件。
 - 启动时只校验这些表的列 / 类型 / 可空性 / 主键 / 索引签名；任何不一致直接拒绝启动，不做迁移兼容。
 - `frps/data/config.json` 等配置文件与 HTTP / 控制面报文只使用已声明字段，未知字段忽略；已知字段类型不符仍然拒绝。
 
@@ -396,8 +419,10 @@ erDiagram
 - `frps/internal/api/ratepolicy/`
 - `frps/internal/api/certassets/`
 - `frps/internal/api/settings/{entry_certificates,timeouts}.go`
+- `frps/internal/api/diagnostics/`
+- `frps/internal/diagnostics/`
 - `frps/internal/control/facade.go`
-- `frps/internal/control/wiring/{server,auth,refresh,runtime_executor,data_plane_adapter}.go`
+- `frps/internal/control/wiring/{server,auth,refresh,runtime_executor,data_plane_adapter,diagnostics}.go`
 - `frps/internal/control/protocol/`
 - `frps/internal/control/session/`
 - `frps/internal/control/session/supervisor/supervisor.go`
@@ -411,15 +436,16 @@ erDiagram
 - `frps/internal/tlscerts/select.go`
 - `frps/internal/settings/entrycerts/`
 - `frps/internal/settings/timeouts/`
-- `frps/internal/system/{network_snapshot,port_owner}.go`
+- `frps/internal/system/{network_snapshot,port_owner,stats_linux,stats_windows}.go`
 - `frps/pkg/protocol/protocol.go`
 - `frps/pkg/transport/transport.go`
 - `frps/pkg/ratepolicy/`
 - `frps/pkg/observe/types.go`
+- `frps/pkg/tap/`
 - `frps/pkg/testsupport/invariants.go`
 - `frps/pkg/transport/transporttest/scripted_frame_io.go`
 - `frps/internal/control/bind/bindtest/`
 - `frpc/cmd/frpc/main.go`
 - `frpc/internal/config/config.go`
 - `frpc/internal/client/{client,login,session,targets}.go`
-- `frpc/internal/client/{tcp_bridge,udp_bridge,backend_tls}.go`
+- `frpc/internal/client/{tcp_bridge,udp_bridge}.go`

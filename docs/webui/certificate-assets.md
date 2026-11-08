@@ -281,13 +281,12 @@
 
 当前筛选约定：
 
-- 入口证书 / tunnel 监听证书 / backend client cert：`asset_type=certificate` 且 `key_present=true`
+- 入口证书：`asset_type=certificate` 且 `key_present=true`
 - CA 池：`asset_type=ca`
 
 当前被复用的主要场景：
 
 - `/settings/entry-certificates`
-- 分组配置页中的 tunnel TLS 表单
 
 ## 9. 删除
 
@@ -374,5 +373,5 @@ interface CertificateAssetDownloadOptions {
 - 不支持在页面手工指定导入资产类型，统一由后端识别
 - 不支持复制证书 / 私钥内容
 - 不支持在线编辑已存在资产
-- 不支持在页面展示 tunnel 对证书资产的引用关系
+- 不支持在页面扩展证书用途，用途固定为 `webui_https`、`frpc_tls`
 - 不支持下载时修改上传资产结构；上传资产只允许 `original`

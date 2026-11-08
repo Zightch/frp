@@ -140,7 +140,7 @@ $env:FRPC_LOG_LEVEL="debug"
 
 - 进入一轮重连时只会打印一次 `重连 frps 中...`
 - 同一轮重连中的中间失败不会持续刷日志
-- tunnel 启动日志中的 TLS 摘要固定为 `tls:listen=<mode>,backend=<mode>`
+- tunnel 启动日志格式为 `隧道[名称] 已启动 <协议> <远端端口> -> <本地目标>`
 
 ### 5.2 TCP 范围映射错误
 

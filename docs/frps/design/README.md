@@ -4,7 +4,7 @@
 
 当前有效条目：
 
-- [证书绑定设计：入口证书与 Tunnel TLS](./certificate-binding.md)
+- [证书绑定设计：全局入口证书](./certificate-binding.md)
 - [限速策略设计](./rate-policy.md)
 
 约定：

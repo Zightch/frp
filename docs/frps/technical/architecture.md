@@ -7,13 +7,13 @@ cmd/frps
   |
 internal/app
   |
-+----------------------+----------------------+------------------+
-|                      |                      |                  |
-internal/api           internal/control       internal/auth      internal/certassets
-  |                      |                      |                  |
-WebUI/API              frpc protocol         auth.json          asset runtime
-  |                      |
-internal/storage <------+
++----------------------+----------------------+------------------+-------------------+
+|                      |                      |                  |                   |
+internal/api           internal/control       internal/auth      internal/certassets internal/diagnostics
+  |                      |                      |                  |                   |
+WebUI/API              frpc protocol         auth.json          asset runtime       samples / captures
+  |                      |                                                              |
+internal/storage <------+--------------------------------------------------------------+
   |
 SQLite / MySQL
 ```
@@ -64,8 +64,22 @@ SQLite / MySQL
 - HTTP server
 - 路由注册
 - 管理会话中间件
-- `proxy_group` / 隧道 / 证书资产 API
+- `proxy_group` / 隧道 / 证书资产 / 诊断 API
 - WebUI 静态资源托管
+
+### `internal/diagnostics`
+
+- 每秒读取宿主指标和运行时连接快照
+- 计算连接、隧道、分组的转发速率
+- 保留两分钟采样历史
+- 管理抓包记录、抓包文件和下载
+
+### `internal/system`
+
+- 本机网卡 / IP 快照
+- 端口占用进程查询
+- CPU、内存、网卡字节计数采集
+- `pkg/tap` 提供连接旁路 sink 和 pcap 序列化
 
 ### `internal/control`
 

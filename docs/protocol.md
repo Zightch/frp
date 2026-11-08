@@ -91,7 +91,7 @@ offset  size  field
 约束如下：
 
 - 除传输层最外侧的 `4` 字节长度前缀外，业务帧内部所有多字节整数都使用大端序。
-- `version` 当前固定为 `2`；收到其他版本按 `protocol_invalid_version` 拒绝。
+- `version` 当前固定为 `3`；收到其他版本按 `protocol_invalid_version` 拒绝，错误码为 `1003`。
 - `type` 表示业务消息类型。
 - `flags` 首版保留，发送时必须为 `0`；接收端若看到非 `0`，直接返回协议错误并关闭连接。
 - `requestId` 为当前 `connection` 内的请求响应关联 ID。
@@ -464,30 +464,22 @@ body：
 | 2 | `tunnelId` | `u32` | wire tunnel id，`0` 非法 |
 | 3 | `protocol` | `u8` | `1=tcp`，`2=udp` |
 | 4 | `tunnelFlags` | `u8` | bit0=`enabled`，bit1=`range`，其余位固定为 `0` |
-| 5 | `listenTlsMode` | `u8` | `0=off`，`1=tls`，`2=mtls` |
-| 6 | `reserved` | `u8` | 固定为 `0` |
-| 7 | `remoteStart` | `u16` | 远端起始端口 |
-| 8 | `remoteEnd` | `u16` | 远端结束端口；单端口时等于 `remoteStart` |
-| 9 | `localHost` | `Host` | 本地目标主机 |
-| 10 | `localStart` | `u16` | 本地起始端口 |
-| 11 | `localEnd` | `u16` | 本地结束端口；单端口时等于 `localStart` |
-| 12 | `revision` | `u64` | 当前 tunnel 执行修订号 |
-| 13 | `backendTlsMode` | `u8` | `0=off`，`1=tls`，`2=mtls` |
-| 14 | `backendTlsLoadSystemCA` | `bool` | 是否加载系统 CA |
-| 15 | `backendTlsInsecureSkipVerify` | `bool` | 是否跳过服务端证书校验 |
-| 16 | `backendTlsServerName` | `shortstr` | backend TLS SNI / verify name |
-| 17 | `backendTlsCAPEM` | `longstr` | 自定义 CA PEM，可为空 |
-| 18 | `backendTlsClientCertPEM` | `longstr` | backend mTLS 客户端证书 PEM，可为空 |
-| 19 | `backendTlsClientKeyPEM` | `longstr` | backend mTLS 客户端私钥 PEM，可为空 |
+| 5 | `reserved` | `u8` | 固定为 `0` |
+| 6 | `remoteStart` | `u16` | 远端起始端口 |
+| 7 | `remoteEnd` | `u16` | 远端结束端口；单端口时等于 `remoteStart` |
+| 8 | `localHost` | `Host` | 本地目标主机 |
+| 9 | `localStart` | `u16` | 本地起始端口 |
+| 10 | `localEnd` | `u16` | 本地结束端口；单端口时等于 `localStart` |
+| 11 | `revision` | `u64` | 当前 tunnel 执行修订号 |
 
 约束如下：
 
 - `config.push` 始终发送完整快照，不发送增量 patch。
-- body 只包含 `frpc` 执行转发、监听侧 TLS 展示签名以及 backend TLS 拨号所需字段。
+- body 只包含 `frpc` 执行转发所需字段。
 - `client/tunnel` ACL、限速、抓包策略等只在 `frps` 执行的字段，不得下发到 `frpc`；`frpc` 不感知这类权威治理配置。
 - `wire tunnel id` 由 `frps` 分配，只要求在当前连接与当前配置快照下稳定。
 - 当 `tunnelFlags` 含 `range` 时，`remoteStart..remoteEnd` 与 `localStart..localEnd` 表示连续且跨度一致的一一对应范围。
-- `tunnelName`、`listenTlsMode` 和 backend TLS 字段都属于当前执行快照的一部分；名称、监听 TLS 模式、SNI、CA 或客户端证书变化都应视为 tunnel 执行配置替换。
+- `tunnelName` 和端口映射字段都属于当前执行快照的一部分；名称或端口映射变化都应视为 tunnel 执行配置替换。
 
 ## 8.2 `config.ack`
 
@@ -570,7 +562,7 @@ body：
 | --- | --- | --- | --- |
 | 1 | `sessionId` | `u64` | 对应 `server.hello.sessionId` |
 
-`tcp.work.hello` 之后，客户端按 `--tls` 进入 TLS 或直接发送 `tcp.work.register`；服务端按控制会话所属分组配置执行相同选择。
+`tcp.work.hello` 之后，客户端按 `--tls` 进入 TLS 或直接发送 `tcp.work.register`；服务端按全局 `frpc_tls` 入口证书状态执行相同选择。
 
 ## 9.2 `tcp.work.register`
 
@@ -662,7 +654,7 @@ body：
 - `stream.opened(status=ok)` 发出后，该 `tcp work connection` 立即从“帧模式”切换到“raw relay 模式”。
 - 切换后，这条连接上不再发送 `stream.data`、`stream.close` 或其他业务帧；双方直接双向转发原始 TCP 字节。
 - 任一侧读到 `EOF` 后，应只关闭对端写方向或关闭连接，让另一方向剩余字节尽可能继续排空。
-- 任一侧发生不可恢复读写错误、热重载冻结、session replacement、客户端重连或服务端 shutdown 时，可以直接关闭整条 busy `tcp work connection`；这就是当前 TCP 的唯一收口语义。
+- 任一侧发生不可恢复读写错误、热重载冻结、session replacement、客户端重连或服务端 shutdown 时，可以直接关闭整条 busy `tcp work connection`；这就是当前 TCP 的唯一关闭语义。
 - busy `tcp work connection` 结束后不得回到 idle 池；应由 `frpc` 重新补一条新的 idle work connection。
 
 ## 9.7 TCP 时序

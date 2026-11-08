@@ -82,7 +82,7 @@ TLS 是控制端口的统一行为：服务端启用 `frpc_tls` 时，所有 `fr
 - 返回 `config.ack` 前，先关闭当前全部活跃 TCP stream 和 UDP session
 - 本地资源清理完成后再替换运行态快照，并更新 `lastAckedConfigVersion`
 - 同一控制连接后续仍可能再次收到新的整组 `config.push`
-- tunnel 名称、listen TLS 模式和 backend TLS 字段属于当前执行快照的一部分，会参与热重载替换判定
+- tunnel 名称和端口映射字段属于当前执行快照的一部分，会参与热重载替换判定
 - 当前不接收 ACL、限速、抓包等仅在 `frps` 生效的运行时策略
 
 ## 5. TCP 转发功能
@@ -96,7 +96,7 @@ TLS 是控制端口的统一行为：服务端启用 `frpc_tls` 时，所有 `fr
 5. 成功后回 `stream.opened(status=ok)`
 6. 失败后回 `stream.opened(status=error)`
 7. 成功建链后，把这条 work conn 切到 raw relay，双向转发本地 TCP 字节
-8. EOF、读写失败、reload、重连或服务端关闭时，直接收口这条 busy work conn，并回收本地连接
+8. EOF、读写失败、reload、重连或服务端关闭时，直接关闭这条 busy work conn，并回收本地连接
 
 当前要求：
 
@@ -155,16 +155,17 @@ localPort = localStart + offset
 
 ## 8.1 当前日志摘要
 
-当前启用 tunnel 的启动日志会输出统一 TLS 摘要：
+当前启用 tunnel 的启动日志格式：
 
 ```text
-tls:listen=<mode>,backend=<mode>
+隧道[<名称>] 已启动 <协议> <远端端口> -> <本地目标>
 ```
 
 其中：
 
-- `listen` 表示 `frps` 监听侧 TLS 模式签名
-- `backend` 表示 `frpc` 拨内网目标时使用的 backend TLS 模式
+- `<协议>` 为 `tcp` 或 `udp`
+- `<远端端口>` 为单端口或端口范围
+- `<本地目标>` 为 `local_host:local_port` 或端口范围
 
 ## 9. 当前不实现的能力
 

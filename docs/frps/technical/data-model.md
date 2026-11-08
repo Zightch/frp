@@ -11,6 +11,8 @@
   - `internal/control/domain/runtime` 定义运行时模型和 desired/applied snapshot 转换
   - `internal/certassets` 准备出来的系统 CA 和资产运行时
 
+`capture_records` 不属于上面两层配置：它保存抓包任务元数据，只服务于运行诊断页。
+
 ## `proxy_groups`
 
 当前核心字段：
@@ -51,12 +53,6 @@
 - `local_host`
 - `local_start`
 - `local_end`
-- `listen_tls_mode`
-- `listen_tls_load_system_ca`
-- `backend_tls_mode`
-- `backend_tls_server_name`
-- `backend_tls_load_system_ca`
-- `backend_tls_insecure_skip_verify`
 - `enabled`
 - `created_at`
 - `updated_at`
@@ -71,24 +67,12 @@
 - `local_host`
 - `local_start`
 - `local_end`
-- `listen_tls_mode`
-- `listen_tls_load_system_ca`
-- `backend_tls_mode`
-- `backend_tls_server_name`
-- `backend_tls_load_system_ca`
-- `backend_tls_insecure_skip_verify`
 - `enabled`
 - `updated_at`
 
 补充语义：
 
-- `listen_tls_mode = off | tls | mtls`
-- `backend_tls_mode = off | tls | mtls`
-- tunnel TLS 字段只对 `protocol=tcp` 且 `remote_type=single` 的隧道生效
 - 如果隧道已经绑定限速策略，则当前不允许直接改成 `remote_type=range`；需要先解绑
-- `listen_tls_*` 只作用于外网客户端到 `frps` 隧道监听器
-- `backend_tls_*` 只作用于 `frpc` 到内网后端目标
-- `listen_tls_server_cert_asset_id`、`listen_tls_client_ca_asset_ids`、`backend_tls_client_cert_asset_id` 和 `backend_tls_ca_asset_ids` 是管理 API 字段；实际绑定存放在 `certificate_asset_usages`，不是 `tunnels` 表列
 
 ## `rate_policies`
 
@@ -183,52 +167,62 @@
 
 ## `certificate_asset_usages`
 
-当前用途已经扩展为“通用证书绑定层”，既承接全局入口证书，也承接 tunnel 级 TLS 绑定。
+当前用途是全局入口证书绑定层。
 
 当前字段：
 
 - `id`
-- `target_type`
 - `usage_type`
-- `target_id`
 - `asset_id`
 - `created_at`
 - `updated_at`
 
-当前 `target_type`：
-
-- `global`
-- `tunnel`
-
 当前 `usage_type`：
 
-- 全局入口
-  - `webui_https`
-  - `frpc_tls`
-- tunnel 监听侧
-  - `tunnel_listen_server_cert`
-  - `tunnel_listen_client_ca`
-- tunnel backend 侧
-  - `tunnel_backend_client_cert`
-  - `tunnel_backend_ca`
+- `webui_https`
+- `frpc_tls`
 
 当前约束：
 
-- `UNIQUE (target_type, target_id, usage_type, asset_id)`
-- `target_type=global` 时，`target_id` 固定为 `0`
-- `target_type=tunnel` 时，`target_id = tunnels.id`
-- 服务端证书 / 客户端证书用途只允许绑定 `asset_type=certificate` 且带私钥的资产
-- CA 用途只允许绑定 `asset_type=ca` 的资产
+- `UNIQUE (usage_type, asset_id)`
+- 服务端证书用途只允许绑定 `asset_type=certificate` 且带私钥的资产
 - `webui_https` 与 `frpc_tls` 允许多条绑定，语义是服务端证书集合
-- CA 用途允许多条绑定，语义是 CA 池
 - 多条绑定的顺序由自增 `id` 决定，表里没有额外的排序或默认标记字段
 
 当前运行时边界：
 
-- `frps` 监听侧 TLS 材料不下发给 `frpc`，而是按 tunnel id 在 `frps` 本地解析
-- `frpc` backend TLS 所需 CA / client cert 会从这张绑定表解析后投影进 `ConfigSnapshot.Tunnels`
 - 控制端口 TLS 由全局 `frpc_tls` 是否存在可用证书决定，不属于 `proxy_groups` 或隧道表字段
 - 入口证书集合在握手阶段按 SNI 选择：精确域名优先、无警告优先、最近绑定兜底
 - 入口证书集合按超时设置 `cert_validate_interval_ms` 周期重算，证书过期后不再被优先选择
 
 详见 [../design/certificate-binding.md](../design/certificate-binding.md)。
+
+## `capture_records`
+
+当前字段：
+
+- `id`
+- `group_id`
+- `group_name`
+- `tunnel_id`
+- `tunnel_name`
+- `protocol`
+- `connection_kind`
+- `connection_id`
+- `client_addr`
+- `format`
+- `status`
+- `file_name`
+- `packet_count`
+- `byte_count`
+- `error`
+- `started_at`
+- `stopped_at`
+
+当前语义：
+
+- `format` 固定为 `pcap`，文件按 gzip 压缩，扩展名 `.pcap.gz`
+- `status = active | stopped | interrupted | failed`
+- `group_name`、`tunnel_name` 是开始抓包时的名称快照，后续改名不回写
+- `file_name` 是 `capture.dir` 下的文件名，删除记录时连带删除文件
+- frps 启动时把上次遗留的 `active` 记录标为 `interrupted`

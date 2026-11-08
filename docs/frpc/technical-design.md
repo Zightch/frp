@@ -157,7 +157,7 @@ max(3 * heartbeat_interval, 5s)
 - 配置会在登录阶段和同一控制连接后续在线热重载阶段重复接收，仍只消费整组完整快照
 - 服务端会按“整组冻结 + 整组全量重建”推进热重载，因此 `frpc` 首版不要求保留未受影响 tunnel 的活动本地连接
 - `config.ack` 只能表示“本地清理和运行态替换已经完成”，不能表示“先答应，后异步切换”
-- tunnel 名称、listen TLS 模式和 backend TLS 字段都属于当前执行快照的一部分；它们会参与热重载对比，并直接影响 `frpc` 日志与本地 backend TLS 拨号配置
+- tunnel 名称和端口映射字段都属于当前执行快照的一部分；它们会参与热重载对比，并直接影响 `frpc` 日志
 
 ### 4.1 当前在线整组配置热重载规则
 
@@ -165,7 +165,7 @@ max(3 * heartbeat_interval, 5s)
 
 - `frpc` 登录完成后仍可能再次收到新的 `config.push`；每次仍然是整组完整快照，而不是单 tunnel 增量事件
 - `frpc` 会在本地对比旧快照和新快照，识别哪些 tunnel 是新增、删除或替换
-- 首版仍按整组冻结收口，不承诺保留旧连接；本地活跃 TCP/UDP 运行态会在返回 `config.ack(status=ok)` 前先全部清理
+- 首版仍按整组冻结处理，不承诺保留旧连接；本地活跃 TCP/UDP 运行态会在返回 `config.ack(status=ok)` 前先全部清理
 
 当前时序固定为：
 
@@ -218,7 +218,7 @@ udp.open
 -> net.DialUDP(local target)
 -> udp.data 写本地
 -> 本地回包后用同一 sessionId 发回 frps
--> udp.close 收口
+-> udp.close 结束会话
 ```
 
 当前固定语义：

@@ -1,12 +1,12 @@
 # frps WebUI 当前基线
 
-更新时间：2026-05-01
+更新时间：2026-11-08
 
-当前 WebUI 已经形成可用的最小管理闭环。本文档描述的是当前已落地状态，不覆盖仍在规划中的概览页设计。
+本文档描述当前 WebUI 的实现状态。
 
 ## 1. 技术基线
 
-- WebUI 仍作为 `frps/webui/` 下的独立前端目录维护。
+- WebUI 作为 `frps/webui/` 下的独立前端目录维护。
 - 开发和构建环境固定为 `Node.js + npm`。
 - 前端框架固定为 `Vue 3`。
 - UI 组件库固定为 `Element Plus`。
@@ -25,13 +25,15 @@
 | `/proxy-groups` | `GroupConfigView.vue` | 主管理页；UI 名称为”分组配置” |
 | `/rate-policies` | `RatePolicyView.vue` | 限速策略管理页（详见 `docs/webui/rate-policy.md`） |
 | `/certificate-assets` | `CertificateAssetsView.vue` | 证书资产管理页 |
+| `/settings/entry-certificates` | `settings/EntryCertificates.vue` | 入口证书绑定 |
+| `/settings/timeouts` | `settings/Timeouts.vue` | 超时设置 |
+| `/diagnostics` | `DiagnosticsView.vue` | 运行诊断页（详见 `docs/webui/diagnostics.md`） |
 
 补充约定：
 
 - 当前路由名是 `GroupConfig`。
 - 认证页使用 `BlankLayout`，主管理页使用 `MainLayout`。
-- UI 文案已改为”分组配置”，但路径仍保持 `/proxy-groups` 以兼容现有后端和入口。
-- `docs/webui/dashboard.md` 仍作为后续概览页设计文档保留，不代表当前已接入路由。
+- UI 文案为”分组配置”，路径保持 `/proxy-groups`。
 
 ## 3. 当前已实现功能
 
@@ -57,7 +59,11 @@
 - 限速策略管理
   - 支持列表、新建、编辑、删除。
   - 支持查看当前策略绑定隧道。
-  - 页面交互已收口为独立限速策略 + 绑定编辑对话框模型，细节见 `docs/webui/rate-policy.md`。
+  - 页面交互已收敛为独立限速策略 + 绑定编辑对话框模型，细节见 `docs/webui/rate-policy.md`。
+- 运行诊断
+  - 三个标签：系统状态、分组登录、连接管理。
+  - 支持断开单条连接，支持对单条连接开始、停止、下载、删除抓包。
+  - 页面细节见 `docs/webui/diagnostics.md`。
 - 基础交互
   - 已实现加载态、空态、错误提示、删除确认和登录 `Key` 一次性展示。
 - 前端表单校验
@@ -72,7 +78,7 @@
 
 - 认证页使用 `BlankLayout`，全屏居中卡片展示。
 - 主管理区使用顶部栏 + 侧边栏 + 主内容区布局。
-- 当前侧边栏有四个一级入口：”分组配置”、”限速策略”、”证书资产”和”系统设置”。
+- 当前侧边栏有五个一级入口：”分组配置”、”限速策略”、”证书资产”、”运行诊断”和”系统设置”。
 - “分组配置”页由三块组成：
   - 页面标题和刷新按钮
   - 当前选中分组的操作栏
@@ -102,13 +108,12 @@
   - 当前管理员下线后，管理位直接回到空闲；旧等待页不能靠陈旧的顶掉请求抢空位，必须重新登录。
   - 当前阶段不为多浏览器并发编辑提供协同机制。
 - 限速策略页面已接入，页面细节和边界见 `docs/webui/rate-policy.md`。
-- 不承载抓包开关这类仅属于运行时的控制。
+- 运行诊断页承载运行时控制（断开连接、抓包），页面细节见 `docs/webui/diagnostics.md`。
 - 不单独拆出 `/tunnels` 页面；隧道管理继续收敛在”分组配置”页内。
-- 概览页属于后续迭代项，当前不作为默认入口现状写入本页。
 
 ## 6. 代码组织
 
-- 当前目录保持最小结构：`src/main.ts`、`src/router`、`src/api`、`src/runtime`、`src/layouts`、`src/views`；移动展示按 `group-config/`、`rate-policy/`、`certificate-assets/` 收到对应业务目录。
+- 当前目录保持最小结构：`src/main.ts`、`src/router`、`src/api`、`src/runtime`、`src/layouts`、`src/views`；移动展示按 `group-config/`、`rate-policy/`、`certificate-assets/`、`diagnostics/` 收到对应业务目录。
 - 业务状态收敛在页面组件内，子组件只接收数据并上报事件，未引入额外状态管理层或移动端 API 分支。
 - API 命名仍按后端契约保留 `proxyGroupsApi`、`ProxyGroup` 等名称。
 

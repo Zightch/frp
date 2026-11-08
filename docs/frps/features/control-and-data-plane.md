@@ -46,14 +46,16 @@ frps -> start listeners
 - `generatedAtMs`
 - `tunnels`
 
-当前 `tunnels` 快照除了基础端口映射，还会按需为单端口 TCP 隧道下发 backend TLS 信息：
+当前 `tunnels` 快照只包含端口映射和本地目标：
 
-- `backend_tls_mode`
-- `backend_tls_server_name`
-- `backend_tls_load_system_ca`
-- `backend_tls_insecure_skip_verify`
-- backend TLS 所需 CA PEM
-- backend mTLS 所需 client cert / key PEM
+- `tunnelName`
+- wire tunnel id
+- `protocol`
+- `tunnelFlags`
+- `remoteStart` / `remoteEnd`
+- `localHost`
+- `localStart` / `localEnd`
+- `revision`
 
 当前仍不下发：
 
@@ -61,15 +63,11 @@ frps -> start listeners
 - 限速策略执行字段
 - 抓包控制
 - 反向代理配置
-- `frps` 监听侧 TLS 私钥材料
+- 任何证书或私钥材料
 
-其中：
+限速策略和抓包都只保留在 `frps` 本地运行态，不进入 `config.push`。
 
-- `frps` 监听侧 TLS 材料由 `frps` 本地按 tunnel id 解析
-- `frpc` 只接收完成本地转发必需的 backend TLS 材料
-- 限速策略只保留在 `frps` 本地运行态，不进入 `config.push`
-
-当前限速模型已经收口为独立 [限速策略设计](../design/rate-policy.md)。当前 `frps` 已在单端口 TCP / UDP 数据面接入令牌桶执行；`frpc` 不执行限速，也不接收限速字段。
+当前限速模型已经收敛为独立 [限速策略设计](../design/rate-policy.md)。当前 `frps` 已在单端口 TCP / UDP 数据面接入令牌桶执行；`frpc` 不执行限速，也不接收限速字段。
 
 ## 运行态恢复
 
@@ -90,7 +88,7 @@ frps -> start listeners
 - `frpc` 返回 `stream.opened`
 - 成功建链后，同一条 busy work conn 直接进入 raw relay
 - 限速只在 `frps` 数据面执行
-- EOF、读写失败、reload、重连或 shutdown 时，直接关闭当前 busy work conn 收口
+- EOF、读写失败、reload、重连或 shutdown 时，直接关闭当前 busy work conn 结束转发
 
 ## UDP 转发
 
@@ -103,3 +101,22 @@ frps -> start listeners
 - 限速只在 `frps` 数据面执行，且保持整包等待、不拆 datagram
 - `frpc` 不做本地 idle timer
 - `frps` 空闲约 `30s` 后删除会话并发送 `udp.close`
+
+## 连接计量
+
+`frps` 在中继读取到数据时累加连接字节数：
+
+- TCP 两个方向各一个计数器：客户端到后端、后端到客户端。
+- UDP 按每个数据报的 payload 长度累加。
+- 计数器挂在运行时 `Stream` / `UDPSession` 上，只被诊断面读取。
+- 诊断面每秒读取一次运行时连接快照，用相邻两次计数差算出每条连接、每条隧道和每个分组的吞吐。
+
+## 抓包
+
+抓包从 `frps` 自己的连接上取数据：
+
+- 中继读取到 payload 时，如果该连接挂了抓包 sink，就复制一份交给 sink。
+- sink 把两个方向的 payload 按到达顺序交给 `pkg/tap`，由它序列化成 pcap：链路类型 `101`，IPv4 / IPv6 和 TCP / UDP 头用连接两端地址与端口合成，序号按方向累加。
+- 写入时套一层 gzip，文件名为 `<id>-<分组>-<隧道>-<时间>.pcap.gz`，放在 `capture.dir`。
+- 同一连接可以同时挂多个抓包，不设数量上限；文件边写边压缩，内存只保留队列。
+- 抓包不引入任何抓包库，也不调用 `tcpdump`；只覆盖 frps 转发的连接，不采集系统其他连接。

@@ -66,33 +66,15 @@
 - `PATCH /api/v1/tunnels/{id}`
 - `DELETE /api/v1/tunnels/{id}`
 
-隧道写接口当前直接承载 tunnel TLS 配置，不再额外拆分单独的 tunnel 证书绑定接口。
-
-Tunnel TLS 仅支持 `protocol=tcp` 且 `remote_type=single` 的单端口 TCP 隧道。
-
-`POST /api/v1/tunnels` 与 `PATCH /api/v1/tunnels/{id}` 当前支持的 TLS 字段：
-
-- `listen_tls_mode`
-- `listen_tls_load_system_ca`
-- `listen_tls_server_cert_asset_id`
-- `listen_tls_client_ca_asset_ids`
-- `backend_tls_mode`
-- `backend_tls_server_name`
-- `backend_tls_load_system_ca`
-- `backend_tls_insecure_skip_verify`
-- `backend_tls_client_cert_asset_id`
-- `backend_tls_ca_asset_ids`
+隧道接口只处理端口映射和本地目标。请求字段：`group_id`、`name`、`protocol`、`remote_type`、`remote_start`、`remote_end`、`local_host`、`local_start`、`local_end`、`enabled`。
 
 当前返回：
 
 - `GET /api/v1/tunnels` -> `{items: TunnelView[]}`
-- `POST /api/v1/tunnels` -> `{item: TunnelView, warnings: string[]}`
-- `PATCH /api/v1/tunnels/{id}` -> `{item: TunnelView, warnings: string[]}`
+- `POST /api/v1/tunnels` -> `{item: TunnelView}`
+- `PATCH /api/v1/tunnels/{id}` -> `{item: TunnelView}`
 
-其中 `warnings` 当前主要用于提示：
-
-- tunnel backend TLS 需要向 `frpc` 下发 CA 或客户端证书
-- 但控制端口当前未启用全局 `frpc_tls`，控制连接仍是明文
+请求中携带已删除的 TLS 字段时按未知字段忽略，不报错，也不写库。
 
 如果隧道已经绑定限速策略，则当前不允许直接把它改成 `remote_type=range`；应先解绑对应限速策略。
 
@@ -239,15 +221,30 @@ Tunnel TLS 仅支持 `protocol=tcp` 且 `remote_type=single` 的单端口 TCP �
 
 根路径 API 继续保留。
 
+## 诊断接口
+
+诊断接口都需要管理会话，前缀 `/api/v1/diagnostics`：
+
+- `GET /system`：当前宿主指标和两分钟历史
+- `GET /groups`：分组在线表
+- `GET /groups/{id}/connections`：隧道汇总与连接列表
+- `POST /connections/{key}/close`：断开一条连接
+- `POST /connections/{key}/captures`：开始抓包
+- `GET /captures`：抓包记录
+- `POST /captures/{id}/stop`：停止抓包
+- `GET /captures/{id}/download`：下载 `.pcap.gz`
+- `DELETE /captures/{id}`：删除记录与文件
+
+连接 key 为 `groupID-kind-connectionID`，`kind` 取 `tcp_stream` 或 `udp_session`。这些 `GET` 请求在管理接口日志中记为 `debug`。
+
 ## 当前未开放的接口
 
 下面这些资源当前还不存在：
 
-- 连接观察与连接级操作
-- 抓包控制
+- 分组级批量断开
+- 抓包内容在线解析
 
 补充说明：
 
 - 全局入口证书绑定走 `settings/entry-certificates`
-- tunnel 级证书绑定走 `tunnels` 资源本身
 - 可选资产列表统一走 `GET /api/v1/certificate-assets`

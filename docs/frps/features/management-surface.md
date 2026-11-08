@@ -18,7 +18,7 @@
 
 - `auth.json` 不存在时，系统处于未初始化态。
 - `POST /api/v1/auth/init` 只接受 `key_hash`，要求 `64` 位小写 hex。
-- 登录流程正式收口为：`challenge -> proof -> 管理位判定 -> session / waiting`。
+- 登录流程固定为：`challenge -> proof -> 管理位判定 -> session / waiting`。
 - `challenge -> proof` 通过后，不会立刻无条件进入管理面；服务端还会在签发管理会话前检查当前是否已有在线管理员。
 - 如果当前无人占用，则签发管理会话并进入管理面。
 - 如果当前已有管理员在线，则登录页只进入拒绝等待态，并允许新登录方显式选择顶掉当前管理员。
@@ -59,10 +59,15 @@
 - `/init`
 - `/login`
 - `/proxy-groups`
+- `/rate-policies`
+- `/certificate-assets`
+- `/settings/entry-certificates`
+- `/settings/timeouts`
+- `/diagnostics`
 
 WebUI 基址内的 `/` 会重定向到 `/proxy-groups`。
 
-当前已落地功能：
+当前已实现功能：
 
 - 管理密钥初始化
 - challenge 登录与会话恢复
@@ -71,6 +76,7 @@ WebUI 基址内的 `/` 会重定向到 `/proxy-groups`。
 - 证书资产列表、导入、粘贴、生成、详情、编辑名称/备注、删除、下载
 - 入口证书绑定：`webui_https`、`frpc_tls`
 - 系统设置 → 超时设置：查看和修改运行时超时、一键重置、查看历史版本并恢复
+- 运行诊断：系统状态、分组登录、连接管理、断开连接、抓包与抓包记录
 
 WebUI 开发约束和 Element Plus 用法规范见：
 
