@@ -18,6 +18,7 @@ const (
 	defaultDatabaseType         = "sqlite"
 	defaultDatabasePath         = "./frps.db"
 	defaultWebUIDistDir         = "../webui/dist"
+	defaultCaptureDir           = "./capture"
 )
 
 type Config struct {
@@ -25,7 +26,12 @@ type Config struct {
 	ManagementListenAddr string         `json:"management_listen_addr"`
 	Database             DatabaseConfig `json:"database"`
 	WebUI                WebUIConfig    `json:"webui"`
+	Capture              CaptureConfig  `json:"capture"`
 	Log                  LogConfig      `json:"log"`
+}
+
+type CaptureConfig struct {
+	Dir string `json:"dir"`
 }
 
 type LogConfig struct {
@@ -54,6 +60,9 @@ func Default() Config {
 		},
 		WebUI: WebUIConfig{
 			DistDir: defaultWebUIDistDir,
+		},
+		Capture: CaptureConfig{
+			Dir: defaultCaptureDir,
 		},
 		Log: LogConfig{
 			Level:  defaultLogLevel,
@@ -101,6 +110,7 @@ func (c *Config) Validate() error {
 	c.Database.Path = strings.TrimSpace(c.Database.Path)
 	c.WebUI.DistDir = strings.TrimSpace(c.WebUI.DistDir)
 	c.WebUI.PathPrefix = strings.TrimSpace(c.WebUI.PathPrefix)
+	c.Capture.Dir = strings.TrimSpace(c.Capture.Dir)
 	c.Log.Level = strings.ToLower(strings.TrimSpace(c.Log.Level))
 	c.Log.Format = strings.ToLower(strings.TrimSpace(c.Log.Format))
 
@@ -121,6 +131,9 @@ func (c *Config) Validate() error {
 	}
 	if c.WebUI.DistDir == "" {
 		return fmt.Errorf("webui.dist_dir is required")
+	}
+	if c.Capture.Dir == "" {
+		return fmt.Errorf("capture.dir is required")
 	}
 	pathPrefix, err := NormalizeWebUIPathPrefix(c.WebUI.PathPrefix)
 	if err != nil {
@@ -146,6 +159,7 @@ func (c *Config) resolveRelativePaths(baseDir string) {
 		c.Database.Path = resolveRelativePath(baseDir, c.Database.Path)
 	}
 	c.WebUI.DistDir = resolveRelativePath(baseDir, c.WebUI.DistDir)
+	c.Capture.Dir = resolveRelativePath(baseDir, c.Capture.Dir)
 }
 
 func resolveRelativePath(baseDir, value string) string {

@@ -6,10 +6,12 @@ import (
 	"errors"
 	"io"
 	"net"
+	"sync"
 	"testing"
 	"time"
 
 	"github.com/zightch/frp/frps/pkg/ratepolicy"
+	"github.com/zightch/frp/frps/pkg/tap"
 )
 
 func TestCopyTCPRawConnSplitsPayloadByLimiterBurst(t *testing.T) {
@@ -26,7 +28,7 @@ func TestCopyTCPRawConnSplitsPayloadByLimiterBurst(t *testing.T) {
 	}
 	stream := &publicStream{}
 
-	if err := copyTCPRawConn(dst, src, context.Background(), limiter, stream); err != nil {
+	if err := copyTCPRawConn(dst, src, context.Background(), limiter, stream, tap.ToBackend); err != nil {
 		t.Fatalf("copy tcp raw conn: %v", err)
 	}
 	if got := dst.writes.String(); got != "payload" {
@@ -54,7 +56,7 @@ func TestCopyTCPRawConnUsesFastPathWithoutLimiter(t *testing.T) {
 	dst := &fakeRelayConn{supportCloseWrite: true}
 	stream := &publicStream{}
 
-	if err := copyTCPRawConn(dst, src, context.Background(), nil, stream); err != nil {
+	if err := copyTCPRawConn(dst, src, context.Background(), nil, stream, tap.ToBackend); err != nil {
 		t.Fatalf("copy tcp raw conn: %v", err)
 	}
 	if got := dst.writes.String(); got != "payload" {
@@ -92,7 +94,7 @@ func TestCopyTCPRawConnReturnsOnLimiterCancel(t *testing.T) {
 		},
 	}
 
-	err := copyTCPRawConn(dst, src, ctx, limiter, &publicStream{})
+	err := copyTCPRawConn(dst, src, ctx, limiter, &publicStream{}, tap.ToBackend)
 	if !errors.Is(err, context.Canceled) {
 		t.Fatalf("expected context canceled, got %v", err)
 	}
@@ -111,12 +113,61 @@ func TestCopyTCPRawConnClosesConnWhenHalfCloseUnsupported(t *testing.T) {
 	}
 	dst := &fakeRelayConnNoCloseWrite{}
 
-	if err := copyTCPRawConn(dst, src, context.Background(), nil, &publicStream{}); err != nil {
+	if err := copyTCPRawConn(dst, src, context.Background(), nil, &publicStream{}, tap.ToBackend); err != nil {
 		t.Fatalf("copy tcp raw conn: %v", err)
 	}
 	if dst.closeCalls != 1 {
 		t.Fatalf("expected dst close fallback, got %d", dst.closeCalls)
 	}
+}
+
+func TestCopyTCPRawConnCountsBytesAndFeedsCaptureSink(t *testing.T) {
+	src := &fakeRelayConn{
+		reads:   [][]byte{[]byte("payload")},
+		readErr: io.EOF,
+	}
+	dst := &fakeRelayConn{supportCloseWrite: true}
+	stream := &publicStream{}
+	sink := &recordingTapSink{}
+	stream.Captures.Attach(sink)
+
+	if err := copyTCPRawConn(dst, src, context.Background(), nil, stream, tap.ToBackend); err != nil {
+		t.Fatalf("copy tcp raw conn: %v", err)
+	}
+
+	if got := stream.BytesToBackend.Load(); got != int64(len("payload")) {
+		t.Fatalf("unexpected to-backend byte count: %d", got)
+	}
+	if got := stream.BytesToClient.Load(); got != 0 {
+		t.Fatalf("unexpected to-client byte count: %d", got)
+	}
+
+	chunks, directions := sink.snapshot()
+	if len(chunks) != 1 || chunks[0] != "payload" {
+		t.Fatalf("unexpected captured chunks: %#v", chunks)
+	}
+	if len(directions) != 1 || directions[0] != tap.ToBackend {
+		t.Fatalf("unexpected captured directions: %#v", directions)
+	}
+}
+
+type recordingTapSink struct {
+	mu         sync.Mutex
+	chunks     []string
+	directions []tap.Direction
+}
+
+func (s *recordingTapSink) Write(direction tap.Direction, payload []byte) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.chunks = append(s.chunks, string(payload))
+	s.directions = append(s.directions, direction)
+}
+
+func (s *recordingTapSink) snapshot() ([]string, []tap.Direction) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return append([]string(nil), s.chunks...), append([]tap.Direction(nil), s.directions...)
 }
 
 func TestIsTCPListenerClosedRecognizesWrappedNetErrClosed(t *testing.T) {

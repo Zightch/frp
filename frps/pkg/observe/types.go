@@ -81,9 +81,33 @@ type ConnectionObservedState struct {
 	TunnelID       uint32
 	RemotePort     uint16
 	ClientAddr     string
+	LocalAddr      string
 	OpenedAtMs     uint64
 	LastActiveAtMs uint64
 	IdleTimeoutMs  uint32
+	BytesToBackend int64
+	BytesToClient  int64
+}
+
+// RuntimeSessionObservedState is one logged-in group session as read by the
+// diagnostics sampler. It carries no configuration projection.
+type RuntimeSessionObservedState struct {
+	GroupID       int64
+	GroupName     string
+	SessionID     uint64
+	ConnectedAtMs uint64
+	RemoteAddr    string
+	EffectiveIP   string
+	TunnelCount   int
+}
+
+// RuntimeConnectionObservedState is one runtime read of every proxied
+// connection. The diagnostics service derives rates from it once per second.
+type RuntimeConnectionObservedState struct {
+	CapturedAtMs uint64
+	GroupSlots   map[int64]uint64
+	Sessions     []RuntimeSessionObservedState
+	Connections  []ConnectionObservedState
 }
 
 type ServerObservedState struct {

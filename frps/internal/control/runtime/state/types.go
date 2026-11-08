@@ -16,6 +16,7 @@ import (
 	"github.com/zightch/frp/frps/internal/system"
 	"github.com/zightch/frp/frps/pkg/protocol"
 	"github.com/zightch/frp/frps/pkg/observe"
+	"github.com/zightch/frp/frps/pkg/tap"
 	"github.com/zightch/frp/frps/pkg/transport"
 )
 
@@ -66,6 +67,7 @@ type RuntimeState struct {
 
 type ConcreteSessionState struct {
 	ID                  uint64
+	ConnectedAtMs       uint64
 	NextServerRequestID atomic.Uint32
 	NextStreamID        atomic.Uint32
 	ReadTimeout         time.Duration
@@ -112,6 +114,11 @@ type ObservedListener struct {
 	Port     uint16
 }
 
+const (
+	ConnectionKindTCP = "tcp_stream"
+	ConnectionKindUDP = "udp_session"
+)
+
 type ObservedConnection struct {
 	ConnectionID   uint32
 	Kind           string
@@ -119,9 +126,12 @@ type ObservedConnection struct {
 	TunnelID       uint32
 	RemotePort     uint16
 	ClientAddr     string
+	LocalAddr      string
 	OpenedAtMs     uint64
 	LastActiveAtMs uint64
 	IdleTimeoutMs  uint32
+	BytesToBackend int64
+	BytesToClient  int64
 }
 
 type ObservedState struct {
@@ -144,6 +154,9 @@ type Stream struct {
 	OpenedAtMs       uint64
 	OpenRequestID    uint32
 	LastActiveUnixMs atomic.Int64
+	BytesToBackend   atomic.Int64
+	BytesToClient    atomic.Int64
+	Captures         tap.Holder
 	Ready            chan error
 	ReadyOnce        sync.Once
 	CloseOnce        sync.Once
@@ -161,6 +174,9 @@ type UDPSession struct {
 	IdleTimeout      time.Duration
 	LastActiveUnixMs atomic.Int64
 	ActiveTransfers  atomic.Int32
+	BytesToBackend   atomic.Int64
+	BytesToClient    atomic.Int64
+	Captures         tap.Holder
 }
 
 func mergeObservedGroupRuntime(current GroupRuntime, desired GroupRuntime, snapshot ConfigSnapshot, effectiveIP string) GroupRuntime {
@@ -267,13 +283,16 @@ func (s *Stream) ObservedConnection(streamID uint32) ObservedConnection {
 	}
 	return ObservedConnection{
 		ConnectionID:   streamID,
-		Kind:           "tcp_stream",
+		Kind:           ConnectionKindTCP,
 		Protocol:       "tcp",
 		TunnelID:       s.Tunnel.TunnelID,
 		RemotePort:     s.RemotePort,
 		ClientAddr:     SockAddrString(s.ClientAddr),
+		LocalAddr:      netAddrString(s.Conn),
 		OpenedAtMs:     s.OpenedAtMs,
 		LastActiveAtMs: NonNegativeUnixMilli(s.LastActiveUnixMs.Load()),
+		BytesToBackend: s.BytesToBackend.Load(),
+		BytesToClient:  s.BytesToClient.Load(),
 	}
 }
 
@@ -317,15 +336,32 @@ func (s *UDPSession) ObservedConnection() ObservedConnection {
 	}
 	return ObservedConnection{
 		ConnectionID:   s.SessionID,
-		Kind:           "udp_session",
+		Kind:           ConnectionKindUDP,
 		Protocol:       "udp",
 		TunnelID:       s.TunnelID,
 		RemotePort:     s.RemotePort,
 		ClientAddr:     SockAddrString(s.ClientAddr),
+		LocalAddr:      udpListenerAddrString(s.Listener),
 		OpenedAtMs:     s.OpenedAtMs,
 		LastActiveAtMs: NonNegativeUnixMilli(s.LastActiveUnixMs.Load()),
 		IdleTimeoutMs:  uint32(s.IdleTimeout / time.Millisecond),
+		BytesToBackend: s.BytesToBackend.Load(),
+		BytesToClient:  s.BytesToClient.Load(),
 	}
+}
+
+func netAddrString(conn net.Conn) string {
+	if conn == nil || conn.LocalAddr() == nil {
+		return ""
+	}
+	return conn.LocalAddr().String()
+}
+
+func udpListenerAddrString(listener interface{ LocalAddr() net.Addr }) string {
+	if listener == nil || listener.LocalAddr() == nil {
+		return ""
+	}
+	return listener.LocalAddr().String()
 }
 
 func SockAddrString(addr protocol.SockAddr) string {
@@ -1063,10 +1099,11 @@ func (s *ConcreteSessionState) RefreshPendingConfig(group GroupRuntime, snapshot
 
 func NewConcreteSessionState(id uint64, group GroupRuntime, snapshot ConfigSnapshot, readTimeout time.Duration) *ConcreteSessionState {
 	session := &ConcreteSessionState{
-		ID:           id,
-		ReadTimeout:  readTimeout,
-		DesiredGroup: group,
-		Group:        group,
+		ID:            id,
+		ConnectedAtMs: uint64(time.Now().UTC().UnixMilli()),
+		ReadTimeout:   readTimeout,
+		DesiredGroup:  group,
+		Group:         group,
 	}
 	session.DesiredGroup.Snapshot = snapshot
 	session.Group.Snapshot = snapshot

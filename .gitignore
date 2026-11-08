@@ -19,6 +19,8 @@ docs/tmp/*
 **/.coverage
 **/htmlcov/
 **/*.sqlite
+**/*.pcap
+**/*.pcap.gz
 **/build/
 
 frps/data/

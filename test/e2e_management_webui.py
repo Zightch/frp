@@ -378,6 +378,57 @@ def main() -> int:
         assert_equal(updated_tunnel_item.get("name"), "e2e-tunnel-renamed", "updated tunnel name")
         assert_equal(updated_tunnel_item.get("enabled"), False, "updated tunnel enabled flag")
 
+        stage = "validate diagnostics api"
+        print(f"[stage] {stage}")
+        diagnostics_system = request_json(
+            opener,
+            "GET",
+            f"{api_base_url}/diagnostics/system",
+            expected_status=200,
+        )
+        assert_equal(isinstance(diagnostics_system.get("cpu_percent"), (int, float)), True, "diagnostics cpu percent")
+        assert_equal(isinstance(diagnostics_system.get("interfaces"), list), True, "diagnostics interfaces")
+        assert_equal(len(diagnostics_system.get("interfaces") or []) > 0, True, "diagnostics interface count")
+        assert_equal(isinstance(diagnostics_system.get("history"), list), True, "diagnostics history")
+
+        diagnostics_groups = request_json(
+            opener,
+            "GET",
+            f"{api_base_url}/diagnostics/groups",
+            expected_status=200,
+        )
+        diagnostics_group_items = require_list(diagnostics_groups, "items")
+        assert_equal(len(diagnostics_group_items), 1, "diagnostics group count")
+        diagnostics_group = diagnostics_group_items[0]
+        assert_equal(int(diagnostics_group["group_id"]), created_group_id, "diagnostics group id")
+        assert_equal(diagnostics_group.get("online"), False, "diagnostics group online state")
+
+        diagnostics_connections = request_json(
+            opener,
+            "GET",
+            f"{api_base_url}/diagnostics/groups/{created_group_id}/connections",
+            expected_status=200,
+        )
+        diagnostics_tunnels = require_list(diagnostics_connections, "tunnels")
+        assert_equal(len(diagnostics_tunnels), 1, "diagnostics tunnel count")
+        assert_equal(require_list(diagnostics_connections, "connections"), [], "diagnostics connections")
+
+        diagnostics_captures = request_json(
+            opener,
+            "GET",
+            f"{api_base_url}/diagnostics/captures",
+            expected_status=200,
+        )
+        assert_equal(require_list(diagnostics_captures, "items"), [], "diagnostics captures")
+
+        missing_connection_capture = request_json(
+            opener,
+            "POST",
+            f"{api_base_url}/diagnostics/connections/{created_group_id}-tcp_stream-999/captures",
+            expected_status=409,
+        )
+        assert_equal(isinstance(missing_connection_capture.get("error"), str), True, "diagnostics capture error")
+
         stage = "delete tunnel and proxy group"
         print(f"[stage] {stage}")
         deleted_tunnel = request_json(

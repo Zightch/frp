@@ -54,6 +54,11 @@ const routes: RouteRecordRaw[] = [
         component: () => import('@/views/CertificateAssetsView.vue')
       },
       {
+        path: 'diagnostics',
+        name: 'Diagnostics',
+        component: () => import('@/views/DiagnosticsView.vue')
+      },
+      {
         path: 'settings',
         component: () => import('@/views/SettingsView.vue'),
         children: [

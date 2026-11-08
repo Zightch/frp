@@ -17,13 +17,14 @@ type ObservedConnection = controlruntimestate.ObservedConnection
 type ObservedState = controlruntimestate.ObservedState
 
 type SessionSnapshot struct {
-	GroupID      int64
-	SessionID    uint64
-	Conn         net.Conn
-	Config       ObservedConfigState
-	RecoveryMode observe.RecoveryMode
-	State        controlsession.SessionState
-	Runtime      ObservedState
+	GroupID       int64
+	SessionID     uint64
+	ConnectedAtMs uint64
+	Conn          net.Conn
+	Config        ObservedConfigState
+	RecoveryMode  observe.RecoveryMode
+	State         controlsession.SessionState
+	Runtime       ObservedState
 }
 
 // RuntimeGroupSnapshot represents a snapshot of a runtime group.

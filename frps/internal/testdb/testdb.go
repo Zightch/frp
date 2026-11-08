@@ -19,6 +19,7 @@ const MySQLDSNEnv = "FRPS_TEST_MYSQL_DSN"
 var mysqlSuiteMu sync.Mutex
 
 var FRPSTableNames = []string{
+	"capture_records",
 	"timeout_settings_history",
 	"timeout_settings",
 	"certificate_asset_usages",

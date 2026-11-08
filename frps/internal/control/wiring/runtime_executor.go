@@ -149,13 +149,14 @@ func (r *runtimeExecutor) snapshot() controlruntime.SessionSnapshot {
 	configState, runtimeState := r.session.ObserveState()
 	projected := r.session.ProjectedSessionState(r.conn)
 	return controlruntime.SessionSnapshot{
-		GroupID:      r.groupID,
-		SessionID:    projected.SessionID,
-		Conn:         r.conn,
-		Config:       configState,
-		RecoveryMode: r.session.RecoveryModeValue(),
-		State:        projected,
-		Runtime:      runtimeState,
+		GroupID:       r.groupID,
+		SessionID:     projected.SessionID,
+		ConnectedAtMs: r.session.ConnectedAtMs,
+		Conn:          r.conn,
+		Config:        configState,
+		RecoveryMode:  r.session.RecoveryModeValue(),
+		State:         projected,
+		Runtime:       runtimeState,
 	}
 }
 

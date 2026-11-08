@@ -14,11 +14,13 @@ import (
 	"time"
 
 	apicertassets "github.com/zightch/frp/frps/internal/api/certassets"
+	apid "github.com/zightch/frp/frps/internal/api/diagnostics"
 	"github.com/zightch/frp/frps/internal/api/groupconfig"
 	apiratepolicy "github.com/zightch/frp/frps/internal/api/ratepolicy"
 	apisettings "github.com/zightch/frp/frps/internal/api/settings"
 	authn "github.com/zightch/frp/frps/internal/auth"
 	"github.com/zightch/frp/frps/internal/config"
+	"github.com/zightch/frp/frps/internal/diagnostics"
 	"github.com/zightch/frp/frps/internal/settings/timeouts"
 	"github.com/zightch/frp/frps/internal/storage"
 	"github.com/zightch/frp/frps/internal/system"
@@ -38,6 +40,7 @@ type Options struct {
 	WebUIPathPrefix   string
 	ControlTLSRuntime ControlTLSRuntime
 	TimeoutSettings   *timeouts.Service
+	Diagnostics       *diagnostics.Service
 }
 
 type GroupRuntimeRefresher interface {
@@ -156,6 +159,10 @@ func NewServer(options Options, logger *slog.Logger, version string) (*Server, e
 		Service: options.TimeoutSettings,
 	})
 	apisettings.NewTimeoutsHandler(timeoutSettingsService, srv.requireManagementSession).RegisterRoutes(apiMux)
+
+	if options.Diagnostics != nil {
+		apid.NewHandler(options.Diagnostics, srv.requireManagementSession).RegisterRoutes(apiMux)
+	}
 
 	srv.handler = srv.loggingMiddleware(newAPIWebUIHandler(apiMux, srv.webui, webuiPathPrefix))
 
@@ -529,7 +536,11 @@ func (s *Server) loggingMiddleware(next http.Handler) http.Handler {
 		recorder := &statusRecorder{ResponseWriter: writer, status: http.StatusOK}
 		next.ServeHTTP(recorder, request)
 
-		s.logger.Info(
+		log := s.logger.Info
+		if isDiagnosticsPoll(request) {
+			log = s.logger.Debug
+		}
+		log(
 			"management api request completed",
 			"method", request.Method,
 			"path", request.URL.Path,
@@ -538,6 +549,18 @@ func (s *Server) loggingMiddleware(next http.Handler) http.Handler {
 			"duration", time.Since(start),
 		)
 	})
+}
+
+// isDiagnosticsPoll reports whether the request is one of the one second
+// diagnostics reads, which would otherwise fill the info log.
+func isDiagnosticsPoll(request *http.Request) bool {
+	if request == nil || request.Method != http.MethodGet {
+		return false
+	}
+	return request.URL.Path == "/api/v1/diagnostics/system" ||
+		request.URL.Path == "/api/v1/diagnostics/groups" ||
+		request.URL.Path == "/api/v1/diagnostics/captures" ||
+		strings.HasPrefix(request.URL.Path, "/api/v1/diagnostics/groups/")
 }
 
 type statusRecorder struct {

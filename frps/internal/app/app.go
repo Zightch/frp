@@ -11,6 +11,7 @@ import (
 	"github.com/zightch/frp/frps/internal/certassets"
 	"github.com/zightch/frp/frps/internal/config"
 	"github.com/zightch/frp/frps/internal/control"
+	"github.com/zightch/frp/frps/internal/diagnostics"
 	"github.com/zightch/frp/frps/internal/settings/entrycerts"
 	"github.com/zightch/frp/frps/internal/settings/timeouts"
 	"github.com/zightch/frp/frps/internal/storage"
@@ -24,6 +25,7 @@ type App struct {
 	api            *api.Server
 	auth           *auth.Manager
 	control        *control.Server
+	diagnostics    *diagnostics.Service
 	network        *system.NetworkSnapshotService
 	store          *storage.SQL
 	certs          *certassets.Runtime
@@ -81,6 +83,12 @@ func (a *App) Run(parent context.Context) error {
 		a.logger.With("subsystem", "control"),
 		a.version,
 	)
+	a.diagnostics = diagnostics.NewService(diagnostics.Options{
+		Runtime:    a.control,
+		Store:      a.store,
+		CaptureDir: a.config.Capture.Dir,
+		Logger:     a.logger.With("subsystem", "diagnostics"),
+	})
 	apiServer, err := api.NewServer(
 		api.Options{
 			Addr:              a.config.ManagementListenAddr,
@@ -94,6 +102,7 @@ func (a *App) Run(parent context.Context) error {
 			WebUIPathPrefix:   a.config.WebUI.PathPrefix,
 			ControlTLSRuntime: a.control,
 			TimeoutSettings:   a.timeoutService,
+			Diagnostics:       a.diagnostics,
 		},
 		a.logger.With("subsystem", "api"),
 		a.version,
@@ -118,6 +127,14 @@ func (a *App) Run(parent context.Context) error {
 	errCh := make(chan error, 2)
 
 	go a.runCertificateRefresh(ctx)
+
+	if err := a.diagnostics.Start(ctx); err != nil {
+		_ = a.closeLocalNetwork(context.Background())
+		a.closeCertificateAssets()
+		a.closeDatabase()
+		a.closeAuth()
+		return fmt.Errorf("init diagnostics: %w", err)
+	}
 
 	go func() {
 		if err := a.api.ListenAndServe(); err != nil {
@@ -163,6 +180,12 @@ func (a *App) shutdown() error {
 	if a.api != nil {
 		if err := a.api.Shutdown(shutdownCtx); err != nil {
 			errs = append(errs, fmt.Errorf("shutdown management api: %w", err))
+		}
+	}
+
+	if a.diagnostics != nil {
+		if err := a.diagnostics.Shutdown(shutdownCtx); err != nil && !errors.Is(err, context.Canceled) {
+			errs = append(errs, fmt.Errorf("shutdown diagnostics: %w", err))
 		}
 	}
 

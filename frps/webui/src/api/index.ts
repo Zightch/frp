@@ -20,8 +20,6 @@ export interface LocalIP {
   standard: string
 }
 
-export type TunnelTLSMode = 'off' | 'tls' | 'mtls'
-
 export interface Tunnel {
   id: number
   group_id: number
@@ -34,16 +32,6 @@ export interface Tunnel {
   local_host: string
   local_start: number
   local_end: number
-  listen_tls_mode: TunnelTLSMode
-  listen_tls_load_system_ca: boolean
-  listen_tls_server_cert_asset_id?: number
-  listen_tls_client_ca_asset_ids?: number[]
-  backend_tls_mode: TunnelTLSMode
-  backend_tls_server_name?: string
-  backend_tls_load_system_ca: boolean
-  backend_tls_insecure_skip_verify: boolean
-  backend_tls_client_cert_asset_id?: number
-  backend_tls_ca_asset_ids?: number[]
   enabled: boolean
   status: string
   status_reason?: string
@@ -61,16 +49,6 @@ export interface TunnelPayload {
   local_host: string
   local_start: number
   local_end: number
-  listen_tls_mode: TunnelTLSMode
-  listen_tls_load_system_ca?: boolean
-  listen_tls_server_cert_asset_id?: number
-  listen_tls_client_ca_asset_ids?: number[]
-  backend_tls_mode: TunnelTLSMode
-  backend_tls_server_name?: string
-  backend_tls_load_system_ca?: boolean
-  backend_tls_insecure_skip_verify?: boolean
-  backend_tls_client_cert_asset_id?: number
-  backend_tls_ca_asset_ids?: number[]
   enabled: boolean
 }
 
@@ -282,12 +260,10 @@ export const localIPsApi = {
 
 export interface TunnelCreateResult {
   item: Tunnel
-  warnings?: string[]
 }
 
 export interface TunnelUpdateResult {
   item: Tunnel
-  warnings?: string[]
 }
 
 export const tunnelsApi = {
@@ -875,5 +851,172 @@ export const bindableTunnelsApi = {
       })
 
     return { data: { items } }
+  }
+}
+
+// --- Diagnostics API ---
+
+export interface DiagnosticsSample {
+  at_ms: number
+  cpu_percent: number
+  memory_percent: number
+  network_rx_bps: number
+  network_tx_bps: number
+  frps_to_backend_bps: number
+  frps_to_client_bps: number
+}
+
+export interface DiagnosticsInterface {
+  name: string
+  rx_bps: number
+  tx_bps: number
+  rx_bytes: number
+  tx_bytes: number
+}
+
+export interface DiagnosticsSystem {
+  sampled_at_ms: number
+  cpu_percent: number
+  memory_used_bytes: number
+  memory_total_bytes: number
+  memory_percent: number
+  network_rx_bps: number
+  network_tx_bps: number
+  frps_to_backend_bps: number
+  frps_to_client_bps: number
+  interfaces: DiagnosticsInterface[]
+  history: DiagnosticsSample[]
+}
+
+export interface DiagnosticsGroup {
+  group_id: number
+  name: string
+  enabled: boolean
+  online: boolean
+  session_id: number
+  connected_at_ms: number
+  remote_addr: string
+  effective_ip: string
+  tunnel_count: number
+  connection_count: number
+  to_backend_bps: number
+  to_client_bps: number
+}
+
+export interface DiagnosticsTunnel {
+  tunnel_id: number
+  name: string
+  protocol: string
+  remote_start: number
+  remote_end: number
+  connection_count: number
+  to_backend_bps: number
+  to_client_bps: number
+}
+
+export interface DiagnosticsConnection {
+  key: string
+  kind: string
+  connection_id: number
+  tunnel_id: number
+  tunnel_name: string
+  target_addr: string
+  client_addr: string
+  opened_at_ms: number
+  last_active_at_ms: number
+  duration_ms: number
+  to_backend_bps: number
+  to_client_bps: number
+  bytes_to_backend: number
+  bytes_to_client: number
+}
+
+export interface DiagnosticsGroupConnections {
+  group_id: number
+  name: string
+  online: boolean
+  tunnels: DiagnosticsTunnel[]
+  connections: DiagnosticsConnection[]
+}
+
+export type DiagnosticsCaptureStatus = 'active' | 'stopped' | 'interrupted' | 'failed'
+
+export interface DiagnosticsCapture {
+  id: number
+  group_id: number
+  group_name: string
+  tunnel_id: number
+  tunnel_name: string
+  protocol: string
+  connection_kind: string
+  connection_id: number
+  client_addr: string
+  format: string
+  status: DiagnosticsCaptureStatus
+  file_name: string
+  packet_count: number
+  byte_count: number
+  error: string
+  started_at_ms: number
+  stopped_at_ms: number
+}
+
+export const diagnosticsApi = {
+  system: () => request<DiagnosticsSystem>('/diagnostics/system'),
+
+  groups: () => request<{ items: DiagnosticsGroup[] }>('/diagnostics/groups'),
+
+  groupConnections: (groupId: number) =>
+    request<DiagnosticsGroupConnections>(`/diagnostics/groups/${groupId}/connections`),
+
+  closeConnection: (key: string) =>
+    request<{ closed: boolean }>(`/diagnostics/connections/${encodeURIComponent(key)}/close`, {
+      method: 'POST'
+    }),
+
+  startCapture: (key: string) =>
+    request<{ item: DiagnosticsCapture }>(`/diagnostics/connections/${encodeURIComponent(key)}/captures`, {
+      method: 'POST'
+    }),
+
+  captures: () => request<{ items: DiagnosticsCapture[] }>('/diagnostics/captures'),
+
+  stopCapture: (id: number) =>
+    request<{ item: DiagnosticsCapture }>(`/diagnostics/captures/${id}/stop`, { method: 'POST' }),
+
+  deleteCapture: (id: number) =>
+    request<{ deleted: boolean }>(`/diagnostics/captures/${id}`, { method: 'DELETE' }),
+
+  downloadCapture: async (id: number): Promise<{ data?: true; error?: string }> => {
+    try {
+      const response = await fetch(`${API_BASE}/diagnostics/captures/${id}/download`, {
+        credentials: 'include'
+      })
+
+      if (!response.ok) {
+        const contentType = response.headers.get('content-type') || ''
+        if (contentType.includes('application/json')) {
+          const payload = await response.json().catch(() => null) as { error?: string } | null
+          return { error: payload?.error || response.statusText || '下载失败' }
+        }
+        return { error: response.statusText || '下载失败' }
+      }
+
+      const blob = await response.blob()
+      const fileName = parseContentDispositionFileName(response.headers.get('content-disposition')) || 'capture.pcap.gz'
+
+      const url = URL.createObjectURL(blob)
+      const link = document.createElement('a')
+      link.href = url
+      link.download = fileName
+      document.body.appendChild(link)
+      link.click()
+      document.body.removeChild(link)
+      URL.revokeObjectURL(url)
+
+      return { data: true }
+    } catch (err) {
+      return { error: String(err) }
+    }
   }
 }

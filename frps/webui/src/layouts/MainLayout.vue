@@ -67,6 +67,10 @@ function handleMenuSelect() {
             <el-icon><Key /></el-icon>
             <span>证书资产</span>
           </el-menu-item>
+          <el-menu-item index="/diagnostics">
+            <el-icon><Monitor /></el-icon>
+            <span>运行诊断</span>
+          </el-menu-item>
           <el-menu-item index="/settings/entry-certificates">
             <el-icon><Setting /></el-icon>
             <span>系统设置</span>
@@ -97,6 +101,10 @@ function handleMenuSelect() {
           <el-menu-item index="/certificate-assets">
             <el-icon><Key /></el-icon>
             <span>证书资产</span>
+          </el-menu-item>
+          <el-menu-item index="/diagnostics">
+            <el-icon><Monitor /></el-icon>
+            <span>运行诊断</span>
           </el-menu-item>
           <el-menu-item index="/settings/entry-certificates">
             <el-icon><Setting /></el-icon>

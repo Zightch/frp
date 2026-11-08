@@ -13,6 +13,7 @@ import (
 	controlruntimestate "github.com/zightch/frp/frps/internal/control/runtime/state"
 	"github.com/zightch/frp/frps/pkg/protocol"
 	"github.com/zightch/frp/frps/pkg/ratepolicy"
+	"github.com/zightch/frp/frps/pkg/tap"
 )
 
 type Session = controlruntimestate.UDPSession
@@ -138,6 +139,10 @@ func (h Handler) HandlePublicDatagram(serve ServeContext, listener UDPListener, 
 	if forwardOp.Created && serve.Logger != nil {
 		serve.Logger.Info("udp session opened", "session_id", forwardOp.UDPSession.SessionID, "tunnel_id", serve.Tunnel.TunnelID, "client_addr", clientAddr.String())
 	}
+	forwardOp.UDPSession.BytesToBackend.Add(int64(len(payload)))
+	if captures := forwardOp.UDPSession.Captures.Current(); !captures.Empty() {
+		captures.Write(tap.ToBackend, payload)
+	}
 	return nil
 }
 
@@ -181,6 +186,10 @@ func (h Handler) HandleUDPData(writer FrameWriter, session SessionState, frame p
 			return SendUDPClose(writer, frame.StreamID, protocol.CloseReasonWriteError, err.Error())
 		}
 		return nil
+	}
+	udpSession.BytesToClient.Add(int64(len(frame.Body)))
+	if captures := udpSession.Captures.Current(); !captures.Empty() {
+		captures.Write(tap.ToClient, frame.Body)
 	}
 	udpSession.Touch(h.now())
 	return nil

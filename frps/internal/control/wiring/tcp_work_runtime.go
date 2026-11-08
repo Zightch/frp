@@ -11,6 +11,7 @@ import (
 
 	"github.com/zightch/frp/frps/pkg/protocol"
 	"github.com/zightch/frp/frps/pkg/ratepolicy"
+	"github.com/zightch/frp/frps/pkg/tap"
 )
 
 func (s *Server) serveTunnelListenerOverTCPWork(serve tunnelRuntimeServeContext, listener net.Listener) {
@@ -104,10 +105,10 @@ func (s *Server) relayPublicTCPOverWorkConn(session *sessionState, streamID uint
 
 	errCh := make(chan error, 2)
 	go func() {
-		errCh <- copyTCPRawConn(workConn, stream.Conn, limitCtx, limiters.Downlink, stream)
+		errCh <- copyTCPRawConn(workConn, stream.Conn, limitCtx, limiters.Downlink, stream, tap.ToBackend)
 	}()
 	go func() {
-		errCh <- copyTCPRawConn(stream.Conn, workConn, limitCtx, limiters.Uplink, stream)
+		errCh <- copyTCPRawConn(stream.Conn, workConn, limitCtx, limiters.Uplink, stream, tap.ToClient)
 	}()
 
 	firstErr := <-errCh
@@ -130,9 +131,10 @@ func streamRateLimitForTCPWork(session *sessionState, streamID uint32) (context.
 	return limitCtx, limiters
 }
 
-func copyTCPRawConn(dst net.Conn, src net.Conn, limitCtx context.Context, limiter ratepolicy.Limiter, stream *publicStream) error {
+func copyTCPRawConn(dst net.Conn, src net.Conn, limitCtx context.Context, limiter ratepolicy.Limiter, stream *publicStream, direction tap.Direction) error {
+	observed := &observedReader{reader: src, stream: stream, direction: direction}
 	if limiter == nil {
-		return copyTCPRawConnFast(dst, src, stream)
+		return copyTCPRawConnFast(dst, observed, stream)
 	}
 
 	if limitCtx == nil {
@@ -141,11 +143,11 @@ func copyTCPRawConn(dst net.Conn, src net.Conn, limitCtx context.Context, limite
 
 	buffer := make([]byte, ratepolicy.ChunkSize(limiter, protocol.MaxDataBodyLen))
 	for {
-		n, err := src.Read(buffer)
+		n, err := observed.Read(buffer)
 		if n > 0 {
 			payload := buffer[:n]
 			writeErr := ratepolicy.WritePayload(limitCtx, limiter, protocol.MaxDataBodyLen, payload, func(chunk []byte) error {
-				return writeConnFullTouch(dst, chunk, stream)
+				return writeConnFull(dst, chunk)
 			})
 			if writeErr != nil {
 				return writeErr
@@ -166,11 +168,8 @@ func copyTCPRawConn(dst net.Conn, src net.Conn, limitCtx context.Context, limite
 	}
 }
 
-func copyTCPRawConnFast(dst net.Conn, src net.Conn, stream *publicStream) error {
-	written, err := copyTCPFast(dst, src)
-	if written > 0 && stream != nil {
-		stream.Touch(time.Now().UTC())
-	}
+func copyTCPRawConnFast(dst net.Conn, src io.Reader, stream *publicStream) error {
+	_, err := copyTCPFast(dst, src)
 	if err != nil {
 		return err
 	}
@@ -182,19 +181,44 @@ func copyTCPRawConnFast(dst net.Conn, src net.Conn, stream *publicStream) error 
 	return nil
 }
 
-func copyTCPFast(dst net.Conn, src net.Conn) (int64, error) {
+func copyTCPFast(dst net.Conn, src io.Reader) (int64, error) {
 	if readerFrom, ok := dst.(io.ReaderFrom); ok {
 		return readerFrom.ReadFrom(src)
 	}
 	return io.Copy(dst, src)
 }
 
-func writeConnFullTouch(conn net.Conn, payload []byte, stream *publicStream) error {
+// observedReader counts bytes per direction and forwards payload copies to the
+// sinks attached to the stream. Touch is driven by reads so both directions and
+// the rate-limited path share the same idle bookkeeping.
+type observedReader struct {
+	reader    io.Reader
+	stream    *publicStream
+	direction tap.Direction
+}
+
+func (r *observedReader) Read(payload []byte) (int, error) {
+	n, err := r.reader.Read(payload)
+	if n <= 0 || r.stream == nil {
+		return n, err
+	}
+
+	r.stream.Touch(time.Now().UTC())
+	switch r.direction {
+	case tap.ToBackend:
+		r.stream.BytesToBackend.Add(int64(n))
+	case tap.ToClient:
+		r.stream.BytesToClient.Add(int64(n))
+	}
+	if captures := r.stream.Captures.Current(); !captures.Empty() {
+		captures.Write(r.direction, payload[:n])
+	}
+	return n, err
+}
+
+func writeConnFull(conn net.Conn, payload []byte) error {
 	for len(payload) > 0 {
 		n, err := conn.Write(payload)
-		if n > 0 && stream != nil {
-			stream.Touch(time.Now().UTC())
-		}
 		if err != nil {
 			return err
 		}
