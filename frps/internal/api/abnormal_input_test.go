@@ -156,43 +156,6 @@ func TestCreateTunnelRejectsInvalidInputMatrix(t *testing.T) {
 			wantStatus:  http.StatusConflict,
 			wantMessage: "tunnel name already exists in the selected proxy group",
 		},
-		{
-			name: "listen tls on tcp range tunnel",
-			body: map[string]any{
-				"group_id":        groupID,
-				"name":            "range-listen-tls",
-				"protocol":        "tcp",
-				"remote_type":     "range",
-				"remote_start":    20020,
-				"remote_end":      20021,
-				"local_host":      "127.0.0.1",
-				"local_start":     8100,
-				"local_end":       8101,
-				"listen_tls_mode": "tls",
-				"enabled":         true,
-			},
-			wantStatus:  http.StatusBadRequest,
-			wantMessage: "tunnel tls is only supported for single-port tcp tunnels",
-		},
-		{
-			name: "backend tls on udp tunnel",
-			body: map[string]any{
-				"group_id":                         groupID,
-				"name":                             "udp-backend-tls",
-				"protocol":                         "udp",
-				"remote_type":                      "single",
-				"remote_start":                     20022,
-				"remote_end":                       20022,
-				"local_host":                       "127.0.0.1",
-				"local_start":                      8102,
-				"local_end":                        8102,
-				"backend_tls_mode":                 "tls",
-				"backend_tls_insecure_skip_verify": true,
-				"enabled":                          true,
-			},
-			wantStatus:  http.StatusBadRequest,
-			wantMessage: "tunnel tls is only supported for single-port tcp tunnels",
-		},
 	}
 
 	for _, tc := range cases {
@@ -211,6 +174,85 @@ func TestCreateTunnelRejectsInvalidInputMatrix(t *testing.T) {
 				t.Fatalf("unexpected error message: %#v", response.JSON)
 			}
 		})
+	}
+}
+
+func TestCreateTunnelIgnoresRemovedTunnelTLSFields(t *testing.T) {
+	store := newTestStore(t)
+	manager := newTestAuthManager(t, true)
+
+	server, err := NewServer(
+		Options{
+			Addr: "127.0.0.1:7080",
+			Store: store,
+			Network: staticSnapshotReader{
+				snapshot: system.Snapshot{
+					AvailableIPs: []system.IPAddress{
+						{Addr: "127.0.0.1", Family: system.FamilyIPv4},
+					},
+				},
+			},
+			Auth: manager,
+		},
+		slog.New(slog.NewTextHandler(io.Discard, nil)),
+		"test",
+	)
+	if err != nil {
+		t.Fatalf("new server: %v", err)
+	}
+
+	sessionCookie := authenticatedManagementCookie(t, manager)
+	group := performRequest(
+		t,
+		server.Handler(),
+		http.MethodPost,
+		"/api/v1/proxy-groups",
+		map[string]any{
+			"name":         "group-a",
+			"effective_ip": "127.0.0.1",
+		},
+		http.StatusCreated,
+		sessionCookie,
+	)
+	groupID := int64(group.JSON["item"].(map[string]any)["id"].(float64))
+
+	response := performRequest(
+		t,
+		server.Handler(),
+		http.MethodPost,
+		"/api/v1/tunnels",
+		map[string]any{
+			"group_id":                         groupID,
+			"name":                             "legacy-tls-fields",
+			"protocol":                         "tcp",
+			"remote_type":                      "single",
+			"remote_start":                     20030,
+			"remote_end":                       20030,
+			"local_host":                       "127.0.0.1",
+			"local_start":                      8130,
+			"local_end":                        8130,
+			"enabled":                          true,
+			"listen_tls_mode":                  "mtls",
+			"listen_tls_load_system_ca":        true,
+			"backend_tls_mode":                 "tls",
+			"backend_tls_server_name":          "backend.internal",
+			"backend_tls_insecure_skip_verify": true,
+		},
+		http.StatusCreated,
+		sessionCookie,
+	)
+
+	item, _ := response.JSON["item"].(map[string]any)
+	if item == nil {
+		t.Fatalf("expected created tunnel item: %#v", response.JSON)
+	}
+	for _, field := range []string{"listen_tls_mode", "backend_tls_mode", "warnings"} {
+		if _, ok := item[field]; ok {
+			t.Fatalf("expected %q to be absent from tunnel response: %#v", field, item)
+		}
+	}
+	if _, ok := response.JSON["warnings"]; ok {
+		t.Fatalf("expected warnings to be absent from tunnel create response: %#v", response.JSON)
 	}
 }
 

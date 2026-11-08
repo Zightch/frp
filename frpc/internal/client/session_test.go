@@ -6,24 +6,17 @@ import (
 	"github.com/zightch/frp/frps/pkg/protocol"
 )
 
-func TestSameTunnelExecutionDetectsTunnelNameAndTLSChanges(t *testing.T) {
+func TestSameTunnelExecutionDetectsExecutionChanges(t *testing.T) {
 	base := protocol.TunnelEntry{
-		TunnelName:                   "web",
-		TunnelID:                     7,
-		Protocol:                     protocol.ProtocolTCP,
-		TunnelFlags:                  protocol.TunnelFlagEnabled,
-		ListenTLSMode:                protocol.TunnelTLSModeTLS,
-		RemoteStart:                  20000,
-		RemoteEnd:                    20000,
-		LocalHost:                    mustHost(t, "127.0.0.1"),
-		LocalStart:                   8080,
-		LocalEnd:                     8080,
-		BackendTLSMode:               protocol.TunnelTLSModeTLS,
-		BackendTLSLoadSystemCA:       true,
-		BackendTLSServerName:         "backend.internal",
-		BackendTLSClientCertPEM:      "",
-		BackendTLSClientKeyPEM:       "",
-		BackendTLSInsecureSkipVerify: false,
+		TunnelName:  "web",
+		TunnelID:    7,
+		Protocol:    protocol.ProtocolTCP,
+		TunnelFlags: protocol.TunnelFlagEnabled,
+		RemoteStart: 20000,
+		RemoteEnd:   20000,
+		LocalHost:   mustHost(t, "127.0.0.1"),
+		LocalStart:  8080,
+		LocalEnd:    8080,
 	}
 
 	same := base
@@ -37,15 +30,16 @@ func TestSameTunnelExecutionDetectsTunnelNameAndTLSChanges(t *testing.T) {
 		t.Fatal("expected tunnel name change to invalidate execution equality")
 	}
 
-	listenTLSChanged := base
-	listenTLSChanged.ListenTLSMode = protocol.TunnelTLSModeMTLS
-	if sameTunnelExecution(base, listenTLSChanged) {
-		t.Fatal("expected listen tls change to invalidate execution equality")
+	retargeted := base
+	retargeted.LocalHost = mustHost(t, "127.0.0.2")
+	if sameTunnelExecution(base, retargeted) {
+		t.Fatal("expected local host change to invalidate execution equality")
 	}
 
-	tlsChanged := base
-	tlsChanged.BackendTLSInsecureSkipVerify = true
-	if sameTunnelExecution(base, tlsChanged) {
-		t.Fatal("expected backend tls change to invalidate execution equality")
+	reported := base
+	reported.RemoteStart = 20001
+	reported.RemoteEnd = 20001
+	if sameTunnelExecution(base, reported) {
+		t.Fatal("expected remote port change to invalidate execution equality")
 	}
 }

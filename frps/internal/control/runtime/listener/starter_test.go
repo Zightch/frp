@@ -1,8 +1,6 @@
 package listener
 
 import (
-	"context"
-	"crypto/tls"
 	"errors"
 	"testing"
 
@@ -244,17 +242,9 @@ func TestStarterClosesStartedUDPListenersOnLaterResolveFailure(t *testing.T) {
 	}
 }
 
-func TestStarterLoadsTCPListenerTLSBeforeBind(t *testing.T) {
+func TestStarterBindsTCPListenerBeforeReportingFailure(t *testing.T) {
 	factory := bindtest.NewScriptedListenerFactory()
-	starter := NewStarter(StarterOptions{
-		Factory: factory,
-		TLSLoader: func(_ context.Context, tunnelID uint32) (*tls.Config, error) {
-			if tunnelID != 7 {
-				t.Fatalf("unexpected tunnel id: %d", tunnelID)
-			}
-			return nil, errors.New("tls config failed")
-		},
-	})
+	starter := NewStarter(StarterOptions{Factory: factory})
 
 	tunnel := protocol.TunnelEntry{
 		TunnelID:    7,
@@ -264,10 +254,11 @@ func TestStarterLoadsTCPListenerTLSBeforeBind(t *testing.T) {
 		RemoteEnd:   7000,
 	}
 
-	if _, err := starter.StartTunnelListeners(NewTunnelRuntimeStartContext(1, 2, tunnel, "127.0.0.1")); err == nil {
-		t.Fatal("expected tls config failure")
+	if _, err := starter.StartTunnelListeners(NewTunnelRuntimeStartContext(1, 2, tunnel, "127.0.0.1")); err != nil {
+		t.Fatalf("start tunnel listener: %v", err)
 	}
-	if calls := factory.Calls(); len(calls) != 0 {
-		t.Fatalf("expected no bind before tls config success, got %#v", calls)
+	calls := factory.Calls()
+	if len(calls) != 1 || calls[0].Bind.Key.Port != 7000 {
+		t.Fatalf("expected one tcp bind on port 7000, got %#v", calls)
 	}
 }

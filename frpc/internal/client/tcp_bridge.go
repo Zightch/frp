@@ -28,13 +28,17 @@ func (c *Client) prepareLocalTCPStream(state *sessionState, open protocol.Stream
 		return protocol.TunnelEntry{}, nil, protocol.ErrorCodeStreamTunnelNotFound, fmt.Errorf("tunnel %d not found", open.TunnelID)
 	}
 
-	localConn, err := dialTunnelBackend(tunnel, target)
+	localConn, err := dialTunnelBackend(target)
 	if err != nil {
 		c.logBackendDialFailure(tunnel, target, err)
 		return tunnel, nil, protocol.ErrorCodeStreamLocalDialFailed, err
 	}
 	c.clearBackendDialFailure(tunnel, target)
 	return tunnel, &localStream{conn: localConn}, 0, nil
+}
+
+func dialTunnelBackend(target string) (net.Conn, error) {
+	return net.DialTimeout("tcp", target, defaultDialTimeout)
 }
 
 func (c *Client) replyStreamOpened(conn net.Conn, state *sessionState, frame protocol.Frame, opened protocol.StreamOpened) error {

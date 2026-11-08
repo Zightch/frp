@@ -147,15 +147,12 @@ func (h *Handler) handleTunnels(writer http.ResponseWriter, request *http.Reques
 			return
 		}
 
-		result, err := service.CreateTunnel(request.Context(), payload)
+		item, err := service.CreateTunnel(request.Context(), payload)
 		if err != nil {
 			httpx.WriteError(writer, err)
 			return
 		}
-		httpx.WriteJSON(writer, http.StatusCreated, map[string]any{
-			"item":     result.Item,
-			"warnings": result.Warnings,
-		})
+		httpx.WriteJSON(writer, http.StatusCreated, map[string]any{"item": item})
 	default:
 		httpx.WriteMethodNotAllowed(writer)
 	}
@@ -189,15 +186,12 @@ func (h *Handler) handleTunnelResource(writer http.ResponseWriter, request *http
 			return
 		}
 
-		result, err := service.UpdateTunnel(request.Context(), id, payload)
+		item, err := service.UpdateTunnel(request.Context(), id, payload)
 		if err != nil {
 			httpx.WriteError(writer, err)
 			return
 		}
-		httpx.WriteJSON(writer, http.StatusOK, map[string]any{
-			"item":     result.Item,
-			"warnings": result.Warnings,
-		})
+		httpx.WriteJSON(writer, http.StatusOK, map[string]any{"item": item})
 	case http.MethodDelete:
 		if err := service.DeleteTunnel(request.Context(), id); err != nil {
 			httpx.WriteError(writer, err)

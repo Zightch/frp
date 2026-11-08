@@ -4,13 +4,9 @@ import { ElMessage, ElMessageBox } from 'element-plus'
 import type { FormInstance } from 'element-plus'
 import {
   authApi,
-  certificateUsagesApi,
-  certificateAssetsApi,
   proxyGroupsApi as groupConfigApi,
   tunnelsApi,
   localIPsApi,
-  type CertificateUsage,
-  type CertificateAsset,
   type ProxyGroup,
   type Tunnel,
   type TunnelPayload,
@@ -23,13 +19,7 @@ import {
   createTunnelFormRules,
   formatLocalAddr,
   formatRemotePort,
-  getCAAssetOptions,
-  getCertificateName,
-  getServerCertificateOptions,
-  handleTunnelProtocolChange,
   handleTunnelRemoteTypeChange,
-  supportsTunnelTLS,
-  validateTLSFields,
   validateTunnelPortFields,
   type TunnelFormModel
 } from './tunnel-form'
@@ -47,10 +37,7 @@ export function useGroupConfigView() {
   const groups = ref<ProxyGroup[]>([])
   const tunnels = ref<Tunnel[]>([])
   const localIPs = ref<LocalIP[]>([])
-  const certificateUsages = ref<CertificateUsage[]>([])
-  const certificateAssets = ref<CertificateAsset[]>([])
   const localIPsLoading = ref(false)
-  const certificateAssetsLoading = ref(false)
   const selectedGroupId = ref<number | null>(null)
   const loading = ref(false)
   const error = ref('')
@@ -105,21 +92,6 @@ export function useGroupConfigView() {
       : []
   )
 
-  const frpcTLSUsage = computed(() =>
-    certificateUsages.value.find(item => item.usage_type === 'frpc_tls') || null
-  )
-
-  const tunnelFormSupportsTLS = computed(() => supportsTunnelTLS(tunnelForm.value))
-
-  const backendTLSWarning = computed(() => {
-    if (!selectedGroup.value) return null
-    if (!tunnelFormSupportsTLS.value) return null
-    if (frpcTLSUsage.value?.status === 'enabled' || frpcTLSUsage.value?.status === 'warning') return null
-    if (tunnelForm.value.backend_tls_mode === 'off') return null
-    if (!tunnelForm.value.backend_tls_client_cert_asset_id && tunnelForm.value.backend_tls_ca_asset_ids.length === 0) return null
-    return '当前控制端口未启用 TLS，backend TLS 证书或 CA 会通过明文控制连接下发给 frpc，建议在证书资产中启用 frpc_tls。'
-  })
-
   // Lifecycle
   onMounted(async () => {
     const authResult = await authApi.state()
@@ -149,16 +121,13 @@ export function useGroupConfigView() {
   async function loadData() {
     loading.value = true
     localIPsLoading.value = true
-    certificateAssetsLoading.value = true
     error.value = ''
 
     try {
-      const [groupsResult, tunnelsResult, ipsResult, certificateUsagesResult, certificateAssetsResult] = await Promise.all([
+      const [groupsResult, tunnelsResult, ipsResult] = await Promise.all([
         groupConfigApi.list(),
         tunnelsApi.list(),
-        localIPsApi.list(),
-        certificateUsagesApi.list(),
-        certificateAssetsApi.list()
+        localIPsApi.list()
       ])
 
       if (groupsResult.error) {
@@ -180,34 +149,14 @@ export function useGroupConfigView() {
       tunnels.value = tunnelsResult.data?.items || []
       localIPs.value = ipsResult.data?.items || []
 
-      const warnings: string[] = []
-      if (certificateUsagesResult.error) {
-        certificateUsages.value = []
-        warnings.push('入口证书状态加载失败，frpc TLS 提示暂不可用')
-      } else {
-        certificateUsages.value = certificateUsagesResult.data?.items || []
-      }
-
-      if (certificateAssetsResult.error) {
-        certificateAssets.value = []
-        warnings.push('证书资产加载失败，隧道 TLS 证书选择暂不可用')
-      } else {
-        certificateAssets.value = certificateAssetsResult.data?.items || []
-      }
-
       if (!groups.value.some(group => group.id === selectedGroupId.value)) {
         selectedGroupId.value = groups.value[0]?.id ?? null
-      }
-
-      if (warnings.length > 0) {
-        ElMessage.warning(warnings.join('；'))
       }
     } catch {
       error.value = '加载数据失败'
     } finally {
       loading.value = false
       localIPsLoading.value = false
-      certificateAssetsLoading.value = false
     }
   }
 
@@ -231,32 +180,12 @@ export function useGroupConfigView() {
     return options
   }
 
-  function serverCertificateOptions(): CertificateAsset[] {
-    return getServerCertificateOptions(certificateAssets.value)
-  }
-
-  function caAssetOptions(): CertificateAsset[] {
-    return getCAAssetOptions(certificateAssets.value)
-  }
-
-  function certificateName(asset: CertificateAsset): string {
-    return getCertificateName(asset)
-  }
-
-  function handleProtocolChange() {
-    handleTunnelProtocolChange(tunnelForm, tunnelFormRef)
-  }
-
   function handleRemoteTypeChange() {
     handleTunnelRemoteTypeChange(tunnelForm, tunnelFormRef)
   }
 
   function validatePortFields() {
     validateTunnelPortFields(tunnelForm, tunnelFormRef)
-  }
-
-  function validateTLS() {
-    validateTLSFields(tunnelFormRef)
   }
 
   // Group selection
@@ -401,19 +330,6 @@ export function useGroupConfigView() {
       local_host: tunnel.local_host,
       local_start: tunnel.local_start,
       local_end: tunnel.local_end,
-      // Listen TLS
-      listen_tls_mode: tunnel.listen_tls_mode,
-      listen_tls_load_system_ca: tunnel.listen_tls_load_system_ca,
-      listen_tls_server_cert_asset_id: tunnel.listen_tls_server_cert_asset_id ?? null,
-      listen_tls_client_ca_asset_ids: tunnel.listen_tls_client_ca_asset_ids ?? [],
-      // Backend TLS
-      backend_tls_mode: tunnel.backend_tls_mode,
-      backend_tls_server_name: tunnel.backend_tls_server_name ?? '',
-      backend_tls_load_system_ca: tunnel.backend_tls_load_system_ca,
-      backend_tls_insecure_skip_verify: tunnel.backend_tls_insecure_skip_verify,
-      backend_tls_client_cert_asset_id: tunnel.backend_tls_client_cert_asset_id ?? null,
-      backend_tls_ca_asset_ids: tunnel.backend_tls_ca_asset_ids ?? [],
-      // Common
       enabled: tunnel.enabled
     }
     tunnelDrawerVisible.value = true
@@ -438,11 +354,7 @@ export function useGroupConfigView() {
           ElMessage.error(result.error)
           return
         }
-        if (result.data?.warnings && result.data.warnings.length > 0) {
-          ElMessage.warning(result.data.warnings.join('；'))
-        } else {
-          ElMessage.success('隧道创建成功')
-        }
+        ElMessage.success('隧道创建成功')
       } else {
         if (!editingTunnelId.value || !editingTunnelGroupId.value) return
         const result = await tunnelsApi.update(
@@ -453,11 +365,7 @@ export function useGroupConfigView() {
           ElMessage.error(result.error)
           return
         }
-        if (result.data?.warnings && result.data.warnings.length > 0) {
-          ElMessage.warning(result.data.warnings.join('；'))
-        } else {
-          ElMessage.success('隧道更新成功')
-        }
+        ElMessage.success('隧道更新成功')
       }
 
       tunnelDrawerVisible.value = false
@@ -582,7 +490,6 @@ export function useGroupConfigView() {
     error,
     isMobile,
     localIPsLoading,
-    certificateAssetsLoading,
     // group dialog
     groupDialogVisible,
     groupDialogMode,
@@ -602,8 +509,6 @@ export function useGroupConfigView() {
     tunnelSubmitting,
     tunnelForm,
     tunnelFormRules,
-    tunnelFormSupportsTLS,
-    backendTLSWarning,
     // helpers used by template / mobile view
     loadData,
     effectiveIPOptions,
@@ -611,14 +516,8 @@ export function useGroupConfigView() {
     handleGroupRowClick,
     formatRemotePort,
     formatLocalAddr,
-    supportsTunnelTLS,
-    getServerCertificateOptions: serverCertificateOptions,
-    getCAAssetOptions: caAssetOptions,
-    getCertificateName: certificateName,
-    handleTunnelProtocolChange: handleProtocolChange,
     handleTunnelRemoteTypeChange: handleRemoteTypeChange,
     validateTunnelPortFields: validatePortFields,
-    validateTLSFields: validateTLS,
     // CRUD
     openCreateGroupDialog,
     openEditGroupDialog,

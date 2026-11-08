@@ -9,7 +9,6 @@ import (
 	"time"
 
 	controldomainruntime "github.com/zightch/frp/frps/internal/control/domain/runtime"
-	"github.com/zightch/frp/frps/internal/settings/entrycerts"
 	"github.com/zightch/frp/frps/internal/storage"
 	"github.com/zightch/frp/frps/internal/system"
 	"github.com/zightch/frp/frps/pkg/protocol"
@@ -19,14 +18,12 @@ import (
 const schemaTimestampLayout = "2006-01-02 15:04:05.000000"
 
 type SQLRepository struct {
-	store      *storage.SQL
-	entryCerts *entrycerts.Service
+	store *storage.SQL
 }
 
 func NewSQLRepository(store *storage.SQL) *SQLRepository {
 	return &SQLRepository{
-		store:      store,
-		entryCerts: entrycerts.NewService(store, entrycerts.ServiceOptions{}),
+		store: store,
 	}
 }
 
@@ -36,19 +33,6 @@ func decodeTunnelProtocol(value string) (uint8, error) {
 		return 0, fmt.Errorf("unsupported tunnel protocol %q", value)
 	}
 	return proto, nil
-}
-
-func decodeTunnelTLSMode(value string) (uint8, error) {
-	switch strings.ToLower(strings.TrimSpace(value)) {
-	case "", "off":
-		return protocol.TunnelTLSModeOff, nil
-	case "tls":
-		return protocol.TunnelTLSModeTLS, nil
-	case "mtls":
-		return protocol.TunnelTLSModeMTLS, nil
-	default:
-		return 0, fmt.Errorf("unsupported tunnel tls mode %q", value)
-	}
 }
 
 func decodeTunnelRatePolicyMode(value string) (uint8, error) {

@@ -360,9 +360,8 @@ VALUES (?, ?, ?, ?, ?, ?, ?, ?)
 		`
 INSERT INTO tunnels (
 	id, group_id, name, protocol, remote_type, remote_start, remote_end, local_host, local_start, local_end,
-	backend_tls_mode, backend_tls_server_name, backend_tls_load_system_ca, backend_tls_insecure_skip_verify,
 	enabled, created_at, updated_at
-) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
 `,
 		7,
 		1,
@@ -374,10 +373,6 @@ INSERT INTO tunnels (
 		"127.0.0.1",
 		22,
 		22,
-		"off",
-		"",
-		0,
-		0,
 		1,
 		updatedAt,
 		updatedAt,

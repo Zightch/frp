@@ -119,13 +119,11 @@ func (c *Client) logConfigApplied(push protocol.ConfigPush, summary configReload
 
 func tunnelReadySummary(tunnel protocol.TunnelEntry) string {
 	return fmt.Sprintf(
-		"隧道[%s] 已启动 %s %s -> %s tls:listen=%s,backend=%s",
+		"隧道[%s] 已启动 %s %s -> %s",
 		tunnelDisplayName(tunnel),
 		protocolName(tunnel.Protocol),
 		portSpan(tunnel.RemoteStart, tunnel.RemoteEnd),
 		localTargetSummary(tunnel),
-		tlsModeLabel(tunnel.ListenTLSMode),
-		tlsModeLabel(tunnel.BackendTLSMode),
 	)
 }
 
@@ -150,15 +148,4 @@ func portSpan(start, end uint16) string {
 		return strconv.Itoa(int(start))
 	}
 	return strconv.Itoa(int(start)) + "-" + strconv.Itoa(int(end))
-}
-
-func tlsModeLabel(mode uint8) string {
-	switch mode {
-	case protocol.TunnelTLSModeTLS:
-		return "tls"
-	case protocol.TunnelTLSModeMTLS:
-		return "mtls"
-	default:
-		return "off"
-	}
 }

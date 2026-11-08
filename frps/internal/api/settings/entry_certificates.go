@@ -282,7 +282,7 @@ func (s *Service) RevalidateGlobalUsages(ctx context.Context) error {
 	defer s.mu.Unlock()
 
 	errs := make([]error, 0, 2)
-	for _, usageType := range entrycerts.GlobalUsageTypes() {
+	for _, usageType := range entrycerts.AllUsageTypes() {
 		if _, err := s.applyUsageSet(ctx, usageType); err != nil {
 			errs = append(errs, err)
 		}
@@ -361,7 +361,7 @@ func parseUsagePath(path string) (parsedPath, error) {
 	}
 
 	usageType := entrycerts.NormalizeUsageType(segments[0])
-	if !entrycerts.IsGlobalUsageType(usageType) {
+	if usageType == "" {
 		return parsedPath{}, &httpx.Error{Status: http.StatusNotFound, Message: "resource not found"}
 	}
 

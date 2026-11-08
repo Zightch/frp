@@ -17,7 +17,6 @@ const {
   error,
   isMobile,
   localIPsLoading,
-  certificateAssetsLoading,
   groupDialogVisible,
   groupDialogMode,
   groupFormRef,
@@ -34,22 +33,14 @@ const {
   tunnelSubmitting,
   tunnelForm,
   tunnelFormRules,
-  tunnelFormSupportsTLS,
-  backendTLSWarning,
   loadData,
   effectiveIPOptions,
   getGroupRowClass,
   handleGroupRowClick,
   formatRemotePort,
   formatLocalAddr,
-  supportsTunnelTLS,
-  getServerCertificateOptions,
-  getCAAssetOptions,
-  getCertificateName,
-  handleTunnelProtocolChange,
   handleTunnelRemoteTypeChange,
   validateTunnelPortFields,
-  validateTLSFields,
   openCreateGroupDialog,
   openEditGroupDialog,
   submitGroupForm,
@@ -227,24 +218,6 @@ const {
                     {{ formatLocalAddr(row) }}
                   </template>
                 </el-table-column>
-                <el-table-column label="TLS" width="80" align="center">
-                  <template #default="{ row }">
-                    <template v-if="supportsTunnelTLS(row) && (row.listen_tls_mode !== 'off' || row.backend_tls_mode !== 'off')">
-                      <el-tooltip placement="top">
-                        <template #content>
-                          <div v-if="row.listen_tls_mode !== 'off'">
-                            监听: {{ row.listen_tls_mode === 'mtls' ? 'mTLS' : 'TLS' }}
-                          </div>
-                          <div v-if="row.backend_tls_mode !== 'off'">
-                            后端: {{ row.backend_tls_mode === 'mtls' ? 'mTLS' : 'TLS' }}
-                          </div>
-                        </template>
-                        <el-tag type="success" size="small">启用</el-tag>
-                      </el-tooltip>
-                    </template>
-                    <el-tag v-else type="info" size="small">禁用</el-tag>
-                  </template>
-                </el-table-column>
                 <el-table-column label="状态" width="80" align="center">
                   <template #default="{ row }">
                     <el-tooltip
@@ -285,7 +258,6 @@ const {
       :loading="loading"
       :format-remote-port="formatRemotePort"
       :format-local-addr="formatLocalAddr"
-      :supports-t-l-s-for-tunnel="supportsTunnelTLS"
       @refresh="loadData"
       @select-group="selectedGroupId = $event"
       @create-group="openCreateGroupDialog"
@@ -400,7 +372,7 @@ const {
           <el-input v-model="tunnelForm.name" placeholder="请输入隧道名称" />
         </el-form-item>
         <el-form-item label="协议" prop="protocol">
-          <el-select v-model="tunnelForm.protocol" class="full-width" @change="handleTunnelProtocolChange">
+          <el-select v-model="tunnelForm.protocol" class="full-width">
             <el-option label="TCP" value="tcp" />
             <el-option label="UDP" value="udp" />
           </el-select>
@@ -465,132 +437,6 @@ const {
         <el-form-item label="启用" prop="enabled">
           <el-switch v-model="tunnelForm.enabled" />
         </el-form-item>
-
-        <!-- TLS Configuration (single-port TCP only) -->
-        <template v-if="tunnelFormSupportsTLS">
-          <el-divider content-position="left">监听 TLS</el-divider>
-          <el-form-item label="模式" prop="listen_tls_mode">
-            <el-select v-model="tunnelForm.listen_tls_mode" class="full-width" @change="validateTLSFields">
-              <el-option label="禁用" value="off" />
-              <el-option label="TLS（服务端认证）" value="tls" />
-              <el-option label="mTLS（双向认证）" value="mtls" />
-            </el-select>
-          </el-form-item>
-          <template v-if="tunnelForm.listen_tls_mode !== 'off'">
-            <el-form-item label="服务端证书" prop="listen_tls_server_cert_asset_id">
-              <el-select
-                v-model="tunnelForm.listen_tls_server_cert_asset_id"
-                class="full-width"
-                placeholder="选择服务端证书"
-                :loading="certificateAssetsLoading"
-                clearable
-                @change="validateTLSFields"
-              >
-                <el-option
-                  v-for="cert in getServerCertificateOptions()"
-                  :key="cert.id"
-                  :label="getCertificateName(cert)"
-                  :value="cert.id"
-                />
-              </el-select>
-            </el-form-item>
-          </template>
-          <template v-if="tunnelForm.listen_tls_mode === 'mtls'">
-            <el-form-item label="加载系统 CA">
-              <el-switch v-model="tunnelForm.listen_tls_load_system_ca" @change="validateTLSFields" />
-            </el-form-item>
-            <el-form-item label="客户端 CA 池">
-              <el-select
-                v-model="tunnelForm.listen_tls_client_ca_asset_ids"
-                class="full-width"
-                placeholder="选择客户端 CA（可多选）"
-                :loading="certificateAssetsLoading"
-                multiple
-                clearable
-                @change="validateTLSFields"
-              >
-                <el-option
-                  v-for="ca in getCAAssetOptions()"
-                  :key="ca.id"
-                  :label="getCertificateName(ca)"
-                  :value="ca.id"
-                />
-              </el-select>
-            </el-form-item>
-          </template>
-
-          <el-divider content-position="left">后端 TLS</el-divider>
-          <el-form-item label="模式" prop="backend_tls_mode">
-            <el-select v-model="tunnelForm.backend_tls_mode" class="full-width" @change="validateTLSFields">
-              <el-option label="禁用" value="off" />
-              <el-option label="TLS（后端认证）" value="tls" />
-              <el-option label="mTLS（双向认证）" value="mtls" />
-            </el-select>
-          </el-form-item>
-          <template v-if="tunnelForm.backend_tls_mode !== 'off'">
-            <el-form-item label="服务器名称">
-              <el-input
-                v-model="tunnelForm.backend_tls_server_name"
-                placeholder="用于验证后端证书（可选）"
-              />
-            </el-form-item>
-            <el-form-item label="跳过验证">
-              <el-switch v-model="tunnelForm.backend_tls_insecure_skip_verify" @change="validateTLSFields" />
-            </el-form-item>
-            <template v-if="!tunnelForm.backend_tls_insecure_skip_verify">
-              <el-form-item label="加载系统 CA">
-                <el-switch v-model="tunnelForm.backend_tls_load_system_ca" @change="validateTLSFields" />
-              </el-form-item>
-              <el-form-item label="自定义 CA 池">
-                <el-select
-                  v-model="tunnelForm.backend_tls_ca_asset_ids"
-                  class="full-width"
-                  placeholder="选择后端 CA（可多选）"
-                  :loading="certificateAssetsLoading"
-                  multiple
-                  clearable
-                  @change="validateTLSFields"
-                >
-                  <el-option
-                    v-for="ca in getCAAssetOptions()"
-                    :key="ca.id"
-                    :label="getCertificateName(ca)"
-                    :value="ca.id"
-                  />
-                </el-select>
-              </el-form-item>
-            </template>
-          </template>
-          <template v-if="tunnelForm.backend_tls_mode === 'mtls'">
-            <el-form-item label="客户端证书" prop="backend_tls_client_cert_asset_id">
-              <el-select
-                v-model="tunnelForm.backend_tls_client_cert_asset_id"
-                class="full-width"
-                placeholder="选择客户端证书"
-                :loading="certificateAssetsLoading"
-                clearable
-                @change="validateTLSFields"
-              >
-                <el-option
-                  v-for="cert in getServerCertificateOptions()"
-                  :key="cert.id"
-                  :label="getCertificateName(cert)"
-                  :value="cert.id"
-                />
-              </el-select>
-            </el-form-item>
-          </template>
-
-          <el-alert
-            v-if="backendTLSWarning"
-            type="warning"
-            :closable="false"
-            show-icon
-            class="tls-warning-alert"
-          >
-            {{ backendTLSWarning }}
-          </el-alert>
-        </template>
       </el-form>
       <template #footer>
         <el-button @click="tunnelDrawerVisible = false">取消</el-button>
@@ -690,9 +536,6 @@ const {
   margin: 0 0 var(--spacing-md) 0;
 }
 .key-warning {
-  margin-top: var(--spacing-md);
-}
-.tls-warning-alert {
   margin-top: var(--spacing-md);
 }
 .tunnel-form {

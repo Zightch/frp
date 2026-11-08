@@ -91,14 +91,6 @@ func SameTunnelEntry(left, right protocol.TunnelEntry) bool {
 		left.LocalStart == right.LocalStart &&
 		left.LocalEnd == right.LocalEnd &&
 		left.Revision == right.Revision &&
-		left.ListenTLSMode == right.ListenTLSMode &&
-		left.BackendTLSMode == right.BackendTLSMode &&
-		left.BackendTLSLoadSystemCA == right.BackendTLSLoadSystemCA &&
-		left.BackendTLSInsecureSkipVerify == right.BackendTLSInsecureSkipVerify &&
-		left.BackendTLSServerName == right.BackendTLSServerName &&
-		left.BackendTLSCAPEM == right.BackendTLSCAPEM &&
-		left.BackendTLSClientCertPEM == right.BackendTLSClientCertPEM &&
-		left.BackendTLSClientKeyPEM == right.BackendTLSClientKeyPEM &&
 		SameTunnelRatePolicy(left.RatePolicy, right.RatePolicy)
 }
 

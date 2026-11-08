@@ -220,7 +220,7 @@ func (s *Service) activeEntryCertificateConflicts(ctx context.Context, assetIDs 
 		return nil, nil
 	}
 
-	usages, err := entrycerts.ListUsagesWithConn(ctx, s.store)
+	usages, err := entrycerts.ListUsages(ctx, s.store)
 	if err != nil {
 		return nil, mapEntryCertificateError(err)
 	}
@@ -232,7 +232,7 @@ func (s *Service) activeEntryCertificateConflicts(ctx context.Context, assetIDs 
 
 	conflicts := make([]entryCertificateView, 0)
 	for _, usage := range usages {
-		if usage.TargetType != entrycerts.TargetTypeGlobal || usage.AssetID <= 0 {
+		if usage.AssetID <= 0 {
 			continue
 		}
 		if _, ok := seen[usage.AssetID]; !ok {

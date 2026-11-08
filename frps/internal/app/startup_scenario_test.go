@@ -515,10 +515,8 @@ func bindGlobalEntryCertificateUsage(t *testing.T, dbPath string, usageType stri
 
 	nowText := time.Now().UTC().Format("2006-01-02 15:04:05.000000")
 	if _, err := store.Exec(
-		`INSERT INTO certificate_asset_usages (target_type, usage_type, target_id, asset_id, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?)`,
-		"global",
+		`INSERT INTO certificate_asset_usages (usage_type, asset_id, created_at, updated_at) VALUES (?, ?, ?, ?)`,
 		usageType,
-		0,
 		assetID,
 		nowText,
 		nowText,

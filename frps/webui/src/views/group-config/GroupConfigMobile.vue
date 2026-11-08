@@ -17,7 +17,6 @@ defineProps<{
   loading: boolean
   formatRemotePort: (tunnel: Tunnel) => string
   formatLocalAddr: (tunnel: Tunnel) => string
-  supportsTLSForTunnel: (tunnel: Pick<Tunnel, 'protocol' | 'remote_type'>) => boolean
 }>()
 
 const emit = defineEmits<{
@@ -83,7 +82,6 @@ const emit = defineEmits<{
               :tunnel="tunnel"
               :format-remote-port="formatRemotePort"
               :format-local-addr="formatLocalAddr"
-              :tls-supported="supportsTLSForTunnel(tunnel)"
               @edit="emit('edit-tunnel', $event)"
               @delete="emit('delete-tunnel', $event)"
             />

@@ -50,8 +50,8 @@ func (s *Service) ListSets(ctx context.Context) ([]DescribedUsageSet, error) {
 		return nil, fmt.Errorf("entry certificate service store is nil")
 	}
 
-	sets := make([]DescribedUsageSet, 0, len(GlobalUsageTypes()))
-	for _, usageType := range GlobalUsageTypes() {
+	sets := make([]DescribedUsageSet, 0, len(AllUsageTypes()))
+	for _, usageType := range AllUsageTypes() {
 		set, _, err := s.describeSet(ctx, usageType)
 		if err != nil {
 			return nil, err
@@ -74,7 +74,7 @@ func (s *Service) ResolveSet(ctx context.Context, usageType UsageType) (Resolved
 }
 
 func (s *Service) describeSet(ctx context.Context, usageType UsageType) (DescribedUsageSet, ResolvedCertificateSet, error) {
-	usages, err := ListGlobalUsagesByType(ctx, s.store, usageType)
+	usages, err := ListUsagesByType(ctx, s.store, usageType)
 	if err != nil {
 		return DescribedUsageSet{}, ResolvedCertificateSet{}, err
 	}
@@ -148,14 +148,11 @@ func (s *Service) AddBinding(ctx context.Context, usageType UsageType, assetID i
 	if s == nil || s.store == nil {
 		return Usage{}, fmt.Errorf("entry certificate service store is nil")
 	}
-	if !IsGlobalUsageType(usageType) {
-		return Usage{}, fmt.Errorf("usage %q does not accept entry certificate bindings", usageType)
-	}
 	if _, err := s.Resolve(ctx, usageType, assetID); err != nil {
 		return Usage{}, err
 	}
 
-	usages, err := ListGlobalUsagesByType(ctx, s.store, usageType)
+	usages, err := ListUsagesByType(ctx, s.store, usageType)
 	if err != nil {
 		return Usage{}, err
 	}
@@ -165,7 +162,7 @@ func (s *Service) AddBinding(ctx context.Context, usageType UsageType, assetID i
 		}
 	}
 
-	return InsertGlobalUsage(ctx, s.store, usageType, assetID, s.now())
+	return InsertUsage(ctx, s.store, usageType, assetID, s.now())
 }
 
 // RemoveBinding removes one certificate binding. It reports whether a row was deleted.
@@ -173,7 +170,7 @@ func (s *Service) RemoveBinding(ctx context.Context, usageType UsageType, assetI
 	if s == nil || s.store == nil {
 		return false, fmt.Errorf("entry certificate service store is nil")
 	}
-	return DeleteGlobalUsageByAsset(ctx, s.store, usageType, assetID)
+	return DeleteUsageByAsset(ctx, s.store, usageType, assetID)
 }
 
 // RemoveAllBindings removes every certificate bound to a global usage.
@@ -207,85 +204,6 @@ func (s *Service) Resolve(ctx context.Context, usageType UsageType, assetID int6
 	}
 	binding.UsageType = usageType
 	return binding, nil
-}
-
-func (s *Service) ResolveCertificateAsset(ctx context.Context, assetID int64) (ResolvedBinding, error) {
-	if s == nil || s.store == nil {
-		return ResolvedBinding{}, fmt.Errorf("entry certificate service store is nil")
-	}
-	prepared, describedByID, err := s.loadPreparedStateForAssetIDs(ctx, []int64{assetID})
-	if err != nil {
-		return ResolvedBinding{}, err
-	}
-	return s.resolveCertificateAssetFromState(assetID, prepared, describedByID)
-}
-
-func (s *Service) ResolveCAPoolAssets(ctx context.Context, assetIDs []int64) (ResolvedCAPool, error) {
-	if s == nil || s.store == nil {
-		return ResolvedCAPool{}, fmt.Errorf("entry certificate service store is nil")
-	}
-	prepared, describedByID, err := s.loadPreparedStateForAssetIDs(ctx, assetIDs)
-	if err != nil {
-		return ResolvedCAPool{}, err
-	}
-	return s.resolveCAPoolAssetsFromState(assetIDs, prepared, describedByID)
-}
-
-func (s *Service) ListTargetUsages(ctx context.Context, targetType TargetType, targetID int64) ([]Usage, error) {
-	if s == nil || s.store == nil {
-		return nil, fmt.Errorf("entry certificate service store is nil")
-	}
-	return ListUsagesByTarget(ctx, s.store, targetType, targetID)
-}
-
-func (s *Service) ReplaceTargetUsages(ctx context.Context, targetType TargetType, targetID int64, usageType UsageType, assetIDs []int64) error {
-	if s == nil || s.store == nil {
-		return fmt.Errorf("entry certificate service store is nil")
-	}
-	return ReplaceTargetUsages(ctx, s.store, targetType, targetID, usageType, assetIDs, s.now())
-}
-
-func (s *Service) ResolveTargetCertificate(ctx context.Context, targetType TargetType, targetID int64, usageType UsageType) (ResolvedBinding, bool, error) {
-	if s == nil || s.store == nil {
-		return ResolvedBinding{}, false, fmt.Errorf("entry certificate service store is nil")
-	}
-	usages, err := ListUsagesByTargetAndType(ctx, s.store, targetType, targetID, usageType)
-	if err != nil {
-		return ResolvedBinding{}, false, err
-	}
-	switch len(usages) {
-	case 0:
-		return ResolvedBinding{}, false, nil
-	case 1:
-	default:
-		return ResolvedBinding{}, false, fmt.Errorf("usage %q allows only one bound asset", usageType)
-	}
-
-	binding, err := s.Resolve(ctx, usageType, usages[0].AssetID)
-	if err != nil {
-		return ResolvedBinding{}, false, err
-	}
-	return binding, true, nil
-}
-
-func (s *Service) ResolveTargetCAPool(ctx context.Context, targetType TargetType, targetID int64, usageType UsageType) (ResolvedCAPool, error) {
-	if s == nil || s.store == nil {
-		return ResolvedCAPool{}, fmt.Errorf("entry certificate service store is nil")
-	}
-	usages, err := ListUsagesByTargetAndType(ctx, s.store, targetType, targetID, usageType)
-	if err != nil {
-		return ResolvedCAPool{}, err
-	}
-	assetIDs := make([]int64, 0, len(usages))
-	for _, usage := range usages {
-		assetIDs = append(assetIDs, usage.AssetID)
-	}
-	pool, err := s.ResolveCAPoolAssets(ctx, assetIDs)
-	if err != nil {
-		return ResolvedCAPool{}, err
-	}
-	pool.UsageType = usageType
-	return pool, nil
 }
 
 func describeBinding(usage Usage, describedByID map[int64]certassets.DescribedAsset) DescribedBinding {
@@ -350,15 +268,6 @@ func aggregateUsageStatus(bindings []DescribedBinding) string {
 func reverseBindings(bindings []DescribedBinding) {
 	for left, right := 0, len(bindings)-1; left < right; left, right = left+1, right-1 {
 		bindings[left], bindings[right] = bindings[right], bindings[left]
-	}
-}
-
-func IsGlobalUsageType(value UsageType) bool {
-	switch value {
-	case UsageTypeWebUIHTTPS, UsageTypeFrpcTLS:
-		return true
-	default:
-		return false
 	}
 }
 
@@ -446,56 +355,6 @@ func (s *Service) resolveCertificateAssetFromState(assetID int64, prepared []cer
 		KeyPEM:              target.Asset.Key,
 		TLSCertificate:      pair,
 		ResolvedChainLength: chainLength,
-	}, nil
-}
-
-func (s *Service) resolveCAPoolAssetsFromState(assetIDs []int64, prepared []certassets.PreparedAsset, describedByID map[int64]certassets.DescribedAsset) (ResolvedCAPool, error) {
-	pool := x509.NewCertPool()
-	assets := make([]certassets.DescribedAsset, 0, len(assetIDs))
-	seen := make(map[int64]struct{}, len(assetIDs))
-
-	preparedByID := make(map[int64]certassets.PreparedAsset, len(prepared))
-	for _, item := range prepared {
-		preparedByID[item.Asset.ID] = item
-	}
-
-	var builder strings.Builder
-	for _, assetID := range assetIDs {
-		if assetID <= 0 {
-			return ResolvedCAPool{}, fmt.Errorf("asset_id must be greater than zero")
-		}
-		if _, ok := seen[assetID]; ok {
-			continue
-		}
-		seen[assetID] = struct{}{}
-
-		target, ok := preparedByID[assetID]
-		if !ok {
-			continue
-		}
-		if target.Asset.AssetType != certassets.AssetTypeCA {
-			return ResolvedCAPool{}, fmt.Errorf("bound asset must be a ca")
-		}
-		described, ok := describedByID[assetID]
-		if !ok {
-			return ResolvedCAPool{}, fmt.Errorf("described asset %d not found", assetID)
-		}
-		assets = append(assets, described)
-
-		pemText := normalizePEMText(target.Asset.CRT)
-		if pemText == "" {
-			continue
-		}
-		builder.WriteString(pemText)
-		if !pool.AppendCertsFromPEM([]byte(pemText)) {
-			return ResolvedCAPool{}, fmt.Errorf("append ca certificates from asset %d", assetID)
-		}
-	}
-
-	return ResolvedCAPool{
-		Assets: assets,
-		PEM:    builder.String(),
-		Pool:   pool,
 	}, nil
 }
 
@@ -606,12 +465,7 @@ func isSelfSigned(cert *x509.Certificate) bool {
 
 func isKnownUsageType(value UsageType) bool {
 	switch value {
-	case UsageTypeWebUIHTTPS,
-		UsageTypeFrpcTLS,
-		UsageTypeTunnelListenServerCert,
-		UsageTypeTunnelListenClientCA,
-		UsageTypeTunnelBackendClientCert,
-		UsageTypeTunnelBackendCA:
+	case UsageTypeWebUIHTTPS, UsageTypeFrpcTLS:
 		return true
 	default:
 		return false

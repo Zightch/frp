@@ -13,7 +13,7 @@ import (
 )
 
 const (
-	Version   uint8 = 2
+	Version   uint8 = 3
 	HeaderLen       = 12
 )
 
@@ -84,12 +84,6 @@ const (
 const (
 	TunnelFlagEnabled uint8 = 1 << 0
 	TunnelFlagRange   uint8 = 1 << 1
-)
-
-const (
-	TunnelTLSModeOff  uint8 = 0
-	TunnelTLSModeTLS  uint8 = 1
-	TunnelTLSModeMTLS uint8 = 2
 )
 
 const (
@@ -375,25 +369,17 @@ type TunnelRatePolicy struct {
 }
 
 type TunnelEntry struct {
-	TunnelName                   string
-	TunnelID                     uint32
-	Protocol                     uint8
-	TunnelFlags                  uint8
-	ListenTLSMode                uint8
-	RemoteStart                  uint16
-	RemoteEnd                    uint16
-	LocalHost                    Host
-	LocalStart                   uint16
-	LocalEnd                     uint16
-	Revision                     uint64
-	BackendTLSMode               uint8
-	BackendTLSLoadSystemCA       bool
-	BackendTLSInsecureSkipVerify bool
-	BackendTLSServerName         string
-	BackendTLSCAPEM              string
-	BackendTLSClientCertPEM      string
-	BackendTLSClientKeyPEM       string
-	RatePolicy                   TunnelRatePolicy
+	TunnelName  string
+	TunnelID    uint32
+	Protocol    uint8
+	TunnelFlags uint8
+	RemoteStart uint16
+	RemoteEnd   uint16
+	LocalHost   Host
+	LocalStart  uint16
+	LocalEnd    uint16
+	Revision    uint64
+	RatePolicy  TunnelRatePolicy
 }
 
 type ConfigAck struct {
@@ -978,7 +964,6 @@ func encodeTunnelEntry(enc *bodyEncoder, tunnel TunnelEntry) error {
 	enc.u32(tunnel.TunnelID)
 	enc.u8(tunnel.Protocol)
 	enc.u8(tunnel.TunnelFlags)
-	enc.u8(tunnel.ListenTLSMode)
 	enc.u8(0)
 	enc.u16(tunnel.RemoteStart)
 	enc.u16(tunnel.RemoteEnd)
@@ -988,21 +973,6 @@ func encodeTunnelEntry(enc *bodyEncoder, tunnel TunnelEntry) error {
 	enc.u16(tunnel.LocalStart)
 	enc.u16(tunnel.LocalEnd)
 	enc.u64(tunnel.Revision)
-	enc.u8(tunnel.BackendTLSMode)
-	enc.bool(tunnel.BackendTLSLoadSystemCA)
-	enc.bool(tunnel.BackendTLSInsecureSkipVerify)
-	if err := enc.shortstr(tunnel.BackendTLSServerName); err != nil {
-		return err
-	}
-	if err := enc.longstr(tunnel.BackendTLSCAPEM); err != nil {
-		return err
-	}
-	if err := enc.longstr(tunnel.BackendTLSClientCertPEM); err != nil {
-		return err
-	}
-	if err := enc.longstr(tunnel.BackendTLSClientKeyPEM); err != nil {
-		return err
-	}
 	return nil
 }
 
@@ -1019,9 +989,6 @@ func decodeTunnelEntry(dec *bodyDecoder) (TunnelEntry, error) {
 		return tunnel, err
 	}
 	if tunnel.TunnelFlags, err = dec.u8(); err != nil {
-		return tunnel, err
-	}
-	if tunnel.ListenTLSMode, err = dec.u8(); err != nil {
 		return tunnel, err
 	}
 	reserved, err := dec.u8()
@@ -1047,27 +1014,6 @@ func decodeTunnelEntry(dec *bodyDecoder) (TunnelEntry, error) {
 		return tunnel, err
 	}
 	if tunnel.Revision, err = dec.u64(); err != nil {
-		return tunnel, err
-	}
-	if tunnel.BackendTLSMode, err = dec.u8(); err != nil {
-		return tunnel, err
-	}
-	if tunnel.BackendTLSLoadSystemCA, err = dec.bool(); err != nil {
-		return tunnel, err
-	}
-	if tunnel.BackendTLSInsecureSkipVerify, err = dec.bool(); err != nil {
-		return tunnel, err
-	}
-	if tunnel.BackendTLSServerName, err = dec.shortstr(); err != nil {
-		return tunnel, err
-	}
-	if tunnel.BackendTLSCAPEM, err = dec.longstr(); err != nil {
-		return tunnel, err
-	}
-	if tunnel.BackendTLSClientCertPEM, err = dec.longstr(); err != nil {
-		return tunnel, err
-	}
-	if tunnel.BackendTLSClientKeyPEM, err = dec.longstr(); err != nil {
 		return tunnel, err
 	}
 	return tunnel, nil

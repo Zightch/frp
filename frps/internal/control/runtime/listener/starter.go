@@ -2,7 +2,6 @@ package listener
 
 import (
 	"context"
-	"crypto/tls"
 	"fmt"
 	"net"
 
@@ -11,22 +10,17 @@ import (
 	"github.com/zightch/frp/frps/pkg/protocol"
 )
 
-type TLSConfigLoader func(ctx context.Context, tunnelID uint32) (*tls.Config, error)
-
 type Starter struct {
-	factory   controlbind.ListenerFactory
-	tlsLoader TLSConfigLoader
+	factory controlbind.ListenerFactory
 }
 
 type StarterOptions struct {
-	Factory   controlbind.ListenerFactory
-	TLSLoader TLSConfigLoader
+	Factory controlbind.ListenerFactory
 }
 
 func NewStarter(options StarterOptions) Starter {
 	return Starter{
-		factory:   options.Factory,
-		tlsLoader: options.TLSLoader,
+		factory: options.Factory,
 	}
 }
 
@@ -38,10 +32,6 @@ func (s Starter) StartTunnelListeners(opCtx TunnelListenerOperationContext) (Tun
 	started := TunnelListenerBatch{}
 	switch opCtx.Tunnel.Protocol {
 	case protocol.ProtocolTCP:
-		tlsConfig, err := s.loadTLSConfig(context.Background(), opCtx.Tunnel.TunnelID)
-		if err != nil {
-			return TunnelListenerBatch{}, opCtx.ListenerStartError(opCtx.Tunnel.RemoteStart, err)
-		}
 		started.TCPListeners = make([]net.Listener, 0, opCtx.RemotePortCount()*len(opCtx.ListenerBinds(opCtx.Tunnel.RemoteStart)))
 		started.TCPRuntimes = make([]TCPTunnelListener, 0, cap(started.TCPListeners))
 		for remotePort := int(opCtx.Tunnel.RemoteStart); remotePort <= int(opCtx.Tunnel.RemoteEnd); remotePort++ {
@@ -50,9 +40,6 @@ func (s Starter) StartTunnelListeners(opCtx TunnelListenerOperationContext) (Tun
 				if err != nil {
 					CloseStartedTunnelListeners(started.TCPListeners, started.UDPListeners)
 					return TunnelListenerBatch{}, opCtx.ListenerStartError(uint16(remotePort), err)
-				}
-				if tlsConfig != nil {
-					listener = tls.NewListener(listener, tlsConfig.Clone())
 				}
 				started.TCPListeners = append(started.TCPListeners, listener)
 				started.TCPRuntimes = append(started.TCPRuntimes, TCPTunnelListener{
@@ -89,13 +76,6 @@ func (s Starter) StartTunnelListeners(opCtx TunnelListenerOperationContext) (Tun
 		}
 	}
 	return started, nil
-}
-
-func (s Starter) loadTLSConfig(ctx context.Context, tunnelID uint32) (*tls.Config, error) {
-	if s.tlsLoader == nil {
-		return nil, nil
-	}
-	return s.tlsLoader(ctx, tunnelID)
 }
 
 func (s Starter) listenTCP(ctx context.Context, bind controlbind.ListenerBind) (net.Listener, error) {

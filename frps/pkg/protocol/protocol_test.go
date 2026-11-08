@@ -3,7 +3,6 @@ package protocol
 import (
 	"errors"
 	"net"
-	"strings"
 	"testing"
 )
 
@@ -86,6 +85,19 @@ func TestParseFrameRejectsInvalidFlags(t *testing.T) {
 	protocolErr = AsProtocolError(err)
 	if protocolErr == nil || protocolErr.Code != ErrorCodeProtocolInvalidFlags {
 		t.Fatalf("expected invalid flags error, got %v", err)
+	}
+}
+
+func TestParseFrameRejectsUnsupportedVersion(t *testing.T) {
+	wire := []byte{
+		Version - 1, byte(TypeAuthBegin), 0, 0,
+		0, 0, 0, 1,
+		0, 0, 0, 0,
+	}
+	_, err := ParseFrame(wire)
+	protocolErr := AsProtocolError(err)
+	if protocolErr == nil || protocolErr.Code != ErrorCodeProtocolInvalidVersion {
+		t.Fatalf("expected invalid version error, got %v", err)
 	}
 }
 
@@ -196,30 +208,21 @@ func TestConfigPushRoundTrip(t *testing.T) {
 		t.Fatalf("parse host: %v", err)
 	}
 
-	caPEM := "-----BEGIN CERTIFICATE-----\n" + strings.Repeat("A", 70000) + "\n-----END CERTIFICATE-----\n"
 	body, err := MarshalConfigPush(ConfigPush{
 		ConfigVersion: 12,
 		GeneratedAtMs: 34,
 		Tunnels: []TunnelEntry{
 			{
-				TunnelName:                   "backend-api",
-				TunnelID:                     1,
-				Protocol:                     ProtocolTCP,
-				TunnelFlags:                  TunnelFlagEnabled,
-				ListenTLSMode:                TunnelTLSModeTLS,
-				RemoteStart:                  20000,
-				RemoteEnd:                    20000,
-				LocalHost:                    host,
-				LocalStart:                   22,
-				LocalEnd:                     22,
-				Revision:                     5678,
-				BackendTLSMode:               TunnelTLSModeMTLS,
-				BackendTLSLoadSystemCA:       true,
-				BackendTLSInsecureSkipVerify: true,
-				BackendTLSServerName:         "backend.internal",
-				BackendTLSCAPEM:              caPEM,
-				BackendTLSClientCertPEM:      "client-cert",
-				BackendTLSClientKeyPEM:       "client-key",
+				TunnelName:  "backend-api",
+				TunnelID:    1,
+				Protocol:    ProtocolTCP,
+				TunnelFlags: TunnelFlagEnabled,
+				RemoteStart: 20000,
+				RemoteEnd:   20000,
+				LocalHost:   host,
+				LocalStart:  22,
+				LocalEnd:    22,
+				Revision:    5678,
 				RatePolicy: TunnelRatePolicy{
 					PolicyID:    77,
 					Mode:        RatePolicyModeShared,
@@ -250,17 +253,8 @@ func TestConfigPushRoundTrip(t *testing.T) {
 	if tunnel.TunnelName != "backend-api" {
 		t.Fatalf("unexpected tunnel name: %q", tunnel.TunnelName)
 	}
-	if tunnel.Revision != 5678 || tunnel.ListenTLSMode != TunnelTLSModeTLS || tunnel.BackendTLSMode != TunnelTLSModeMTLS {
+	if tunnel.Revision != 5678 || tunnel.RemoteStart != 20000 || tunnel.LocalStart != 22 {
 		t.Fatalf("unexpected tunnel metadata: %#v", tunnel)
-	}
-	if !tunnel.BackendTLSLoadSystemCA || !tunnel.BackendTLSInsecureSkipVerify {
-		t.Fatalf("unexpected backend tls flags: %#v", tunnel)
-	}
-	if tunnel.BackendTLSServerName != "backend.internal" {
-		t.Fatalf("unexpected backend server name: %q", tunnel.BackendTLSServerName)
-	}
-	if tunnel.BackendTLSCAPEM != caPEM || tunnel.BackendTLSClientCertPEM != "client-cert" || tunnel.BackendTLSClientKeyPEM != "client-key" {
-		t.Fatalf("unexpected backend tls materials: %#v", tunnel)
 	}
 	if tunnel.RatePolicy != (TunnelRatePolicy{}) {
 		t.Fatalf("expected config.push wire tunnel to omit rate policy fields, got %#v", tunnel.RatePolicy)

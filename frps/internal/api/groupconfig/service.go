@@ -1,7 +1,6 @@
 package groupconfig
 
 import (
-	"github.com/zightch/frp/frps/internal/settings/entrycerts"
 	"github.com/zightch/frp/frps/internal/system"
 )
 
@@ -11,11 +10,10 @@ func NewService(options Options) *Service {
 	}
 
 	return &Service{
-		store:      options.Store,
-		network:    options.Network,
-		refresher:  options.RuntimeRefresher,
-		runtime:    options.RuntimeStatus,
-		entryCerts: entrycerts.NewService(options.Store, entrycerts.ServiceOptions{}),
+		store:     options.Store,
+		network:   options.Network,
+		refresher: options.RuntimeRefresher,
+		runtime:   options.RuntimeStatus,
 	}
 }
 

@@ -4,11 +4,10 @@ import type { Tunnel } from '@/api'
 
 defineOptions({ name: 'TunnelCard' })
 
-const props = defineProps<{
+defineProps<{
   tunnel: Tunnel
   formatRemotePort: (tunnel: Tunnel) => string
   formatLocalAddr: (tunnel: Tunnel) => string
-  tlsSupported: boolean
 }>()
 
 const emit = defineEmits<{
@@ -19,8 +18,6 @@ const emit = defineEmits<{
 function statusType(status: string): 'success' | 'info' | 'danger' {
   return status === '启用' ? 'success' : status === '禁用' ? 'info' : 'danger'
 }
-
-const tlsEnabled = () => props.tlsSupported && (props.tunnel.listen_tls_mode !== 'off' || props.tunnel.backend_tls_mode !== 'off')
 </script>
 
 <template>
@@ -42,12 +39,6 @@ const tlsEnabled = () => props.tlsSupported && (props.tunnel.listen_tls_mode !==
     </div>
 
     <div class="tunnel-footer">
-      <div class="tls-state">
-        <span>TLS</span>
-        <el-tag size="small" :type="tlsEnabled() ? 'success' : 'info'">
-          {{ tlsEnabled() ? '启用' : '禁用' }}
-        </el-tag>
-      </div>
       <div class="item-actions">
         <el-button :icon="Edit" @click="emit('edit', tunnel)">编辑</el-button>
         <el-button type="danger" plain :icon="Delete" @click="emit('delete', tunnel)">删除</el-button>
@@ -64,7 +55,6 @@ const tlsEnabled = () => props.tlsSupported && (props.tunnel.listen_tls_mode !==
 .tunnel-heading,
 .tunnel-footer,
 .mapping,
-.tls-state,
 .item-actions {
   display: flex;
   align-items: center;
@@ -114,8 +104,7 @@ const tlsEnabled = () => props.tlsSupported && (props.tunnel.listen_tls_mode !==
   gap: 2px;
 }
 
-.mapping small,
-.tls-state > span {
+.mapping small {
   color: var(--el-text-color-secondary);
   font-size: 12px;
 }
@@ -127,13 +116,9 @@ const tlsEnabled = () => props.tlsSupported && (props.tunnel.listen_tls_mode !==
 }
 
 .tunnel-footer {
-  justify-content: space-between;
+  justify-content: flex-end;
   gap: var(--spacing-sm);
   margin-top: var(--spacing-sm);
-}
-
-.tls-state {
-  gap: var(--spacing-xs);
 }
 
 .item-actions {

@@ -1,13 +1,10 @@
 package wiring
 
 import (
-	"context"
-	"crypto/tls"
 	"net"
 
 	controlruntime "github.com/zightch/frp/frps/internal/control/runtime"
 	controllistener "github.com/zightch/frp/frps/internal/control/runtime/listener"
-	controllistenertls "github.com/zightch/frp/frps/internal/control/runtime/listener/tls"
 	"github.com/zightch/frp/frps/internal/system"
 	"github.com/zightch/frp/frps/pkg/protocol"
 )
@@ -82,9 +79,6 @@ func (s *Server) ensureTunnelListeners(conn net.Conn, logger Logger, session *se
 func (s *Server) startTunnelListeners(opCtx controlruntime.TunnelListenerOperationContext) (controlruntime.TunnelListenerBatch, error) {
 	starter := controllistener.NewStarter(controllistener.StarterOptions{
 		Factory: s.listeners,
-		TLSLoader: func(ctx context.Context, tunnelID uint32) (*tls.Config, error) {
-			return controllistenertls.LoadTunnelListenerTLSConfig(ctx, s.options.Store, tunnelID)
-		},
 	})
 	return starter.StartTunnelListeners(opCtx)
 }

@@ -12,7 +12,7 @@ func (a *App) initEntryCertificates(ctx context.Context, service *entrycerts.Ser
 		return nil
 	}
 
-	for _, usageType := range entrycerts.GlobalUsageTypes() {
+	for _, usageType := range entrycerts.AllUsageTypes() {
 		set, err := service.ResolveSet(ctx, usageType)
 		if err != nil {
 			return err
