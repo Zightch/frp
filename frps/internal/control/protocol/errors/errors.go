@@ -84,8 +84,6 @@ func ConnectionReason(err error) string {
 		return "eof"
 	case stderrors.Is(err, net.ErrClosed):
 		return "closed"
-	case stderrors.Is(err, transport.ErrFrameTooSmall):
-		return "invalid frame length below minimum"
 	case stderrors.Is(err, transport.ErrFrameTooLarge):
 		return "invalid frame length above maximum"
 	}

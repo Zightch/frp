@@ -172,7 +172,7 @@ python test/e2e_tcp_perf.py --transfer-concurrency 8 --transfer-bytes-per-connec
 当前口径固定如下：
 
 - TCP 单端口负向场景只在改动登录、`proxy_group` 启停、隧道启停或本地目标失败路径时重点补跑。
-- `e2e_tcp_perf.py` 属于 TCP 数据面性能回归基线；在 work-connection、raw relay、copy loop 或限速执行路径改动时应补跑。
+- `e2e_tcp_perf.py` 属于 TCP 数据面性能回归基线；在 work-connection、`stream.data` / `stream.close` 中继或限速执行路径改动时应补跑。
 
 ## 5. 当前建议执行顺序
 

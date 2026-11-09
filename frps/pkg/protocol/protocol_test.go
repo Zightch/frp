@@ -3,6 +3,7 @@ package protocol
 import (
 	"errors"
 	"net"
+	"strings"
 	"testing"
 )
 
@@ -356,5 +357,115 @@ func TestErrorBodyRejectsInvalidBool(t *testing.T) {
 	var protocolErr *ProtocolError
 	if !errors.As(err, &protocolErr) || protocolErr.Code != ErrorCodeProtocolBadBody {
 		t.Fatalf("unexpected error: %v", err)
+	}
+}
+
+func TestStreamDataFrameRoundTrip(t *testing.T) {
+	original := Frame{
+		Type:     TypeStreamData,
+		StreamID: 7,
+		Body:     []byte("payload"),
+	}
+	wire, err := original.MarshalBinary()
+	if err != nil {
+		t.Fatalf("marshal frame: %v", err)
+	}
+	got, err := ParseFrame(wire)
+	if err != nil {
+		t.Fatalf("parse frame: %v", err)
+	}
+	if got.Type != TypeStreamData || got.StreamID != 7 || string(got.Body) != "payload" {
+		t.Fatalf("unexpected frame: %#v", got)
+	}
+}
+
+func TestStreamCloseFlags(t *testing.T) {
+	body, err := MarshalStreamClose(StreamClose{Reason: CloseReasonEOF})
+	if err != nil {
+		t.Fatalf("marshal close: %v", err)
+	}
+	wire, err := Frame{
+		Type:     TypeStreamClose,
+		Flags:    StreamCloseFlagHalf,
+		StreamID: 3,
+		Body:     body,
+	}.MarshalBinary()
+	if err != nil {
+		t.Fatalf("marshal frame: %v", err)
+	}
+	got, err := ParseFrame(wire)
+	if err != nil {
+		t.Fatalf("parse frame: %v", err)
+	}
+	if got.Flags != StreamCloseFlagHalf {
+		t.Fatalf("unexpected flags: %d", got.Flags)
+	}
+	closeMessage, err := UnmarshalStreamClose(got.Body)
+	if err != nil {
+		t.Fatalf("unmarshal close: %v", err)
+	}
+	if closeMessage.Reason != CloseReasonEOF {
+		t.Fatalf("unexpected reason: %d", closeMessage.Reason)
+	}
+
+	if _, err := (Frame{Type: TypeStreamClose, Flags: 1 << 1}).MarshalBinary(); err == nil {
+		t.Fatal("expected unsupported flags error")
+	}
+	if _, err := ParseFrame([]byte{
+		Version, byte(TypeStreamClose), 0, 2,
+		0, 0, 0, 0,
+		0, 0, 0, 1,
+	}); err == nil {
+		t.Fatal("expected unsupported flags error")
+	}
+}
+
+func TestParseFrameInPlaceAliasesBody(t *testing.T) {
+	wire, err := Frame{
+		Type: TypeStreamData,
+		Body: []byte("alias"),
+	}.MarshalBinary()
+	if err != nil {
+		t.Fatalf("marshal frame: %v", err)
+	}
+	frame, err := ParseFrameInPlace(wire)
+	if err != nil {
+		t.Fatalf("parse frame: %v", err)
+	}
+	if len(frame.Body) != 5 || &frame.Body[0] != &wire[HeaderLen] {
+		t.Fatalf("body does not alias the source buffer")
+	}
+}
+
+func TestFrameBodyLimit(t *testing.T) {
+	if _, err := (Frame{Type: TypeStreamData, Body: make([]byte, MaxDataBodyLen+1)}).MarshalBinary(); err == nil {
+		t.Fatal("expected marshal body limit error")
+	}
+	wire := make([]byte, HeaderLen+MaxDataBodyLen+1)
+	wire[0] = Version
+	wire[1] = byte(TypeStreamData)
+	if _, err := ParseFrameInPlace(wire); err == nil {
+		t.Fatal("expected parse body limit error")
+	}
+}
+
+func TestConfigPushRejectsOversizeBody(t *testing.T) {
+	tunnels := make([]TunnelEntry, 1000)
+	for i := range tunnels {
+		tunnels[i] = TunnelEntry{
+			TunnelName:  strings.Repeat("a", 60),
+			TunnelID:    uint32(i + 1),
+			Protocol:    ProtocolTCP,
+			RemoteStart: 20000,
+			RemoteEnd:   20000,
+			LocalHost:   Host{Type: HostTypeIPv4, IP: net.IPv4(127, 0, 0, 1)},
+			LocalStart:  8080,
+			LocalEnd:    8080,
+		}
+	}
+	_, err := MarshalConfigPush(ConfigPush{Tunnels: tunnels})
+	protocolErr := AsProtocolError(err)
+	if protocolErr == nil || protocolErr.Code != ErrorCodeConfigApplyFailed {
+		t.Fatalf("expected config apply failure, got %v", err)
 	}
 }

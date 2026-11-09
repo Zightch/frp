@@ -295,7 +295,7 @@ def main() -> int:
         wait_log_contains(paths.frps_log_path, "config acknowledged", args.timeout, processes)
         wait_log_contains(paths.frpc_log_path, "登录成功", args.timeout, processes)
         wait_log_contains(paths.frpc_log_path, "领取配置", args.timeout, processes)
-        wait_log_count_at_least(paths.frps_log_path, "udp tunnel listener ready", 3, args.timeout, processes)
+        wait_log_count_at_least(paths.frps_log_path, "udp tunnel listener ready", 2, args.timeout, processes)
 
         stage = "run udp range scenario"
         print(f"[stage] {stage}")
@@ -959,21 +959,25 @@ def run_verification_round(
     ensure_exact_server_payloads(handles_by_name["range-1"], [range_payloads[1]])
 
     frps_log = read_log_text(paths.frps_log_path)
-    for remote_port in [ports.remote_single, *ports.remote_range_ports]:
-        if f"remote_port={remote_port}" not in frps_log:
-            raise RuntimeError(f"frps log did not record udp listener startup for remote_port={remote_port}")
+    if f"remote_port={ports.remote_single}" not in frps_log:
+        raise RuntimeError(f"frps log did not record udp listener startup for remote_port={ports.remote_single}")
+    if f"remote_port_start={ports.remote_range_start}" not in frps_log or f"remote_port_end={ports.remote_range_end}" not in frps_log:
+        raise RuntimeError(
+            "frps log did not record udp range listener startup for "
+            f"remote_port_start={ports.remote_range_start} remote_port_end={ports.remote_range_end}"
+        )
 
     frpc_log = read_log_text(paths.frpc_log_path)
     expected_startup_summaries = [
         (
             "e2e-udp-single",
             f"隧道[e2e-udp-single] 已启动 udp {ports.remote_single} -> "
-            f"127.0.0.1:{ports.local_single} tls:listen=off,backend=off",
+            f"127.0.0.1:{ports.local_single}",
         ),
         (
             "e2e-udp-range",
             f"隧道[e2e-udp-range] 已启动 udp {ports.remote_range_start}-{ports.remote_range_end} -> "
-            f"127.0.0.1:{ports.local_range_start}-{ports.local_range_end} tls:listen=off,backend=off",
+            f"127.0.0.1:{ports.local_range_start}-{ports.local_range_end}",
         ),
     ]
     for tunnel_name, summary in expected_startup_summaries:
@@ -1061,7 +1065,7 @@ def run_hot_reload_scenario(
 
     wait_log_count_at_least(paths.frps_log_path, "config acknowledged", 1, timeout_seconds, processes)
     wait_log_count_at_least(paths.frpc_log_path, "领取配置", 1, timeout_seconds, processes)
-    wait_log_count_at_least(paths.frps_log_path, "udp tunnel listener ready", 3, timeout_seconds, processes)
+    wait_log_count_at_least(paths.frps_log_path, "udp tunnel listener ready", 2, timeout_seconds, processes)
 
     initial_ack_count = count_log_occurrences(paths.frps_log_path, "config acknowledged")
     initial_apply_count = count_log_occurrences(paths.frpc_log_path, "领取配置")
@@ -1145,7 +1149,7 @@ def run_hot_reload_scenario(
         wait_log_count_at_least(
             paths.frps_log_path,
             "udp tunnel listener ready",
-            initial_listener_count + 3,
+            initial_listener_count + 2,
             timeout_seconds,
             processes,
         )

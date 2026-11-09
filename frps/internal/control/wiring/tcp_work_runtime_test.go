@@ -3,6 +3,7 @@ package wiring
 import (
 	"bytes"
 	"context"
+	"encoding/binary"
 	"errors"
 	"io"
 	"net"
@@ -10,145 +11,210 @@ import (
 	"testing"
 	"time"
 
+	"github.com/zightch/frp/frps/pkg/protocol"
 	"github.com/zightch/frp/frps/pkg/ratepolicy"
 	"github.com/zightch/frp/frps/pkg/tap"
 )
 
-func TestCopyTCPRawConnSplitsPayloadByLimiterBurst(t *testing.T) {
+func TestRelayPublicToWorkSplitsPayloadByLimiterBurst(t *testing.T) {
 	src := &fakeRelayConn{
 		reads:   [][]byte{[]byte("payload")},
 		readErr: io.EOF,
 	}
-	dst := &fakeRelayConn{supportCloseWrite: true}
+	work := &fakeWorkConn{}
 	limiter := &fakeRelayLimiter{
 		config: ratepolicy.BucketConfig{
 			RateBPS:    8_000,
 			BurstBytes: 3,
 		},
 	}
-	stream := &publicStream{}
+	stream := &publicStream{Conn: src}
 
-	if err := copyTCPRawConn(dst, src, context.Background(), limiter, stream, tap.ToBackend); err != nil {
-		t.Fatalf("copy tcp raw conn: %v", err)
+	if err := relayPublicToWork(work, &sync.Mutex{}, 7, stream, context.Background(), limiter); err != nil {
+		t.Fatalf("relay public to work: %v", err)
 	}
-	if got := dst.writes.String(); got != "payload" {
-		t.Fatalf("unexpected dst payload: %q", got)
+
+	frames := decodeFrames(t, work.Bytes())
+	if len(frames) != 4 {
+		t.Fatalf("expected 3 data frames and 1 close frame, got %d", len(frames))
 	}
+	for index, want := range []string{"pay", "loa", "d"} {
+		if frames[index].Type != protocol.TypeStreamData || string(frames[index].Body) != want {
+			t.Fatalf("unexpected data frame %d: %#v", index, frames[index])
+		}
+	}
+	if frames[3].Type != protocol.TypeStreamClose {
+		t.Fatalf("expected close frame, got %s", frames[3].Type)
+	}
+	if frames[3].Flags&protocol.StreamCloseFlagHalf == 0 {
+		t.Fatalf("expected half-close flags, got %d", frames[3].Flags)
+	}
+
 	if len(limiter.waits) != 3 || limiter.waits[0] != 3 || limiter.waits[1] != 3 || limiter.waits[2] != 1 {
 		t.Fatalf("unexpected limiter waits: %#v", limiter.waits)
 	}
-	if dst.closeWriteCalls != 1 {
-		t.Fatalf("expected one close-write call, got %d", dst.closeWriteCalls)
-	}
-	if dst.readFromCalls != 0 {
-		t.Fatalf("expected limiter path to avoid fast-path ReaderFrom, got %d calls", dst.readFromCalls)
-	}
-	if stream.LastActiveUnixMs.Load() == 0 {
-		t.Fatal("expected stream last-active timestamp to be updated")
-	}
-}
-
-func TestCopyTCPRawConnUsesFastPathWithoutLimiter(t *testing.T) {
-	src := &fakeRelayConn{
-		reads:   [][]byte{[]byte("payload")},
-		readErr: io.EOF,
-	}
-	dst := &fakeRelayConn{supportCloseWrite: true}
-	stream := &publicStream{}
-
-	if err := copyTCPRawConn(dst, src, context.Background(), nil, stream, tap.ToBackend); err != nil {
-		t.Fatalf("copy tcp raw conn: %v", err)
-	}
-	if got := dst.writes.String(); got != "payload" {
-		t.Fatalf("unexpected dst payload: %q", got)
-	}
-	if dst.readFromCalls != 1 {
-		t.Fatalf("expected one fast-path ReaderFrom call, got %d", dst.readFromCalls)
-	}
-	if dst.closeWriteCalls != 1 {
-		t.Fatalf("expected one close-write call, got %d", dst.closeWriteCalls)
-	}
-	if stream.LastActiveUnixMs.Load() == 0 {
-		t.Fatal("expected stream last-active timestamp to be updated")
-	}
-}
-
-func TestCopyTCPRawConnReturnsOnLimiterCancel(t *testing.T) {
-	src := &fakeRelayConn{
-		reads: [][]byte{[]byte("payload")},
-	}
-	dst := &fakeRelayConn{supportCloseWrite: true}
-
-	ctx, cancel := context.WithCancel(context.Background())
-	defer cancel()
-
-	limiter := &fakeRelayLimiter{
-		config: ratepolicy.BucketConfig{
-			RateBPS:    8_000,
-			BurstBytes: 3,
-		},
-		wait: func(ctx context.Context, _ int) error {
-			cancel()
-			<-ctx.Done()
-			return ctx.Err()
-		},
-	}
-
-	err := copyTCPRawConn(dst, src, ctx, limiter, &publicStream{}, tap.ToBackend)
-	if !errors.Is(err, context.Canceled) {
-		t.Fatalf("expected context canceled, got %v", err)
-	}
-	if got := dst.writes.String(); got != "" {
-		t.Fatalf("expected no dst payload after cancel, got %q", got)
-	}
-	if dst.closeWriteCalls != 0 || dst.closeCalls != 0 {
-		t.Fatalf("expected no half-close on limiter cancel, got closeWrite=%d close=%d", dst.closeWriteCalls, dst.closeCalls)
-	}
-}
-
-func TestCopyTCPRawConnClosesConnWhenHalfCloseUnsupported(t *testing.T) {
-	src := &fakeRelayConnNoCloseWrite{
-		reads:   [][]byte{[]byte("ok")},
-		readErr: io.EOF,
-	}
-	dst := &fakeRelayConnNoCloseWrite{}
-
-	if err := copyTCPRawConn(dst, src, context.Background(), nil, &publicStream{}, tap.ToBackend); err != nil {
-		t.Fatalf("copy tcp raw conn: %v", err)
-	}
-	if dst.closeCalls != 1 {
-		t.Fatalf("expected dst close fallback, got %d", dst.closeCalls)
-	}
-}
-
-func TestCopyTCPRawConnCountsBytesAndFeedsCaptureSink(t *testing.T) {
-	src := &fakeRelayConn{
-		reads:   [][]byte{[]byte("payload")},
-		readErr: io.EOF,
-	}
-	dst := &fakeRelayConn{supportCloseWrite: true}
-	stream := &publicStream{}
-	sink := &recordingTapSink{}
-	stream.Captures.Attach(sink)
-
-	if err := copyTCPRawConn(dst, src, context.Background(), nil, stream, tap.ToBackend); err != nil {
-		t.Fatalf("copy tcp raw conn: %v", err)
-	}
-
 	if got := stream.BytesToBackend.Load(); got != int64(len("payload")) {
 		t.Fatalf("unexpected to-backend byte count: %d", got)
 	}
-	if got := stream.BytesToClient.Load(); got != 0 {
-		t.Fatalf("unexpected to-client byte count: %d", got)
+	if stream.LastActiveUnixMs.Load() == 0 {
+		t.Fatal("expected stream last-active timestamp to be updated")
+	}
+}
+
+func TestRelayPublicToWorkSendsAbortOnReadError(t *testing.T) {
+	readErr := errors.New("boom")
+	src := &fakeRelayConn{
+		reads:   [][]byte{[]byte("payload")},
+		readErr: readErr,
+	}
+	work := &fakeWorkConn{}
+	stream := &publicStream{Conn: src}
+
+	err := relayPublicToWork(work, &sync.Mutex{}, 7, stream, context.Background(), nil)
+	if !errors.Is(err, readErr) {
+		t.Fatalf("expected read error, got %v", err)
 	}
 
+	frames := decodeFrames(t, work.Bytes())
+	if len(frames) != 2 {
+		t.Fatalf("expected data frame and abort frame, got %d", len(frames))
+	}
+	if frames[1].Type != protocol.TypeStreamClose {
+		t.Fatalf("expected close frame, got %s", frames[1].Type)
+	}
+	if frames[1].Flags&protocol.StreamCloseFlagHalf != 0 {
+		t.Fatalf("expected abort flags, got %d", frames[1].Flags)
+	}
+}
+
+func TestRelayWorkToPublicForwardsDataAndHalfClose(t *testing.T) {
+	work := &fakeWorkConn{reads: bytes.NewReader(encodeFrames(t,
+		protocol.Frame{Type: protocol.TypeStreamData, StreamID: 7, Body: []byte("payload")},
+		protocol.Frame{
+			Type:     protocol.TypeStreamClose,
+			Flags:    protocol.StreamCloseFlagHalf,
+			StreamID: 7,
+			Body:     mustMarshalClose(t, protocol.CloseReasonEOF),
+		},
+	))}
+	dst := &fakeRelayConn{supportCloseWrite: true}
+	stream := &publicStream{Conn: dst}
+	sink := &recordingTapSink{}
+	stream.Captures.Attach(sink)
+
+	if err := relayWorkToPublic(work, 7, stream, context.Background(), nil); err != nil {
+		t.Fatalf("relay work to public: %v", err)
+	}
+
+	if got := dst.writes.String(); got != "payload" {
+		t.Fatalf("unexpected dst payload: %q", got)
+	}
+	if dst.closeWriteCalls != 1 {
+		t.Fatalf("expected one close-write call, got %d", dst.closeWriteCalls)
+	}
+	if got := stream.BytesToClient.Load(); got != int64(len("payload")) {
+		t.Fatalf("unexpected to-client byte count: %d", got)
+	}
 	chunks, directions := sink.snapshot()
-	if len(chunks) != 1 || chunks[0] != "payload" {
-		t.Fatalf("unexpected captured chunks: %#v", chunks)
+	if len(chunks) != 1 || chunks[0] != "payload" || directions[0] != tap.ToClient {
+		t.Fatalf("unexpected captured payload: %#v %#v", chunks, directions)
 	}
-	if len(directions) != 1 || directions[0] != tap.ToBackend {
-		t.Fatalf("unexpected captured directions: %#v", directions)
+}
+
+func TestRelayWorkToPublicRejectsAbort(t *testing.T) {
+	work := &fakeWorkConn{reads: bytes.NewReader(encodeFrames(t,
+		protocol.Frame{
+			Type:     protocol.TypeStreamClose,
+			StreamID: 7,
+			Body:     mustMarshalClose(t, protocol.CloseReasonReadError),
+		},
+	))}
+
+	if err := relayWorkToPublic(work, 7, &publicStream{}, context.Background(), nil); err == nil {
+		t.Fatal("expected abort error")
 	}
+}
+
+func TestRelayWorkToPublicRejectsWrongStreamID(t *testing.T) {
+	work := &fakeWorkConn{reads: bytes.NewReader(encodeFrames(t,
+		protocol.Frame{Type: protocol.TypeStreamData, StreamID: 8, Body: []byte("payload")},
+	))}
+
+	if err := relayWorkToPublic(work, 7, &publicStream{}, context.Background(), nil); err == nil {
+		t.Fatal("expected stream id mismatch error")
+	}
+}
+
+func TestWriteStreamCloseRoundTrip(t *testing.T) {
+	work := &fakeWorkConn{}
+	if err := writeStreamClose(work, &sync.Mutex{}, 9, protocol.CloseReasonAdminTerminated, true); err != nil {
+		t.Fatalf("write stream close: %v", err)
+	}
+	frames := decodeFrames(t, work.Bytes())
+	if len(frames) != 1 || frames[0].Type != protocol.TypeStreamClose || frames[0].StreamID != 9 {
+		t.Fatalf("unexpected frames: %#v", frames)
+	}
+	closeMessage, err := protocol.UnmarshalStreamClose(frames[0].Body)
+	if err != nil {
+		t.Fatalf("unmarshal close: %v", err)
+	}
+	if closeMessage.Reason != protocol.CloseReasonAdminTerminated {
+		t.Fatalf("unexpected reason: %d", closeMessage.Reason)
+	}
+}
+
+func TestIsTCPListenerClosedRecognizesWrappedNetErrClosed(t *testing.T) {
+	err := &net.OpError{Op: "accept", Net: "tcp", Err: net.ErrClosed}
+	if !isTCPListenerClosed(err) {
+		t.Fatalf("expected wrapped net.ErrClosed to stop accept loop, got %v", err)
+	}
+}
+
+func encodeFrames(t *testing.T, frames ...protocol.Frame) []byte {
+	t.Helper()
+	var output bytes.Buffer
+	for _, frame := range frames {
+		wire, err := frame.MarshalBinary()
+		if err != nil {
+			t.Fatalf("marshal frame: %v", err)
+		}
+		var prefix [4]byte
+		binary.LittleEndian.PutUint32(prefix[:], uint32(len(wire)-1))
+		output.Write(prefix[:])
+		output.Write(wire)
+	}
+	return output.Bytes()
+}
+
+func decodeFrames(t *testing.T, data []byte) []protocol.Frame {
+	t.Helper()
+	var frames []protocol.Frame
+	for len(data) > 0 {
+		if len(data) < 4 {
+			t.Fatalf("truncated length prefix: %d", len(data))
+		}
+		length := int(binary.LittleEndian.Uint32(data[:4])) + 1
+		data = data[4:]
+		if len(data) < length {
+			t.Fatalf("truncated frame: want %d have %d", length, len(data))
+		}
+		frame, err := protocol.ParseFrame(data[:length])
+		if err != nil {
+			t.Fatalf("parse frame: %v", err)
+		}
+		frames = append(frames, frame)
+		data = data[length:]
+	}
+	return frames
+}
+
+func mustMarshalClose(t *testing.T, reason uint16) []byte {
+	t.Helper()
+	body, err := protocol.MarshalStreamClose(protocol.StreamClose{Reason: reason})
+	if err != nil {
+		t.Fatalf("marshal close: %v", err)
+	}
+	return body
 }
 
 type recordingTapSink struct {
@@ -168,13 +234,6 @@ func (s *recordingTapSink) snapshot() ([]string, []tap.Direction) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	return append([]string(nil), s.chunks...), append([]tap.Direction(nil), s.directions...)
-}
-
-func TestIsTCPListenerClosedRecognizesWrappedNetErrClosed(t *testing.T) {
-	err := &net.OpError{Op: "accept", Net: "tcp", Err: net.ErrClosed}
-	if !isTCPListenerClosed(err) {
-		t.Fatalf("expected wrapped net.ErrClosed to stop accept loop, got %v", err)
-	}
 }
 
 type fakeRelayLimiter struct {
@@ -276,63 +335,42 @@ func (c *fakeRelayConn) SetWriteDeadline(time.Time) error {
 	return nil
 }
 
-type fakeRelayConnNoCloseWrite struct {
-	reads      [][]byte
-	readErr    error
-	writeErr   error
-	writes     bytes.Buffer
-	closeCalls int
+type fakeWorkConn struct {
+	bytes.Buffer
+	reads *bytes.Reader
 }
 
-func (c *fakeRelayConnNoCloseWrite) Read(payload []byte) (int, error) {
-	if len(c.reads) == 0 {
-		if c.readErr != nil {
-			return 0, c.readErr
-		}
+func (c *fakeWorkConn) Read(payload []byte) (int, error) {
+	if c.reads == nil {
 		return 0, io.EOF
 	}
-	next := c.reads[0]
-	if len(next) <= len(payload) {
-		c.reads = c.reads[1:]
-	} else {
-		c.reads[0] = next[len(payload):]
-		next = next[:len(payload)]
-	}
-	n := copy(payload, next)
-	if len(c.reads) == 0 && c.readErr != nil {
-		return n, c.readErr
-	}
-	return n, nil
+	return c.reads.Read(payload)
 }
 
-func (c *fakeRelayConnNoCloseWrite) Write(payload []byte) (int, error) {
-	if c.writeErr != nil {
-		return 0, c.writeErr
-	}
-	return c.writes.Write(payload)
+func (c *fakeWorkConn) Write(payload []byte) (int, error) {
+	return c.Buffer.Write(payload)
 }
 
-func (c *fakeRelayConnNoCloseWrite) Close() error {
-	c.closeCalls++
+func (c *fakeWorkConn) Close() error {
 	return nil
 }
 
-func (c *fakeRelayConnNoCloseWrite) LocalAddr() net.Addr {
+func (c *fakeWorkConn) LocalAddr() net.Addr {
 	return &net.TCPAddr{IP: net.ParseIP("127.0.0.1"), Port: 7000}
 }
 
-func (c *fakeRelayConnNoCloseWrite) RemoteAddr() net.Addr {
+func (c *fakeWorkConn) RemoteAddr() net.Addr {
 	return &net.TCPAddr{IP: net.ParseIP("127.0.0.1"), Port: 43000}
 }
 
-func (c *fakeRelayConnNoCloseWrite) SetDeadline(time.Time) error {
+func (c *fakeWorkConn) SetDeadline(time.Time) error {
 	return nil
 }
 
-func (c *fakeRelayConnNoCloseWrite) SetReadDeadline(time.Time) error {
+func (c *fakeWorkConn) SetReadDeadline(time.Time) error {
 	return nil
 }
 
-func (c *fakeRelayConnNoCloseWrite) SetWriteDeadline(time.Time) error {
+func (c *fakeWorkConn) SetWriteDeadline(time.Time) error {
 	return nil
 }

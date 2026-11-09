@@ -86,9 +86,10 @@ frps -> start listeners
 - 公网连接进入后，`frps` 先申请一条 idle work conn，再分配 `streamId`
 - `frps` 在该 work conn 上发送 `stream.open`
 - `frpc` 返回 `stream.opened`
-- 成功建链后，同一条 busy work conn 直接进入 raw relay
+- 成功建链后，同一条 busy work conn 用 `stream.data` / `stream.close` 承载 TCP 流
 - 限速只在 `frps` 数据面执行
-- EOF、读写失败、reload、重连或 shutdown 时，直接关闭当前 busy work conn 结束转发
+- 两个方向都半关闭后，work conn 回到 idle 池
+- 读写失败、reload、重连或 shutdown 时，关闭当前 busy work conn 结束转发
 
 ## UDP 转发
 

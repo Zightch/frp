@@ -95,8 +95,9 @@ TLS 是控制端口的统一行为：服务端启用 `frpc_tls` 时，所有 `fr
 4. 拨号本地 TCP 服务
 5. 成功后回 `stream.opened(status=ok)`
 6. 失败后回 `stream.opened(status=error)`
-7. 成功建链后，把这条 work conn 切到 raw relay，双向转发本地 TCP 字节
-8. EOF、读写失败、reload、重连或服务端关闭时，直接关闭这条 busy work conn，并回收本地连接
+7. 成功建链后，在该 work conn 上用 `stream.data` / `stream.close` 双向转发本地 TCP 字节
+8. 两个方向都半关闭后，回收本地连接；work conn 留在池中等待下一条 `stream.open`
+9. 读写失败、协议错误、reload、重连或服务端关闭时，关闭这条 busy work conn，并回收本地连接
 
 当前要求：
 

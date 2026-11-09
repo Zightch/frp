@@ -24,8 +24,8 @@ flowchart LR
     Public -->|public connection| WorkPool
     WorkPool -->|stream.open / stream.opened| Frpc
     Frpc -->|net.Dial local_host:local_start| Internal[Python 内网主机]
-    Public <-->|raw relay over busy work conn| Frpc
-    Internal <-->|raw relay over busy work conn| Frpc
+    Public <-->|stream.data / stream.close over busy work conn| Frpc
+    Internal <-->|stream.data / stream.close over busy work conn| Frpc
     Public -->|response bytes| External
 ```
 
@@ -36,7 +36,7 @@ flowchart LR
 - `frpc` 通过 `--server`、`--key` 和可选的 `--tls` 启动，不保存复杂隧道配置。
 - TCP 数据面已经从 `control connection` 摘离：
   - `control connection` 只负责登录、心跳、配置同步、UDP 和少量控制消息
-  - `tcp work connection` 负责 TCP 建链和后续 raw relay
+  - `tcp work connection` 负责 TCP 建链和后续 `stream.data` / `stream.close` 中继；流结束后连接回到 idle 池
   - `frpc` 登录后会按 `server.hello` 预热固定数量的 idle `tcp work connection`（默认 `32`）
 - UDP 当前已经具备 `frps` 公网 listener、控制帧桥接、`frpc` 本地 UDP 转发、`frps` 侧空闲清理，以及 Python happy path / idle cleanup e2e。
 
@@ -147,7 +147,7 @@ flowchart TB
     StreamOpen --> Target[localTarget tunnel lookup]
     Target --> LocalDial[net.DialTimeout local target]
     LocalDial --> LocalStream[localStream registry]
-    LocalStream --> Relay[raw relay local <-> work conn]
+    LocalStream --> Relay[stream.data / stream.close local <-> work conn]
 
     Login --> Protocol[frps/pkg/protocol]
     ReadLoop --> Protocol
@@ -164,7 +164,7 @@ flowchart TB
 - `sessionState`：保存配置快照、活跃本地 TCP / UDP 运行态、心跳间隔、已确认配置版本、恢复模式和写锁。
 - `targets.go`：统一 tunnel 查找、本地 target 解析和 range 端口换算。
 - `work_conn.go` / `work_pool.go` / `tcp_work_pool.go`：承接 `tcp work connection` 的建连、注册和池化。
-- `tcp_work_runtime.go` / `tcp_bridge.go`：承接 `stream.open` 建链和 busy work conn 上的 raw relay。
+- `tcp_work_runtime.go` / `tcp_bridge.go`：承接 `stream.open` 建链和 busy work conn 上的 `stream.data` / `stream.close` 中继。
 - `udp_bridge.go`：承接 UDP session 的本地桥接逻辑。
 - `runtime_info.go`：提供主机名、OS、架构等登录期运行时信息。
 

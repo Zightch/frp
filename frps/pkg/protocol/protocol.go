@@ -13,7 +13,7 @@ import (
 )
 
 const (
-	Version   uint8 = 3
+	Version   uint8 = 4
 	HeaderLen       = 12
 )
 
@@ -30,6 +30,8 @@ const (
 	TypeConfigAck            Type = 0x11
 	TypeStreamOpen           Type = 0x20
 	TypeStreamOpened         Type = 0x21
+	TypeStreamData           Type = 0x22
+	TypeStreamClose          Type = 0x23
 	TypeUDPOpen              Type = 0x30
 	TypeUDPData              Type = 0x31
 	TypeUDPClose             Type = 0x32
@@ -48,6 +50,10 @@ const (
 
 const (
 	MaxDataBodyLen = 64 * 1024
+)
+
+const (
+	StreamCloseFlagHalf uint16 = 1 << 0
 )
 
 const (
@@ -163,6 +169,17 @@ type Frame struct {
 }
 
 func ParseFrame(data []byte) (Frame, error) {
+	frame, err := ParseFrameInPlace(data)
+	if err != nil {
+		return frame, err
+	}
+	frame.Body = append([]byte(nil), frame.Body...)
+	return frame, nil
+}
+
+// ParseFrameInPlace parses data without copying the body. The returned Body
+// references data and must not outlive the buffer that holds it.
+func ParseFrameInPlace(data []byte) (Frame, error) {
 	if len(data) < HeaderLen {
 		return Frame{}, NewError(
 			ErrorCodeProtocolBadBody,
@@ -177,7 +194,7 @@ func ParseFrame(data []byte) (Frame, error) {
 		Flags:     binary.BigEndian.Uint16(data[2:4]),
 		RequestID: binary.BigEndian.Uint32(data[4:8]),
 		StreamID:  binary.BigEndian.Uint32(data[8:12]),
-		Body:      append([]byte(nil), data[HeaderLen:]...),
+		Body:      data[HeaderLen:],
 	}
 
 	if frame.Version != Version {
@@ -187,12 +204,8 @@ func ParseFrame(data []byte) (Frame, error) {
 			frame.Version,
 		)
 	}
-	if frame.Flags != 0 {
-		return frame, NewError(
-			ErrorCodeProtocolInvalidFlags,
-			"unsupported flags %d",
-			frame.Flags,
-		)
+	if err := validateFrameFlags(frame.Type, frame.Flags); err != nil {
+		return frame, err
 	}
 	if !frame.Type.Known() {
 		return frame, NewError(
@@ -201,33 +214,70 @@ func ParseFrame(data []byte) (Frame, error) {
 			uint8(frame.Type),
 		)
 	}
+	if len(frame.Body) > MaxDataBodyLen {
+		return frame, NewError(
+			ErrorCodeProtocolBadBody,
+			"business frame body exceeds %d bytes",
+			MaxDataBodyLen,
+		)
+	}
 
 	return frame, nil
 }
 
 func (f Frame) MarshalBinary() ([]byte, error) {
+	header, err := MarshalHeader(f)
+	if err != nil {
+		return nil, err
+	}
+
+	frame := make([]byte, HeaderLen+len(f.Body))
+	copy(frame[:HeaderLen], header[:])
+	copy(frame[HeaderLen:], f.Body)
+	return frame, nil
+}
+
+// MarshalHeader encodes the fixed 12-byte business header.
+func MarshalHeader(f Frame) ([HeaderLen]byte, error) {
+	var header [HeaderLen]byte
+
+	if len(f.Body) > MaxDataBodyLen {
+		return header, NewError(ErrorCodeProtocolBadBody, "business frame body exceeds %d bytes", MaxDataBodyLen)
+	}
 	version := f.Version
 	if version == 0 {
 		version = Version
 	}
 	if version != Version {
-		return nil, NewError(ErrorCodeProtocolInvalidVersion, "unsupported protocol version %d", version)
+		return header, NewError(ErrorCodeProtocolInvalidVersion, "unsupported protocol version %d", version)
 	}
-	if f.Flags != 0 {
-		return nil, NewError(ErrorCodeProtocolInvalidFlags, "unsupported flags %d", f.Flags)
+	if err := validateFrameFlags(f.Type, f.Flags); err != nil {
+		return header, err
 	}
 	if !f.Type.Known() {
-		return nil, NewError(ErrorCodeProtocolUnknownType, "unknown message type 0x%02x", uint8(f.Type))
+		return header, NewError(ErrorCodeProtocolUnknownType, "unknown message type 0x%02x", uint8(f.Type))
 	}
 
-	frame := make([]byte, HeaderLen+len(f.Body))
-	frame[0] = version
-	frame[1] = byte(f.Type)
-	binary.BigEndian.PutUint16(frame[2:4], f.Flags)
-	binary.BigEndian.PutUint32(frame[4:8], f.RequestID)
-	binary.BigEndian.PutUint32(frame[8:12], f.StreamID)
-	copy(frame[HeaderLen:], f.Body)
-	return frame, nil
+	header[0] = version
+	header[1] = byte(f.Type)
+	binary.BigEndian.PutUint16(header[2:4], f.Flags)
+	binary.BigEndian.PutUint32(header[4:8], f.RequestID)
+	binary.BigEndian.PutUint32(header[8:12], f.StreamID)
+	return header, nil
+}
+
+func validateFrameFlags(frameType Type, flags uint16) error {
+	switch frameType {
+	case TypeStreamClose:
+		if flags&^StreamCloseFlagHalf != 0 {
+			return NewError(ErrorCodeProtocolInvalidFlags, "unsupported flags %d", flags)
+		}
+	default:
+		if flags != 0 {
+			return NewError(ErrorCodeProtocolInvalidFlags, "unsupported flags %d", flags)
+		}
+	}
+	return nil
 }
 
 func (t Type) Known() bool {
@@ -242,6 +292,8 @@ func (t Type) Known() bool {
 		TypeConfigAck,
 		TypeStreamOpen,
 		TypeStreamOpened,
+		TypeStreamData,
+		TypeStreamClose,
 		TypeUDPOpen,
 		TypeUDPData,
 		TypeUDPClose,
@@ -279,6 +331,10 @@ func (t Type) String() string {
 		return "stream.open"
 	case TypeStreamOpened:
 		return "stream.opened"
+	case TypeStreamData:
+		return "stream.data"
+	case TypeStreamClose:
+		return "stream.close"
 	case TypeUDPOpen:
 		return "udp.open"
 	case TypeUDPData:
@@ -413,6 +469,10 @@ type StreamOpened struct {
 	Status    uint8
 	ErrorCode uint16
 	Message   string
+}
+
+type StreamClose struct {
+	Reason uint16
 }
 
 type UDPOpen struct {
@@ -709,7 +769,16 @@ func MarshalConfigPush(message ConfigPush) ([]byte, error) {
 			return nil, err
 		}
 	}
-	return enc.bytesValue(), nil
+	body := enc.bytesValue()
+	if len(body) > MaxDataBodyLen {
+		return nil, NewError(
+			ErrorCodeConfigApplyFailed,
+			"config push body exceeds %d bytes: %d tunnels",
+			MaxDataBodyLen,
+			len(message.Tunnels),
+		)
+	}
+	return body, nil
 }
 
 func UnmarshalConfigPush(data []byte) (ConfigPush, error) {
@@ -870,6 +939,22 @@ func UnmarshalStreamOpened(data []byte) (StreamOpened, error) {
 		return message, err
 	}
 	if message.Message, err = dec.shortstr(); err != nil {
+		return message, err
+	}
+	return message, dec.done()
+}
+
+func MarshalStreamClose(message StreamClose) ([]byte, error) {
+	var enc bodyEncoder
+	enc.u16(message.Reason)
+	return enc.bytesValue(), nil
+}
+
+func UnmarshalStreamClose(data []byte) (StreamClose, error) {
+	var message StreamClose
+	dec := newBodyDecoder(data)
+	var err error
+	if message.Reason, err = dec.u16(); err != nil {
 		return message, err
 	}
 	return message, dec.done()

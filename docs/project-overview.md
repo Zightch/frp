@@ -119,7 +119,7 @@ External clients
 
 - 配置在首次登录和后续在线热重载阶段都复用整组 `config.push / config.ack` 同步。
 - `frps` 只在 `frpc` 确认配置后开放公网 listener。
-- `control connection` 只负责登录、心跳、配置同步、UDP 和少量控制消息；TCP 数据面固定走 `tcp work connection + raw relay`。
+- `control connection` 只负责登录、心跳、配置同步、UDP 和少量控制消息；TCP 数据面固定走 `tcp work connection + stream.data / stream.close`。
 - TCP/UDP 范围映射都按相同偏移规则计算目标本地端口。
 - `frpc` 不做本地 UDP idle timer，只接受 `frps` 的 `udp.close`。
 - `frpc` 普通断线固定每 `5s` 重连一次；重连周期内只输出一次“重连 frps 中...”，中间失败不刷屏。

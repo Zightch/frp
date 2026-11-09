@@ -37,10 +37,11 @@
 约束如下：
 
 - `length` 为无符号 `uint32`，固定使用小端序。
-- `length` 的值只包含后面的 `business frame bytes` 长度，不包含前面的 `4` 字节长度字段本身。
-- 读取端必须先完整读取 `4` 字节长度，再按该长度继续读取一整帧。
-- 单帧最小长度为 `12` 字节，因为业务帧头固定为 `12` 字节。
-- 单帧最大长度固定为 `4 MiB`；超过该值直接判定为传输层 framing 错误并立即关闭连接。
+- `length` 的值等于 `business frame bytes` 长度减一：`0x00000000` 表示 1 字节，`0xFFFFFFFF` 表示 4 GiB（4294967296 字节，不是 4 GiB - 1）。
+- 空负载没有合法编码；发送端不得写入 0 字节负载。
+- 读取端必须先完整读取 `4` 字节长度，再按 `length + 1` 读取一整帧。
+- 单帧负载最大 `65 KiB`（66560 字节）。超过该值直接判定为传输层 framing 错误并立即关闭连接。
+- 业务层 body 最大 `64 KiB`（65536 字节）；`12` 字节业务头加业务 body 不超过 `65548` 字节，剩余约 1 KiB 留给后续协议字段。
 
 ## 3.2 长度校验
 
@@ -48,11 +49,12 @@
 
 ```text
 read 4-byte length
--> length < 12 ? transport fatal error, close connection
--> length > 4 MiB ? transport fatal error, close connection
+-> payloadLength = length + 1
+-> payloadLength > 65 KiB ? transport fatal error, close connection
 -> read full business frame
 -> body not fully read due to EOF/timeout ? close connection
 -> parse business frame header
+-> payloadLength < 12 ? protocol bad body, close connection
 ```
 
 稳健性规则：
@@ -67,10 +69,10 @@ read 4-byte length
 ## 3.3 发送约束
 
 - `control connection` 只承载登录、心跳、配置同步、UDP 帧和少量控制帧。
-- `tcp work connection` 只在握手和建链阶段承载 `tcp.work.*`、`stream.open`、`stream.opened`；建链成功后立刻切到原始 TCP 字节转发，不再继续发送 `stream.data` 这类业务帧。
+- `tcp work connection` 承载 `tcp.work.*`、`stream.open`、`stream.opened`、`stream.data`、`stream.close`。建链成功后继续使用业务帧，不再切换到原始字节转发。
 - `control connection` 上的控制帧必须优先发送，避免配置同步、心跳和关闭语义被饿死。
-- `udp.data` 单帧 body 最大 `64 KiB`。
-- `TCP` raw relay 的分块方式属于实现细节，不再定义 `stream.data` 帧级切片规则。
+- `udp.data` 和 `stream.data` 单帧 body 最大 `64 KiB`。
+- 同一条 `tcp work connection` 同一时刻只承载一条 TCP 流；流结束后回到 idle 池，等待下一条 `stream.open`。
 
 ## 4. 业务帧格式
 
@@ -91,9 +93,9 @@ offset  size  field
 约束如下：
 
 - 除传输层最外侧的 `4` 字节长度前缀外，业务帧内部所有多字节整数都使用大端序。
-- `version` 当前固定为 `3`；收到其他版本按 `protocol_invalid_version` 拒绝，错误码为 `1003`。
+- `version` 当前固定为 `4`；收到其他版本按 `protocol_invalid_version` 拒绝，错误码为 `1003`。
 - `type` 表示业务消息类型。
-- `flags` 首版保留，发送时必须为 `0`；接收端若看到非 `0`，直接返回协议错误并关闭连接。
+- `flags` 对多数消息必须为 `0`。`stream.close` 允许 bit0（`half=1`）表示半关闭；其他位或其他类型出现非零 `flags` 时返回协议错误并关闭连接。
 - `requestId` 为当前 `connection` 内的请求响应关联 ID。
 - `streamId` 为逻辑流 ID；非流级消息必须填 `0`。
 - `body` 全部使用二进制编码，具体结构由 `type` 决定。
@@ -217,6 +219,8 @@ CPU 架构：
 | `0x11` | `config.ack` | `frpc -> frps` | binary |
 | `0x20` | `stream.open` | `frps -> frpc` | binary |
 | `0x21` | `stream.opened` | `frpc -> frps` | binary |
+| `0x22` | `stream.data` | 双向 | binary |
+| `0x23` | `stream.close` | 双向 | binary |
 | `0x30` | `udp.open` | `frps -> frpc` | binary |
 | `0x31` | `udp.data` | 双向 | binary |
 | `0x32` | `udp.close` | 双向 | binary |
@@ -230,7 +234,7 @@ CPU 架构：
 当前消息固定分成两类连接：
 
 - `control connection`：登录、心跳、配置同步、UDP 和少量错误/事件消息。
-- `tcp work connection`：先完成 `tcp.work.*` 握手，再用 `stream.open / stream.opened` 完成一次 TCP 配对，随后直接进入原始字节转发。
+- `tcp work connection`：先完成 `tcp.work.*` 握手，再用 `stream.open / stream.opened` 完成一次 TCP 配对，随后用 `stream.data` / `stream.close` 承载该流，流结束后连接回到 idle 池。
 
 ## 6. 登录与建链协议
 
@@ -649,15 +653,41 @@ body：
 | 2 | `errorCode` | `u16` | 成功时为 `0` |
 | 3 | `message` | `shortstr` | 成功时应为空 |
 
-## 9.6 TCP raw relay 语义
+## 9.6 `stream.data`
 
-- `stream.opened(status=ok)` 发出后，该 `tcp work connection` 立即从“帧模式”切换到“raw relay 模式”。
-- 切换后，这条连接上不再发送 `stream.data`、`stream.close` 或其他业务帧；双方直接双向转发原始 TCP 字节。
-- 任一侧读到 `EOF` 后，应只关闭对端写方向或关闭连接，让另一方向剩余字节尽可能继续排空。
-- 任一侧发生不可恢复读写错误、热重载冻结、session replacement、客户端重连或服务端 shutdown 时，可以直接关闭整条 busy `tcp work connection`；这就是当前 TCP 的唯一关闭语义。
-- busy `tcp work connection` 结束后不得回到 idle 池；应由 `frpc` 重新补一条新的 idle work connection。
+用途：在 `tcp work connection` 上承载一条 TCP 流的 payload。
 
-## 9.7 TCP 时序
+头字段要求：
+
+- `requestId` 必须为 `0`。
+- `streamId` 必须等于当前流的 `stream.open.streamId`。
+- `flags` 必须为 `0`。
+- body 长度为 `1` 到 `65536` 字节；空 body 按协议错误处理。
+
+约束：
+
+- 同一方向上的 `stream.data` 按发送顺序写入本地连接，不定义跨帧重排。
+- 发送端按读取到的 chunk 切帧，chunk 上限 `64 KiB`。
+
+## 9.7 `stream.close`
+
+用途：结束一条 TCP 流的一个方向或中止整条流。
+
+头字段要求：
+
+- `requestId` 必须为 `0`。
+- `streamId` 必须等于当前流的 `stream.open.streamId`。
+- `flags` bit0 为 `1` 表示半关闭；为 `0` 表示中止。
+- body 为 `u16 reason`，取值使用 `CloseReason*` 常量。
+
+语义：
+
+- 收到 `half=1` 时，接收方对本地连接执行 `CloseWrite`，另一方向继续转发。
+- 收到 `half=0` 时，双方关闭本地连接，当前 work 连接按错误路径 `Retire`。
+- 两个方向都收到 `half=1` 后，流结束，`frps` 把 work 连接 `Release` 回 idle 队尾。
+- `frpc` 在流结束后回到读循环，等待下一条 `stream.open`，不关闭 work 连接。
+
+## 9.8 TCP 复用时序
 
 ```text
 frpc login ok
@@ -670,10 +700,14 @@ public tcp accepted on frps
 -> frps sends stream.open on that work connection
 -> frpc dials local tcp target
 -> frpc sends stream.opened(status=ok)
--> both sides switch the same work connection to raw byte relay
--> on EOF / error / reload / shutdown, busy work connection closes
--> frpc replenishes idle pool
+-> both sides exchange stream.data
+-> each side sends stream.close(half=1) after local EOF
+-> both directions closed: frps Releases the work connection to the idle tail
+-> frpc keeps reading the same work connection for the next stream.open
 ```
+
+- 只有读写错误、协议错误、热重载冻结、session replacement 或服务端 shutdown 才 `Retire` busy work connection。
+- 本地目标拨号失败时，`frpc` 回复 `stream.opened(status=error)`，work 连接回到 idle 池，不重新拨号。
 
 ## 10. UDP 会话协议
 

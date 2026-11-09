@@ -113,28 +113,39 @@ func (c *Client) serveTCPWorkConn(ctx context.Context, state *sessionState, conn
 		_ = state.removeTCPWorkConn(conn)
 	}()
 
-	frame, err := c.readMessageWithState(conn, state, 0)
-	if err != nil {
-		if ctx.Err() == nil {
-			c.noteWorkPoolFailure(health, err)
+	for {
+		frame, err := c.readMessageWithState(conn, state, 0)
+		if err != nil {
+			if ctx.Err() == nil {
+				c.noteWorkPoolFailure(health, err)
+			}
+			c.notifyTCPWorkPoolWake(ctx, state.removeTCPWorkConn(conn), wakeCh)
+			return
 		}
-		c.notifyTCPWorkPoolWake(ctx, state.removeTCPWorkConn(conn), wakeCh)
-		return
-	}
-	if frame.Type == protocol.TypeError {
-		c.noteWorkPoolFailure(health, c.remoteError(frame))
-		c.notifyTCPWorkPoolWake(ctx, state.removeTCPWorkConn(conn), wakeCh)
-		return
-	}
-	if !state.markTCPWorkConnBusy(conn) {
-		return
-	}
+		if frame.Type == protocol.TypeError {
+			c.noteWorkPoolFailure(health, c.remoteError(frame))
+			c.notifyTCPWorkPoolWake(ctx, state.removeTCPWorkConn(conn), wakeCh)
+			return
+		}
+		if !state.markTCPWorkConnBusy(conn) {
+			return
+		}
 
-	// 这条连接真正开始承载隧道流量，补池退避清零。
-	health.recordSuccess()
-	c.notifyTCPWorkPoolWake(ctx, true, wakeCh)
+		// 这条连接真正开始承载隧道流量，补池退避清零。
+		health.recordSuccess()
+		c.notifyTCPWorkPoolWake(ctx, true, wakeCh)
 
-	_ = c.handleWorkStreamOpen(conn, state, frame)
+		if err := c.handleWorkStreamOpen(conn, state, frame); err != nil {
+			if ctx.Err() == nil {
+				c.noteWorkPoolFailure(health, err)
+			}
+			c.notifyTCPWorkPoolWake(ctx, state.removeTCPWorkConn(conn), wakeCh)
+			return
+		}
+		if !state.markTCPWorkConnIdle(conn) {
+			return
+		}
+	}
 }
 
 func (c *Client) noteWorkPoolFailure(health *workPoolHealth, err error) {

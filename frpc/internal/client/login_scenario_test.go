@@ -101,15 +101,24 @@ func TestClientHandleWorkStreamOpenUsesSnapshotForFirstStream(t *testing.T) {
 		t.Fatalf("unexpected stream.opened: %#v", opened)
 	}
 
-	if _, err := workServer.Write([]byte("ping")); err != nil {
-		t.Fatalf("write raw work payload: %v", err)
+	writeFrame(t, workServer, protocol.Frame{
+		Type:     protocol.TypeStreamData,
+		StreamID: 70,
+		Body:     []byte("ping"),
+	})
+	response := readFrame(t, workServer)
+	if response.Type != protocol.TypeStreamData || string(response.Body) != "login-snapshot" {
+		t.Fatalf("unexpected payload from snapshot target: %#v", response)
 	}
-	response := make([]byte, len("login-snapshot"))
-	if _, err := io.ReadFull(workServer, response); err != nil {
-		t.Fatalf("read relayed response: %v", err)
-	}
-	if string(response) != "login-snapshot" {
-		t.Fatalf("unexpected payload from snapshot target: %q", string(response))
+	writeFrame(t, workServer, protocol.Frame{
+		Type:     protocol.TypeStreamClose,
+		Flags:    protocol.StreamCloseFlagHalf,
+		StreamID: 70,
+		Body:     mustMarshalClientClose(t, protocol.CloseReasonEOF),
+	})
+	clientClose := readFrame(t, workServer)
+	if clientClose.Type != protocol.TypeStreamClose || clientClose.Flags&protocol.StreamCloseFlagHalf == 0 {
+		t.Fatalf("unexpected client close frame: %#v", clientClose)
 	}
 
 	select {

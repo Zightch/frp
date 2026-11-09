@@ -55,7 +55,7 @@
 - `tcp_work_pool.go`
   - idle / busy work conn 池
 - `tcp_work_runtime.go`
-  - work conn 上的 `stream.open` 建链和 raw relay
+  - work conn 上的 `stream.open` 建链和 `stream.data` / `stream.close` 中继
 - `targets.go`
   - tunnel 查找
   - TCP/UDP 共用端口偏移换算
@@ -193,8 +193,9 @@ server.hello -> tcp work pool target
 -> 按 tunnelId + remotePort 解析本地目标
 -> net.DialTimeout(local target)
 -> stream.opened
--> same work conn switches to raw relay
--> busy work conn closes on EOF / error / reload / reconnect
+-> same work conn carries stream.data / stream.close
+-> both directions half-closed, work conn returns to the pool
+-> busy work conn closes only on error / reload / reconnect
 ```
 
 当前错误路径：

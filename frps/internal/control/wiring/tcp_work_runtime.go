@@ -12,6 +12,7 @@ import (
 	"github.com/zightch/frp/frps/pkg/protocol"
 	"github.com/zightch/frp/frps/pkg/ratepolicy"
 	"github.com/zightch/frp/frps/pkg/tap"
+	"github.com/zightch/frp/frps/pkg/transport"
 )
 
 func (s *Server) serveTunnelListenerOverTCPWork(serve tunnelRuntimeServeContext, listener net.Listener) {
@@ -57,7 +58,12 @@ func (s *Server) handlePublicTCPWorkConnection(serve tunnelRuntimeServeContext, 
 			serve.logger.Warn("tcp work stream open failed", "stream_id", openOp.streamID, "tunnel_id", serve.tunnel.TunnelID, "error", err)
 		}
 		serve.session.ClosePublicStream(openOp.streamID)
-		serve.session.RetireTCPWorkConn(workConn)
+		var rejected streamOpenRejectedError
+		if errors.As(err, &rejected) {
+			serve.session.ReleaseTCPWorkConn(workConn)
+		} else {
+			serve.session.RetireTCPWorkConn(workConn)
+		}
 		return
 	}
 
@@ -86,37 +92,184 @@ func (s *Server) openTCPWorkStream(workConn net.Conn, session *sessionState, ope
 
 	select {
 	case openErr := <-openOp.stream.Ready:
-		return openErr
+		if openErr != nil {
+			return streamOpenRejectedError{err: openErr}
+		}
+		return nil
 	case <-time.After(s.timeouts().ControlWrite):
 		return fmt.Errorf("stream open timeout")
 	}
 }
 
+type streamOpenRejectedError struct {
+	err error
+}
+
+func (e streamOpenRejectedError) Error() string {
+	return e.err.Error()
+}
+
+func (e streamOpenRejectedError) Unwrap() error {
+	return e.err
+}
+
 func (s *Server) relayPublicTCPOverWorkConn(session *sessionState, streamID uint32, stream *publicStream, workConn net.Conn) {
 	limitCtx, limiters := streamRateLimitForTCPWork(session, streamID)
-
-	var cleanup sync.Once
-	cleanupAll := func() {
-		cleanup.Do(func() {
-			session.ClosePublicStream(streamID)
-			session.RetireTCPWorkConn(workConn)
-		})
-	}
+	var writeMu sync.Mutex
 
 	errCh := make(chan error, 2)
 	go func() {
-		errCh <- copyTCPRawConn(workConn, stream.Conn, limitCtx, limiters.Downlink, stream, tap.ToBackend)
+		errCh <- relayPublicToWork(workConn, &writeMu, streamID, stream, limitCtx, limiters.Uplink)
 	}()
 	go func() {
-		errCh <- copyTCPRawConn(stream.Conn, workConn, limitCtx, limiters.Uplink, stream, tap.ToClient)
+		errCh <- relayWorkToPublic(workConn, streamID, stream, limitCtx, limiters.Downlink)
 	}()
 
 	firstErr := <-errCh
 	if firstErr != nil {
-		cleanupAll()
+		_ = workConn.Close()
+		_ = stream.Conn.Close()
 	}
-	<-errCh
-	cleanupAll()
+	secondErr := <-errCh
+
+	session.ClosePublicStream(streamID)
+	if firstErr == nil && secondErr == nil {
+		session.ReleaseTCPWorkConn(workConn)
+		return
+	}
+	session.RetireTCPWorkConn(workConn)
+}
+
+func relayPublicToWork(workConn net.Conn, writeMu *sync.Mutex, streamID uint32, stream *publicStream, limitCtx context.Context, limiter ratepolicy.Limiter) error {
+	observed := &observedReader{reader: stream.Conn, stream: stream, direction: tap.ToBackend}
+	buffer := make([]byte, ratepolicy.ChunkSize(limiter, protocol.MaxDataBodyLen))
+
+	for {
+		n, err := observed.Read(buffer)
+		if n > 0 {
+			writeErr := ratepolicy.WritePayload(limitCtx, limiter, protocol.MaxDataBodyLen, buffer[:n], func(chunk []byte) error {
+				return writeStreamFrame(workConn, writeMu, protocol.Frame{
+					Type:     protocol.TypeStreamData,
+					StreamID: streamID,
+					Body:     chunk,
+				})
+			})
+			if writeErr != nil {
+				return writeErr
+			}
+		}
+
+		if err == nil {
+			continue
+		}
+		if errors.Is(err, io.EOF) {
+			return writeStreamClose(workConn, writeMu, streamID, protocol.CloseReasonEOF, true)
+		}
+		_ = writeStreamClose(workConn, writeMu, streamID, protocol.CloseReasonReadError, false)
+		return err
+	}
+}
+
+func relayWorkToPublic(workConn net.Conn, streamID uint32, stream *publicStream, limitCtx context.Context, limiter ratepolicy.Limiter) error {
+	buffer := make([]byte, transport.MaxFramePayload)
+
+	for {
+		data, err := transport.ReadFrameInto(workConn, 0, buffer)
+		if err != nil {
+			return err
+		}
+		frame, err := protocol.ParseFrameInPlace(data)
+		if err != nil {
+			return err
+		}
+
+		switch frame.Type {
+		case protocol.TypeStreamData:
+			if frame.StreamID != streamID {
+				return fmt.Errorf("stream.data for stream %d on stream %d connection", frame.StreamID, streamID)
+			}
+			if frame.RequestID != 0 {
+				return fmt.Errorf("stream.data requestId must be zero")
+			}
+			if len(frame.Body) == 0 {
+				return fmt.Errorf("stream.data body is empty")
+			}
+			if err := writePublicPayload(stream, limitCtx, limiter, frame.Body); err != nil {
+				return err
+			}
+		case protocol.TypeStreamClose:
+			if frame.StreamID != streamID {
+				return fmt.Errorf("stream.close for stream %d on stream %d connection", frame.StreamID, streamID)
+			}
+			closeMessage, err := protocol.UnmarshalStreamClose(frame.Body)
+			if err != nil {
+				return err
+			}
+			if frame.Flags&protocol.StreamCloseFlagHalf == 0 {
+				return fmt.Errorf("stream aborted: reason=%d", closeMessage.Reason)
+			}
+			closeErr := closeTCPWrite(stream.Conn)
+			if closeErr != nil && !errors.Is(closeErr, net.ErrClosed) {
+				return closeErr
+			}
+			return nil
+		default:
+			return fmt.Errorf("unexpected work frame %s", frame.Type)
+		}
+	}
+}
+
+func writeStreamFrame(conn net.Conn, writeMu *sync.Mutex, frame protocol.Frame) error {
+	header, err := protocol.MarshalHeader(frame)
+	if err != nil {
+		return err
+	}
+	writeMu.Lock()
+	defer writeMu.Unlock()
+	return transport.WriteFrameVectored(conn, header[:], frame.Body, 0)
+}
+
+func writeStreamClose(conn net.Conn, writeMu *sync.Mutex, streamID uint32, reason uint16, half bool) error {
+	body, err := protocol.MarshalStreamClose(protocol.StreamClose{Reason: reason})
+	if err != nil {
+		return err
+	}
+	flags := uint16(0)
+	if half {
+		flags = protocol.StreamCloseFlagHalf
+	}
+	return writeStreamFrame(conn, writeMu, protocol.Frame{
+		Type:     protocol.TypeStreamClose,
+		Flags:    flags,
+		StreamID: streamID,
+		Body:     body,
+	})
+}
+
+func writePublicPayload(stream *publicStream, limitCtx context.Context, limiter ratepolicy.Limiter, payload []byte) error {
+	return ratepolicy.WritePayload(limitCtx, limiter, protocol.MaxDataBodyLen, payload, func(chunk []byte) error {
+		if err := writeConnFull(stream.Conn, chunk); err != nil {
+			return err
+		}
+		observeStreamWrite(stream, tap.ToClient, chunk)
+		return nil
+	})
+}
+
+func observeStreamWrite(stream *publicStream, direction tap.Direction, payload []byte) {
+	if stream == nil || len(payload) == 0 {
+		return
+	}
+	stream.Touch(time.Now().UTC())
+	switch direction {
+	case tap.ToBackend:
+		stream.BytesToBackend.Add(int64(len(payload)))
+	case tap.ToClient:
+		stream.BytesToClient.Add(int64(len(payload)))
+	}
+	if captures := stream.Captures.Current(); !captures.Empty() {
+		captures.Write(direction, payload)
+	}
 }
 
 func streamRateLimitForTCPWork(session *sessionState, streamID uint32) (context.Context, ratepolicy.TunnelLimiters) {
@@ -129,63 +282,6 @@ func streamRateLimitForTCPWork(session *sessionState, streamID uint32) (context.
 		return context.Background(), ratepolicy.TunnelLimiters{}
 	}
 	return limitCtx, limiters
-}
-
-func copyTCPRawConn(dst net.Conn, src net.Conn, limitCtx context.Context, limiter ratepolicy.Limiter, stream *publicStream, direction tap.Direction) error {
-	observed := &observedReader{reader: src, stream: stream, direction: direction}
-	if limiter == nil {
-		return copyTCPRawConnFast(dst, observed, stream)
-	}
-
-	if limitCtx == nil {
-		limitCtx = context.Background()
-	}
-
-	buffer := make([]byte, ratepolicy.ChunkSize(limiter, protocol.MaxDataBodyLen))
-	for {
-		n, err := observed.Read(buffer)
-		if n > 0 {
-			payload := buffer[:n]
-			writeErr := ratepolicy.WritePayload(limitCtx, limiter, protocol.MaxDataBodyLen, payload, func(chunk []byte) error {
-				return writeConnFull(dst, chunk)
-			})
-			if writeErr != nil {
-				return writeErr
-			}
-		}
-
-		if err == nil {
-			continue
-		}
-		if errors.Is(err, io.EOF) {
-			closeErr := closeTCPWrite(dst)
-			if closeErr != nil && !errors.Is(closeErr, net.ErrClosed) {
-				return closeErr
-			}
-			return nil
-		}
-		return err
-	}
-}
-
-func copyTCPRawConnFast(dst net.Conn, src io.Reader, stream *publicStream) error {
-	_, err := copyTCPFast(dst, src)
-	if err != nil {
-		return err
-	}
-
-	closeErr := closeTCPWrite(dst)
-	if closeErr != nil && !errors.Is(closeErr, net.ErrClosed) {
-		return closeErr
-	}
-	return nil
-}
-
-func copyTCPFast(dst net.Conn, src io.Reader) (int64, error) {
-	if readerFrom, ok := dst.(io.ReaderFrom); ok {
-		return readerFrom.ReadFrom(src)
-	}
-	return io.Copy(dst, src)
 }
 
 // observedReader counts bytes per direction and forwards payload copies to the

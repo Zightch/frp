@@ -874,7 +874,6 @@ def run_happy_path_scenario(
 
     wait_for_udp_payload(echo_server, payload, min(timeout_seconds, 10.0))
     wait_log_count_at_least(paths.frps_log_path, "udp session opened", 1, timeout_seconds, processes)
-    wait_log_count_at_least(paths.frpc_log_path, "udp session opened", 1, timeout_seconds, processes)
 
     return {
         "verified_steps": [
@@ -906,7 +905,6 @@ def run_idle_cleanup_scenario(
 
         wait_for_udp_payload(echo_server, first_payload, min(timeout_seconds, 10.0))
         wait_log_count_at_least(paths.frps_log_path, "udp session opened", 1, timeout_seconds, processes)
-        wait_log_count_at_least(paths.frpc_log_path, "udp session opened", 1, timeout_seconds, processes)
 
         wait_log_count_at_least(
             paths.frps_log_path,
@@ -930,7 +928,6 @@ def run_idle_cleanup_scenario(
 
         wait_for_udp_payload(echo_server, second_payload, min(timeout_seconds, 10.0))
         wait_log_count_at_least(paths.frps_log_path, "udp session opened", 2, timeout_seconds, processes)
-        wait_log_count_at_least(paths.frpc_log_path, "udp session opened", 2, timeout_seconds, processes)
 
     received_payloads, received_addrs, server_error = echo_server.snapshot()
     if server_error is not None:

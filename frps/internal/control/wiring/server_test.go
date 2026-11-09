@@ -275,17 +275,16 @@ func TestServerForwardsTCPStream(t *testing.T) {
 		t.Fatalf("write public Conn: %v", err)
 	}
 
-	var forwarded [5]byte
-	if _, err := io.ReadFull(workConn, forwarded[:]); err != nil {
-		t.Fatalf("read work payload: %v", err)
-	}
-	if string(forwarded[:]) != "hello" {
-		t.Fatalf("unexpected forwarded payload: %q", string(forwarded[:]))
+	forwarded := readMessage(t, workConn)
+	if forwarded.Type != protocol.TypeStreamData || string(forwarded.Body) != "hello" {
+		t.Fatalf("unexpected forwarded frame: %#v", forwarded)
 	}
 
-	if _, err := workConn.Write([]byte("world")); err != nil {
-		t.Fatalf("write work payload: %v", err)
-	}
+	writeMessage(t, workConn, protocol.Frame{
+		Type:     protocol.TypeStreamData,
+		StreamID: streamOpenFrame.StreamID,
+		Body:     []byte("world"),
+	})
 
 	var response [5]byte
 	if _, err := io.ReadFull(publicConn, response[:]); err != nil {
@@ -296,13 +295,53 @@ func TestServerForwardsTCPStream(t *testing.T) {
 	}
 
 	_ = publicConn.Close()
+	closeFrame := readMessage(t, workConn)
+	if closeFrame.Type != protocol.TypeStreamClose || closeFrame.Flags&protocol.StreamCloseFlagHalf == 0 {
+		t.Fatalf("unexpected close frame: %#v", closeFrame)
+	}
+	writeMessage(t, workConn, protocol.Frame{
+		Type:     protocol.TypeStreamClose,
+		Flags:    protocol.StreamCloseFlagHalf,
+		StreamID: streamOpenFrame.StreamID,
+		Body:     mustMarshalClose(t, protocol.CloseReasonEOF),
+	})
+
+	select {
+	case <-workDone:
+		t.Fatal("tcp work connection should stay alive for reuse")
+	case <-time.After(200 * time.Millisecond):
+	}
+
+	secondPublicConn := waitForTCPDial(t, remotePort)
+	defer secondPublicConn.Close()
+	secondOpenFrame := waitForTCPWorkStreamOpen(t, workConn)
+	writeTCPWorkStreamOpened(t, workConn, secondOpenFrame, protocol.StreamOpened{Status: protocol.StatusOK})
+
+	if _, err := secondPublicConn.Write([]byte("again")); err != nil {
+		t.Fatalf("write second public Conn: %v", err)
+	}
+	secondForwarded := readMessage(t, workConn)
+	if secondForwarded.Type != protocol.TypeStreamData || string(secondForwarded.Body) != "again" {
+		t.Fatalf("unexpected second forwarded frame: %#v", secondForwarded)
+	}
+	_ = secondPublicConn.Close()
+	secondClose := readMessage(t, workConn)
+	if secondClose.Type != protocol.TypeStreamClose || secondClose.Flags&protocol.StreamCloseFlagHalf == 0 {
+		t.Fatalf("unexpected second close frame: %#v", secondClose)
+	}
+	writeMessage(t, workConn, protocol.Frame{
+		Type:     protocol.TypeStreamClose,
+		Flags:    protocol.StreamCloseFlagHalf,
+		StreamID: secondOpenFrame.StreamID,
+		Body:     mustMarshalClose(t, protocol.CloseReasonEOF),
+	})
+
+	_ = controlConn.Close()
 	select {
 	case <-workDone:
 	case <-time.After(2 * time.Second):
-		t.Fatal("tcp work connection did not exit")
+		t.Fatal("tcp work connection did not exit after session close")
 	}
-
-	_ = controlConn.Close()
 	select {
 	case <-controlDone:
 	case <-time.After(2 * time.Second):
@@ -755,11 +794,16 @@ func TestServerStartsTunnelListenerOnlyAfterConfigAckAndStopsOnShutdown(t *testi
 
 	select {
 	case <-workDone:
-	case <-time.After(2 * time.Second):
-		t.Fatal("tcp work connection did not exit")
+		t.Fatal("tcp work connection should stay idle after a rejected stream")
+	case <-time.After(200 * time.Millisecond):
 	}
 
 	_ = controlConn.Close()
+	select {
+	case <-workDone:
+	case <-time.After(2 * time.Second):
+		t.Fatal("tcp work connection did not exit after session close")
+	}
 	select {
 	case <-controlDone:
 	case <-time.After(2 * time.Second):
@@ -1076,8 +1120,8 @@ func TestServerStartsListenersForEnabledTCPRangeTunnelAndUsesMatchedRemotePort(t
 	_ = singleConn.Close()
 	select {
 	case <-singleWorkDone:
-	case <-time.After(2 * time.Second):
-		t.Fatal("single tcp work connection did not exit")
+		t.Fatal("single tcp work connection should stay idle after a rejected stream")
+	case <-time.After(200 * time.Millisecond):
 	}
 
 	rangeConn := waitForTCPDial(t, rangePort+1)
@@ -1101,11 +1145,21 @@ func TestServerStartsListenersForEnabledTCPRangeTunnelAndUsesMatchedRemotePort(t
 	_ = rangeConn.Close()
 	select {
 	case <-rangeWorkDone:
-	case <-time.After(2 * time.Second):
-		t.Fatal("range tcp work connection did not exit")
+		t.Fatal("range tcp work connection should stay idle after a rejected stream")
+	case <-time.After(200 * time.Millisecond):
 	}
 
 	_ = controlConn.Close()
+	select {
+	case <-singleWorkDone:
+	case <-time.After(2 * time.Second):
+		t.Fatal("single tcp work connection did not exit after session close")
+	}
+	select {
+	case <-rangeWorkDone:
+	case <-time.After(2 * time.Second):
+		t.Fatal("range tcp work connection did not exit after session close")
+	}
 	select {
 	case <-controlDone:
 	case <-time.After(2 * time.Second):

@@ -67,6 +67,22 @@ func (p *tcpWorkPoolState) MarkBusy(conn net.Conn) bool {
 	return exists
 }
 
+func (p *tcpWorkPoolState) MarkIdle(conn net.Conn) bool {
+	if conn == nil {
+		return false
+	}
+	id := transport.ConnectionID(conn)
+
+	p.mu.Lock()
+	registered, exists := p.busy[id]
+	if exists {
+		delete(p.busy, id)
+		p.idle[id] = registered
+	}
+	p.mu.Unlock()
+	return exists
+}
+
 func (p *tcpWorkPoolState) Remove(conn net.Conn) bool {
 	if conn == nil {
 		return false

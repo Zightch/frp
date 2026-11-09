@@ -294,16 +294,26 @@ func TestClientHandlesStreamOpenAndData(t *testing.T) {
 		t.Fatalf("unexpected stream.opened status: %#v", opened)
 	}
 
-	if _, err := workServer.Write([]byte("hello")); err != nil {
-		t.Fatalf("write work payload: %v", err)
+	writeFrame(t, workServer, protocol.Frame{
+		Type:     protocol.TypeStreamData,
+		StreamID: 7,
+		Body:     []byte("hello"),
+	})
+
+	echoed := readFrame(t, workServer)
+	if echoed.Type != protocol.TypeStreamData || string(echoed.Body) != "hello" {
+		t.Fatalf("unexpected relayed frame: %#v", echoed)
 	}
 
-	buffer := make([]byte, 5)
-	if _, err := io.ReadFull(workServer, buffer); err != nil {
-		t.Fatalf("read raw relay payload: %v", err)
-	}
-	if string(buffer) != "hello" {
-		t.Fatalf("unexpected relayed payload: %q", string(buffer))
+	writeFrame(t, workServer, protocol.Frame{
+		Type:     protocol.TypeStreamClose,
+		Flags:    protocol.StreamCloseFlagHalf,
+		StreamID: 7,
+		Body:     mustMarshalClientClose(t, protocol.CloseReasonEOF),
+	})
+	clientClose := readFrame(t, workServer)
+	if clientClose.Type != protocol.TypeStreamClose || clientClose.Flags&protocol.StreamCloseFlagHalf == 0 {
+		t.Fatalf("unexpected client close frame: %#v", clientClose)
 	}
 
 	select {
@@ -373,8 +383,8 @@ func TestClientRejectsStreamOpenForUnknownTunnel(t *testing.T) {
 		t.Fatalf("unexpected error message: %q", opened.Message)
 	}
 
-	if err := <-errCh; err == nil || err.Error() != "tunnel 99 not found" {
-		t.Fatalf("unexpected stream.open error: %v", err)
+	if err := <-errCh; err != nil {
+		t.Fatalf("stream.open rejection should keep the work connection alive, got %v", err)
 	}
 	if state.activeStreams.Load() != 0 {
 		t.Fatalf("unexpected active stream count: %d", state.activeStreams.Load())
