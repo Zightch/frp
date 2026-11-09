@@ -6,6 +6,7 @@ import (
 	"log/slog"
 	"strconv"
 	"strings"
+	"time"
 
 	"github.com/zightch/frp/frps/pkg/protocol"
 )
@@ -53,6 +54,31 @@ func (c *Client) noteReconnect() {
 		return
 	}
 	c.infof("client", "重连 frps 中...")
+}
+
+func (c *Client) errorf(source, format string, args ...any) {
+	c.logf(slog.LevelError, source, format, args...)
+}
+
+// logWorkPoolBackoff 在补池退避等级上升时打印一次，用于判断客户端到底多久敲一次门。
+func (c *Client) logWorkPoolBackoff(failures int, delay time.Duration, err error) {
+	if c == nil {
+		return
+	}
+	c.infof("workpool", "工作连接补池失败 连续%d次 退避%s 下次最早=%s error=%v",
+		failures,
+		delay,
+		time.Now().Add(delay).Format("15:04:05"),
+		err,
+	)
+}
+
+// logWorkPoolSessionRebuild 说明补池失败已经升级为会话级故障。
+func (c *Client) logWorkPoolSessionRebuild(err error) {
+	if c == nil {
+		return
+	}
+	c.errorf("workpool", "工作连接无法建立 处置=重建控制连接 error=%v", err)
 }
 
 func (c *Client) resetBackendFailures() {
