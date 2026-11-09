@@ -17,6 +17,7 @@
 ### 完成标准
 
 - 控制连接与 work 连接都使用 2 字节长度字段：`0x0000` 表示 1 字节负载，`0xFFFF` 表示 65536 字节负载；空负载没有合法编码，写入空帧返回错误。
+- 业务 body 上限 61440 字节（60 KiB），整帧负载上限 65536 字节，`HeaderLen + MaxDataBodyLen` 不超过 65536。
 - 同一会话下打开 N 条公网 TCP 连接，frps 日志 `tcp work connection ready` 的增量稳态不超过 32 条；会话建立时预热 32 条，后续流复用不再新增。
 - `test/e2e_tcp_perf.py` 跑 3 次，上行 / 下行中位数相对基线回归不超过 3%。
 - `test/e2e_transport_perf.py` 的 TCP proxy 吞吐不低于基线中位数 3107.38 Mbps 的 97%。
@@ -112,11 +113,11 @@
 
 | 类型 | 值 | 方向 | 说明 |
 |---|---:|---|---|
-| `stream.data` | `0x22` | 双向 | `streamId` 标识流；body 为 1–65524 字节 payload；`requestId` 为 0 |
+| `stream.data` | `0x22` | 双向 | `streamId` 标识流；body 为 1–61440 字节 payload；`requestId` 为 0 |
 | `stream.close` | `0x23` | 双向 | `streamId` 标识流；body 为 `reason u16`；`flags` bit0 为 1 表示半关闭，为 0 表示中止 |
 
 - `stream.open` / `stream.opened` 的字段和值保持不变；`stream.opened(status=ok)` 之后不再切换 raw relay。
-- `stream.data` body 上限使用 `protocol.MaxDataBodyLen = 65524`（64 KiB 负载减去 12 字节业务头）；传输层负载上限统一为 65536 字节，控制帧也受同一上限约束。
+- 业务负载上限使用 `protocol.MaxDataBodyLen = 60 * 1024 = 61440`；传输层负载上限 65536 字节，其中 61440 字节给业务 body，剩余约 4 KiB 留给 12 字节业务头和后续协议字段。
 - `stream.close(flags=half)` 表示发送方向不再写数据；接收方对本地连接执行 `CloseWrite`，另一方向继续转发。两个方向都收到 half 或任一侧 abort 时回收流。
 - 未知类型、非零 `requestId` 的 `stream.data`、body 为空的 `stream.data`、`streamId=0` 的帧按协议错误关闭 work 连接。
 
@@ -133,9 +134,9 @@
 - 新增 `ParseFrameInPlace(data)`：返回 `Body` 为 `data[HeaderLen:]` 子切片的 `protocol.Frame`，不复制 body；现有 `ParseFrame` 保留给控制面使用，或在所有调用点切换后删除。池化 buffer 必须等这一帧处理完再归还 `sync.Pool`，`Frame.Body` 不跨帧持有。
 - 新增 `WriteFrameVectored` 作为写侧入口，所有帧写入经过同一条 work 连接的 `writeMu`。
 - 读超时覆盖长度字段和负载两段读取；沿用现有 `setReadDeadline` / `clearReadDeadline` 语义。
-- 业务层常量由传输层上限计算：`protocol.MaxDataBodyLen = transport.MaxFramePayload - HeaderLen = 65524`，不复制 `65536` / `65524` 字面量。依赖方向为 `protocol → transport`，`transport` 不引用 `protocol`。
-- `stream.data`、`udp.data`、TCP relay 的 chunk 上限都使用 `MaxDataBodyLen`；IPv4 UDP 报文最大 65507 字节，仍小于 65524，现有 UDP 行为不受影响。
-- 配置下发：`config.push` 仍是单帧，body 上限 65524。`configsync` 在写帧前检查编码后长度，超过上限返回 `ErrorCodeConfigApplyFailed` 并记录隧道数；本轮不做配置分片。
+- 业务层单独定义 `protocol.MaxDataBodyLen = 60 * 1024 = 61440`。它和 `transport.MaxFramePayload = 65536` 是两个事实：前者限制业务 body，后者限制整帧负载；`HeaderLen + MaxDataBodyLen = 61452`，不超过 65536，剩余约 4 KiB 留给后续协议字段。用单元测试断言这个不等式，不把 60 KiB 写成派生值。
+- `stream.data`、`udp.data`、TCP relay 的 chunk 上限都使用 `MaxDataBodyLen`。IPv4 UDP 报文最大 65507 字节，超过 61440 的报文会被拒绝；这是本轮定下的业务负载上限，UDP 不再接受 61441–65507 字节的单个报文。
+- 配置下发：`config.push` 仍是单帧，body 上限 61440。`configsync` 在写帧前检查编码后长度，超过上限返回 `ErrorCodeConfigApplyFailed` 并记录隧道数；本轮不做配置分片。
 - `pkg/tap`、`ratepolicy.ChunkSize`、诊断字节计数保持按 chunk 记录，只把 chunk 的来源从 `io.Copy` 改成帧循环。
 
 ### 4.3 work 连接状态机
@@ -184,7 +185,7 @@ idle（阻塞读，等待 stream.open）
 
 ### 4.6 删除项
 
-- `docs/protocol.md` 3.2–3.3 的 4 字节长度前缀、`MinFrameSize`、`MaxFrameSize` 和非法 length 处理规则改写为 2 字节长度字段；删除读取侧长度下限 / 上限错误，只保留读超时和 I/O 错误。
+- `docs/protocol.md` 3.2–3.3 的 4 字节长度前缀、`MinFrameSize`、`MaxFrameSize` 和非法 length 处理规则改写为 2 字节长度字段；删除读取侧长度下限 / 上限错误，只保留读超时和 I/O 错误；业务 body 上限写为 60 KiB，剩余约 4 KiB 为协议字段预算。
 - `docs/protocol.md` 9.5–9.7 的 raw relay 语义改为帧化语义；删除「busy work connection 结束后不得回到 idle 池」的表述。
 - 删除 `docs/protocol.md` 3.3 中「建链成功后立刻切到原始 TCP 字节转发」的约束。
 - 删除 raw relay 相关测试：`frpc/internal/client/tcp_work_runtime_test.go` 中只验证 `io.Copy` 的用例，`frps` 侧对应 raw copy 用例。
@@ -197,7 +198,7 @@ idle（阻塞读，等待 stream.open）
 | 范围 | 用例 |
 |---|---|
 | `pkg/transport` | 长度字段 `0x0000` 读出 1 字节负载，`0xFFFF` 读出 65536 字节负载；写入 0 字节和 65537 字节被拒绝；长度字段按小端解析；读到一半断开；`ReadFrameInto` 复用 buffer 后内容不串帧；`ParseFrameInPlace` 的 `Body` 指向原 buffer；`WriteFrameVectored` 与 `WriteFrame` 写出的字节一致 |
-| `pkg/protocol` | v4 帧编解码；`stream.data` body 上限 65524；负载小于 12 字节被 `ParseFrame` 拒绝；空 body、`streamId=0`、非零 `requestId` 被拒绝；`stream.close` half / abort 标志解析；`config.push` 编码后超过 65524 字节返回错误 |
+| `pkg/protocol` | v4 帧编解码；`stream.data` body 上限 61440；`HeaderLen + MaxDataBodyLen ≤ transport.MaxFramePayload`；负载小于 12 字节被 `ParseFrame` 拒绝；空 body、`streamId=0`、非零 `requestId` 被拒绝；`stream.close` half / abort 标志解析；`config.push` 编码后超过 61440 字节返回错误 |
 | `tcpWorkConnPool` | `Acquire` 取队头、`Release` 回队尾；同一连接可再次 `Acquire`；`Retire` 后不可再取；池关闭后 `Acquire` / `Release` 的行为 |
 | `frps` work 连接 | 正常流结束后连接回到 idle；读写错误后连接被 `Retire`；会话关闭时 `CloseAll` |
 | `frpc` work 池 | 一条流结束后 `serveTCPWorkConn` 继续等待下一条 `stream.open`；连续两条流复用同一连接；只有承载流量后补池退避才清零；TLS 失败仍触发会话重建 |
@@ -211,8 +212,8 @@ idle（阻塞读，等待 stream.open）
 - 半关闭场景：客户端先 `CloseWrite`，服务端继续回传剩余数据，最后两端正常结束并复用连接。
 - 异常场景：中继途中关闭 frpc、关闭 frps、替换 session；连接被 `Retire`，不回到池中。
 - 版本场景：v3 frpc 连接 v4 frps，收到协议版本错误并退出。
-- 配置超限：构造超过 65524 字节的 `config.push`，返回 `ErrorCodeConfigApplyFailed`，不发送超长帧，连接保持可用。
-- UDP 边界：`udp.data` body 65524 字节转发成功，65525 字节返回协议错误。
+- 配置超限：构造超过 61440 字节的 `config.push`，返回 `ErrorCodeConfigApplyFailed`，不发送超长帧，连接保持可用。
+- UDP 边界：`udp.data` body 61440 字节转发成功，61441 字节返回协议错误。
 
 ### 5.3 性能与验收
 
@@ -240,8 +241,8 @@ idle（阻塞读，等待 stream.open）
 
 - 极简核心（§1）：只实现阶段 1 的单流复用。不写多流调度、每流窗口、fan-out、权重、哈希；不新增抽象层；直接复用现有 `tcpWorkConnPool`、`Release`、`Retire`。传输层只保留 2 字节定界一种实现，不保留 4 字节 / 2 字节双格式和格式开关。
 - 激进更新（§2）：协议版本 3 → 4，只保留帧化这一种数据面实现。不保留 raw relay 开关，不做 v3 / v4 双协议，不写兼容桥。
-- 单一来源（§3）：work 连接的 idle / busy 状态只由 `tcpWorkConnPool` 和 `tcpWorkConnHandle` 持有；不在 session、relay、诊断代码里复制一份连接状态。帧负载上限只由 `transport.MaxFramePayload` 持有，`protocol.MaxDataBodyLen` 由它计算，不复制 `65536` / `65524` 字面量。
-- 边界检查（§4）：长度字段编码和 1–65536 负载范围只在 `pkg/transport` 校验一次；业务头最小长度、`streamId`、`requestId`、body 上限只在 `pkg/protocol` 校验一次；`config.push` 的 65524 字节上限只在 `configsync` 写帧前检查一次。relay 循环不重复做入口校验。配置和 HTTP 报文规则不变：未知字段忽略，已知字段类型错误拒绝。
+- 单一来源（§3）：work 连接的 idle / busy 状态只由 `tcpWorkConnPool` 和 `tcpWorkConnHandle` 持有；不在 session、relay、诊断代码里复制一份连接状态。整帧负载上限只由 `transport.MaxFramePayload` 持有，业务 body 上限只由 `protocol.MaxDataBodyLen` 持有；两处都用常量名引用，不在调用点写字面量。
+- 边界检查（§4）：长度字段编码和 1–65536 负载范围只在 `pkg/transport` 校验一次；业务头最小长度、`streamId`、`requestId`、body 上限只在 `pkg/protocol` 校验一次；`config.push` 的 61440 字节上限只在 `configsync` 写帧前检查一次。relay 循环不重复做入口校验。配置和 HTTP 报文规则不变：未知字段忽略，已知字段类型错误拒绝。
 - 结构重构（§5）：新代码按职责放在现有包内，不新增中转层；单个文件接近 1000 行或职责混杂时，按 `docs/development-principles.md` 的目录规则拆成子目录。Go 包依赖保持无环。
 - 删除优先（§6）：raw relay 复制函数、协议文档中的 raw relay 段落、只验证 `io.Copy` 的测试随实现一起删除；不保留「以后可能有用」的旧分支。
 - 测试覆盖（§7）：覆盖流结束回收、半关闭、异常中止、会话替换、连接关闭、连续复用、版本拒绝；删除失效的 raw relay 测试。
