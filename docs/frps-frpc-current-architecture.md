@@ -440,7 +440,7 @@ erDiagram
 - `frps/internal/settings/entrycerts/`
 - `frps/internal/settings/timeouts/`
 - `frps/internal/system/{network_snapshot,port_owner,stats_linux,stats_windows}.go`
-- `frps/pkg/protocol/protocol.go`
+- `frps/pkg/protocol/{protocol,messages,codec*}.go`
 - `frps/pkg/transport/transport.go`
 - `frps/pkg/ratepolicy/`
 - `frps/pkg/observe/types.go`
