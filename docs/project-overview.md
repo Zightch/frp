@@ -17,7 +17,7 @@
 - `proxy_group` 登录 `key` 固定为 `32` 位小写 hex `client_id` 加 `64` 位小写 hex `client_secret`。
 - `frpc` 登录采用无条件 challenge + HMAC-SHA512 proof；challenge 阶段不查数据库，失败统一返回 `1110 auth_failed` 并在返回前随机延迟。
 - 一个 `proxy_group` 固定只允许 `1` 个在线 `frpc`。
-- 相同 `client_id` 的 `frpc` 重连会接管尚未完成掉线清理的旧 session；同 `proxy_group` 中不同 `client_id` 的后登录者会收到 `1107 auth_client_limit_reached` 并直接退出。
+- 相同 `client_id` 的 `frpc` 重连会接管尚未完成掉线清理的旧 session；同 `proxy_group` 中不同 `client_id` 的后登录者会收到 `1107 auth_client_limit_reached`，`frpc` 按冲突退避重试，不退出进程。
 - 登录成功后由 `frps` 下发首次 `config.push`，`frpc` 回 `config.ack`。
 - `server.hello` 当前会同时下发 `tcp work pool` 参数和会话级 `work secret`。
 - `frpc` 登录成功后会预热固定数量的 idle `tcp work connection`。

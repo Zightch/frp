@@ -139,36 +139,3 @@ func (s *Server) replyTCPWorkRegisterError(conn net.Conn, session *sessionState,
 		)
 	}
 }
-
-func (s *Server) acquireTCPWorkConn(sessionID uint64) (net.Conn, bool) {
-	runtime := s.runtimeExecutor(sessionID)
-	if runtime == nil || runtime.session == nil {
-		return nil, false
-	}
-	return runtime.session.AcquireTCPWorkConn()
-}
-
-func (s *Server) releaseTCPWorkConn(sessionID uint64, conn net.Conn) bool {
-	runtime := s.runtimeExecutor(sessionID)
-	if runtime == nil || runtime.session == nil {
-		return false
-	}
-	return runtime.session.ReleaseTCPWorkConn(conn)
-}
-
-func (s *Server) retireTCPWorkConn(sessionID uint64, conn net.Conn) bool {
-	runtime := s.runtimeExecutor(sessionID)
-	if runtime == nil || runtime.session == nil {
-		return false
-	}
-	return runtime.session.RetireTCPWorkConn(conn)
-}
-
-func (s *Server) tcpWorkConnCounts(sessionID uint64) (int, int, bool) {
-	runtime := s.runtimeExecutor(sessionID)
-	if runtime == nil || runtime.session == nil {
-		return 0, 0, false
-	}
-	idle, busy := runtime.session.TCPWorkConnCounts()
-	return idle, busy, true
-}

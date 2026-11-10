@@ -239,17 +239,20 @@ sequenceDiagram
 
     par public to local
         E->>L: request bytes
-        L->>C: raw bytes over busy work conn
+        L->>C: stream.data
         C->>I: raw bytes
     and local to public
         I->>C: response bytes
-        C->>L: raw bytes
+        C->>L: stream.data
         L->>E: response bytes
     end
 
     E-->>L: EOF or close
-    C-->>I: EOF or close
-    W-->>W: retire busy work conn
+    L->>C: stream.close(half)
+    C-->>I: CloseWrite
+    I-->>C: EOF or close
+    C->>L: stream.close(half)
+    W-->>W: release work conn to idle
 ```
 
 当前实际数据面边界：

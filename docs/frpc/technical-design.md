@@ -100,7 +100,7 @@ end
 - 相同 `client_id` 重连时，`frps` 会在 `auth.finish` 后接管尚未清理的旧 session
 - 同 `proxy_group` 如果已有不同 `client_id` 的在线 `frpc`，`frps` 会返回 `1107 auth_client_limit_reached`
 - 该错误当前固定 `retryable=false`，并在消息里携带当前在线 `frpc` 的 `ip:port`
-- `frpc` 收到这类非重试远端错误后直接退出，不进入重连
+- `frpc` 收到这类非重试远端错误后按冲突退避等待 `30s` 到 `60s` 重试，不退出进程
 
 ### 3.2 会话状态
 
@@ -195,7 +195,7 @@ server.hello -> tcp work pool target
 -> stream.opened
 -> same work conn carries stream.data / stream.close
 -> both directions half-closed, work conn returns to the pool
--> busy work conn closes only on error / reload / reconnect
+-> work conn closes only on error / reload / reconnect
 ```
 
 当前错误路径：

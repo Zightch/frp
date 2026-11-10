@@ -8,12 +8,11 @@ import (
 	"log/slog"
 	"net"
 	"sync"
-	"sync/atomic"
 	"time"
 
 	appconfig "github.com/zightch/frp/frpc/internal/config"
-	"github.com/zightch/frp/frps/pkg/protocol"
 	"github.com/zightch/frp/frps/pkg/observe"
+	"github.com/zightch/frp/frps/pkg/protocol"
 	"github.com/zightch/frp/frps/pkg/transport"
 )
 
@@ -35,7 +34,6 @@ type Client struct {
 	frameIO        transport.FrameIO
 	buildTLSConfig func(string) (*tls.Config, error)
 
-	attempt   atomic.Uint64
 	reconnect reconnectBackoff
 	// reconnectSleep is overridable in tests; nil uses a real timer.
 	reconnectSleep func(context.Context, time.Duration) bool
@@ -72,8 +70,9 @@ func (c *Client) Run(ctx context.Context) error {
 		return err
 	}
 
+	var attempt uint64
 	for {
-		attempt := c.attempt.Add(1)
+		attempt++
 		err := c.runOnce(ctx, credentials)
 		if ctx.Err() != nil {
 			return nil
@@ -272,17 +271,6 @@ func (c *Client) frameContext(conn net.Conn, state *sessionState) transport.Fram
 		frameContext.SessionID = state.sessionID
 	}
 	return frameContext
-}
-
-func (c *Client) ObserveState() observe.ClientObservedState {
-	state := c.currentState()
-	if state == nil {
-		return observe.ClientObservedState{
-			Attempt:      c.attempt.Load(),
-			RecoveryMode: observe.RecoveryModeReconnect,
-		}
-	}
-	return state.observeState(c.attempt.Load())
 }
 
 func (c *Client) currentState() *sessionState {

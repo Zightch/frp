@@ -114,10 +114,3 @@ func (s *sessionState) CloseBusyTCPWorkConns() {
 	}
 	s.tcpWork.CloseBusy()
 }
-
-func (s *sessionState) TCPWorkConnCounts() (int, int) {
-	if s == nil || s.tcpWork == nil {
-		return 0, 0
-	}
-	return s.tcpWork.Counts()
-}

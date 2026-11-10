@@ -14,7 +14,8 @@ const (
 	LengthPrefixSize = 4
 	MaxFramePayload  = 65 * 1024
 	// smallFrameWriteThreshold keeps one small frame in a single Write call.
-	smallFrameWriteThreshold  = 8 * 1024
+	smallFrameWriteThreshold = 8 * 1024
+	// 12 is the business frame header size; larger headers use net.Buffers.
 	smallFrameWriteBufferSize = LengthPrefixSize + 12 + smallFrameWriteThreshold
 )
 

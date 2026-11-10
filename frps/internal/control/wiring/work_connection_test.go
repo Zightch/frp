@@ -68,25 +68,26 @@ func TestServerAcceptsTCPWorkConnection(t *testing.T) {
 	defer clientConn.Close()
 
 	waitForTCPWorkCounts(t, server, hello.SessionID, 1, 0)
+	session := server.runtimeExecutor(hello.SessionID).session
 
-	workConn, ok := server.acquireTCPWorkConn(hello.SessionID)
+	workConn, ok := session.AcquireTCPWorkConn()
 	if !ok || workConn == nil {
 		t.Fatal("expected tcp work connection to be acquired")
 	}
 	waitForTCPWorkCounts(t, server, hello.SessionID, 0, 1)
 
-	if !server.releaseTCPWorkConn(hello.SessionID, workConn) {
+	if !session.ReleaseTCPWorkConn(workConn) {
 		t.Fatal("expected tcp work connection to be released")
 	}
 	waitForTCPWorkCounts(t, server, hello.SessionID, 1, 0)
 
-	workConn, ok = server.acquireTCPWorkConn(hello.SessionID)
+	workConn, ok = session.AcquireTCPWorkConn()
 	if !ok || workConn == nil {
 		t.Fatal("expected tcp work connection to be re-acquired")
 	}
 	waitForTCPWorkCounts(t, server, hello.SessionID, 0, 1)
 
-	if !server.retireTCPWorkConn(hello.SessionID, workConn) {
+	if !session.RetireTCPWorkConn(workConn) {
 		t.Fatal("expected tcp work connection to be retired")
 	}
 	waitForTCPWorkCounts(t, server, hello.SessionID, 0, 0)
@@ -312,8 +313,9 @@ func TestServerShutdownSessionClosesBusyTCPWorkConnection(t *testing.T) {
 	defer clientConn.Close()
 
 	waitForTCPWorkCounts(t, server, hello.SessionID, 1, 0)
+	session := server.runtimeExecutor(hello.SessionID).session
 
-	workConn, ok := server.acquireTCPWorkConn(hello.SessionID)
+	workConn, ok := session.AcquireTCPWorkConn()
 	if !ok || workConn == nil {
 		t.Fatal("expected tcp work connection to be acquired")
 	}
@@ -365,14 +367,14 @@ func TestSessionFreezeTunnelRuntimeClosesBusyTCPWorkConnectionsOnly(t *testing.T
 		t.Fatal("expected busy work connection to be acquired")
 	}
 
-	idleBefore, busyBefore := session.TCPWorkConnCounts()
+	idleBefore, busyBefore := session.tcpWork.Counts()
 	if idleBefore != 1 || busyBefore != 1 {
 		t.Fatalf("unexpected pool counts before freeze: idle=%d busy=%d", idleBefore, busyBefore)
 	}
 
 	session.FreezeTunnelRuntime()
 
-	idleAfter, busyAfter := session.TCPWorkConnCounts()
+	idleAfter, busyAfter := session.tcpWork.Counts()
 	if idleAfter != 1 || busyAfter != 0 {
 		t.Fatalf("unexpected pool counts after freeze: idle=%d busy=%d", idleAfter, busyAfter)
 	}
@@ -503,6 +505,7 @@ func TestServerDoesNotExposeTCPWorkConnBeforeReadyWriteCompletes(t *testing.T) {
 	defer func() {
 		_ = controlConn.Close()
 	}()
+	session := server.runtimeExecutor(hello.SessionID).session
 
 	clientRaw, serverRaw := net.Pipe()
 	clientConn := &connWithRemoteAddr{
@@ -555,12 +558,12 @@ func TestServerDoesNotExposeTCPWorkConnBeforeReadyWriteCompletes(t *testing.T) {
 		t.Fatal("timed out waiting for tcp.work.ready write to start")
 	}
 
-	if workConn, ok := server.acquireTCPWorkConn(hello.SessionID); ok || workConn != nil {
+	if workConn, ok := session.AcquireTCPWorkConn(); ok || workConn != nil {
 		t.Fatal("expected work connection to remain unavailable before ready write completes")
 	}
-	idle, busy, ok := server.tcpWorkConnCounts(hello.SessionID)
-	if !ok || idle != 0 || busy != 0 {
-		t.Fatalf("unexpected pool counts before ready completes: idle=%d busy=%d ok=%v", idle, busy, ok)
+	idle, busy := session.tcpWork.Counts()
+	if idle != 0 || busy != 0 {
+		t.Fatalf("unexpected pool counts before ready completes: idle=%d busy=%d", idle, busy)
 	}
 
 	readyFrame := readMessage(t, clientConn)
@@ -572,11 +575,11 @@ func TestServerDoesNotExposeTCPWorkConnBeforeReadyWriteCompletes(t *testing.T) {
 	}
 
 	waitForTCPWorkCounts(t, server, hello.SessionID, 1, 0)
-	workConn, ok := server.acquireTCPWorkConn(hello.SessionID)
+	workConn, ok := session.AcquireTCPWorkConn()
 	if !ok || workConn == nil {
 		t.Fatal("expected work connection to become available after ready completes")
 	}
-	if !server.retireTCPWorkConn(hello.SessionID, workConn) {
+	if !session.RetireTCPWorkConn(workConn) {
 		t.Fatal("expected work connection to retire")
 	}
 
@@ -763,13 +766,28 @@ func waitForTCPWorkCounts(t *testing.T, server *Server, sessionID uint64, wantId
 
 	deadline := time.Now().Add(time.Second)
 	for {
-		idle, busy, ok := server.tcpWorkConnCounts(sessionID)
-		if ok && idle == wantIdle && busy == wantBusy {
+		session := server.runtimeExecutor(sessionID).session
+		if session == nil {
+			idle, busy, ok := 0, 0, false
+			if time.Now().After(deadline) {
+				t.Fatalf("timed out waiting for tcp work counts idle=%d busy=%d, got idle=%d busy=%d ok=%v", wantIdle, wantBusy, idle, busy, ok)
+			}
+			time.Sleep(10 * time.Millisecond)
+			continue
+		}
+		idle, busy := session.tcpWork.Counts()
+		if idle == wantIdle && busy == wantBusy {
 			return
 		}
 		if time.Now().After(deadline) {
-			t.Fatalf("timed out waiting for tcp work counts idle=%d busy=%d, got idle=%d busy=%d ok=%v", wantIdle, wantBusy, idle, busy, ok)
+			t.Fatalf("timed out waiting for tcp work counts idle=%d busy=%d, got idle=%d busy=%d", wantIdle, wantBusy, idle, busy)
 		}
 		time.Sleep(10 * time.Millisecond)
 	}
+}
+
+func (p *tcpWorkConnPool) Counts() (idle int, busy int) {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	return len(p.idle), len(p.busy)
 }

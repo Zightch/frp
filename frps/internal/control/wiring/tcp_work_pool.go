@@ -238,12 +238,6 @@ func (p *tcpWorkConnPool) CloseBusy() {
 	}
 }
 
-func (p *tcpWorkConnPool) Counts() (idle int, busy int) {
-	p.mu.Lock()
-	defer p.mu.Unlock()
-	return len(p.idle), len(p.busy)
-}
-
 func (p *tcpWorkConnPool) acquireLocked() (net.Conn, bool) {
 	for len(p.idleOrder) > 0 {
 		id := p.idleOrder[0]
