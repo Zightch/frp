@@ -6,13 +6,23 @@ import (
 	"fmt"
 	"io"
 	"net"
+	"sync"
 	"time"
 )
 
 const (
 	LengthPrefixSize = 4
 	MaxFramePayload  = 65 * 1024
+	// smallFrameWriteThreshold keeps one small frame in a single Write call.
+	smallFrameWriteThreshold  = 8 * 1024
+	smallFrameWriteBufferSize = LengthPrefixSize + 12 + smallFrameWriteThreshold
 )
+
+var smallFrameWritePool = sync.Pool{
+	New: func() any {
+		return make([]byte, smallFrameWriteBufferSize)
+	},
+}
 
 var (
 	ErrEmptyFrame     = errors.New("frame payload is empty")
@@ -114,19 +124,54 @@ func WriteFrameVectored(conn net.Conn, header []byte, body []byte, timeout time.
 	if err := setWriteDeadline(conn, timeout); err != nil {
 		return err
 	}
-	buffers := net.Buffers{lengthPrefix[:]}
-	if len(header) > 0 {
-		buffers = append(buffers, header)
-	}
-	if len(body) > 0 {
-		buffers = append(buffers, body)
-	}
-	if _, err := buffers.WriteTo(conn); err != nil {
+	if err := writeFramePayload(conn, lengthPrefix[:], header, body); err != nil {
 		clearWriteDeadline(conn, timeout)
 		return err
 	}
 
 	clearWriteDeadline(conn, timeout)
+	return nil
+}
+
+func writeFramePayload(conn net.Conn, lengthPrefix, header, body []byte) error {
+	if len(header) <= 12 && len(body) > 0 && len(body) <= smallFrameWriteThreshold {
+		buffer := smallFrameWritePool.Get().([]byte)
+		defer smallFrameWritePool.Put(buffer)
+
+		offset := copy(buffer, lengthPrefix)
+		offset += copy(buffer[offset:], header)
+		offset += copy(buffer[offset:], body)
+		return writeFull(conn, buffer[:offset])
+	}
+
+	if len(header) <= 12 {
+		var head [LengthPrefixSize + 12]byte
+		offset := copy(head[:], lengthPrefix)
+		offset += copy(head[offset:], header)
+		buffers := net.Buffers{head[:offset]}
+		if len(body) > 0 {
+			buffers = append(buffers, body)
+		}
+		_, err := buffers.WriteTo(conn)
+		return err
+	}
+
+	buffers := net.Buffers{lengthPrefix, header}
+	if len(body) > 0 {
+		buffers = append(buffers, body)
+	}
+	_, err := buffers.WriteTo(conn)
+	return err
+}
+
+func writeFull(conn net.Conn, payload []byte) error {
+	for len(payload) > 0 {
+		n, err := conn.Write(payload)
+		if err != nil {
+			return err
+		}
+		payload = payload[n:]
+	}
 	return nil
 }
 

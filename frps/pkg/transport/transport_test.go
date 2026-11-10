@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"encoding/binary"
 	"errors"
+	"io"
 	"net"
 	"testing"
 	"time"
@@ -226,3 +227,64 @@ func TestWriteFrameVectoredMatchesWriteFrame(t *testing.T) {
 		t.Fatalf("unexpected frame: got %v want %v", got, want)
 	}
 }
+
+func TestWriteFrameVectoredUsesSingleWriteForSmallBody(t *testing.T) {
+	conn := &countingConn{}
+	header := make([]byte, 12)
+	body := make([]byte, 1024)
+
+	if err := WriteFrameVectored(conn, header, body, time.Second); err != nil {
+		t.Fatalf("write frame: %v", err)
+	}
+	if conn.writes != 1 {
+		t.Fatalf("expected one write, got %d", conn.writes)
+	}
+	if conn.bytes != 4+12+1024 {
+		t.Fatalf("unexpected written bytes: %d", conn.bytes)
+	}
+}
+
+func TestWriteFrameVectoredUsesAtMostTwoWritesForLargeBody(t *testing.T) {
+	conn := &countingConn{}
+	header := make([]byte, 12)
+	body := make([]byte, 16*1024)
+
+	if err := WriteFrameVectored(conn, header, body, time.Second); err != nil {
+		t.Fatalf("write frame: %v", err)
+	}
+	if conn.writes > 2 {
+		t.Fatalf("expected at most two writes, got %d", conn.writes)
+	}
+	if conn.bytes != 4+12+16*1024 {
+		t.Fatalf("unexpected written bytes: %d", conn.bytes)
+	}
+}
+
+type countingConn struct {
+	writes int
+	bytes  int
+}
+
+func (c *countingConn) Read([]byte) (int, error) {
+	return 0, io.EOF
+}
+
+func (c *countingConn) Write(payload []byte) (int, error) {
+	c.writes++
+	c.bytes += len(payload)
+	return len(payload), nil
+}
+
+func (c *countingConn) Close() error { return nil }
+
+func (c *countingConn) LocalAddr() net.Addr {
+	return &net.TCPAddr{IP: net.ParseIP("127.0.0.1"), Port: 7000}
+}
+
+func (c *countingConn) RemoteAddr() net.Addr {
+	return &net.TCPAddr{IP: net.ParseIP("127.0.0.1"), Port: 43000}
+}
+
+func (c *countingConn) SetDeadline(time.Time) error      { return nil }
+func (c *countingConn) SetReadDeadline(time.Time) error  { return nil }
+func (c *countingConn) SetWriteDeadline(time.Time) error { return nil }
