@@ -127,7 +127,7 @@ flowchart TB
     Config --> Key[ParseKey client_id + client_secret]
     Main --> Client[internal/client Client.Run]
 
-    Client --> Reconnect[runOnce retry with 5s backoff]
+    Client --> Reconnect[runOnce retry with exponential backoff]
     Reconnect --> Dial[dial frps control server]
     Dial --> Login[transport hello / optional TLS / auth]
     Login --> Session[runSession]
@@ -160,7 +160,7 @@ flowchart TB
 
 - `cmd/frpc/main.go`：接收 `--server`、`--key`、`--tls` 和 `--version`，日志级别通过 `FRPC_LOG_LEVEL` 控制。
 - `internal/config`：校验 server 地址，按固定长度解析 `key` 为 `client_id` 和 `client_secret`。
-- `internal/client.Client`：连接 `frps`、登录、固定 `5s` 断线重连，启动读循环和心跳循环；`ObserveState()` 返回 `pkg/observe` 观测态。
+- `internal/client.Client`：连接 `frps`、登录、按失败类别退避重连（普通失败 `1s` 到 `60s`，冲突 `30s` 到 `60s`，证书 / 协议 / 终态远端错误 `5min`），启动读循环和心跳循环；`ObserveState()` 返回 `pkg/observe` 观测态。
 - `sessionState`：保存配置快照、活跃本地 TCP / UDP 运行态、心跳间隔、已确认配置版本、恢复模式和写锁。
 - `targets.go`：统一 tunnel 查找、本地 target 解析和 range 端口换算。
 - `work_conn.go` / `work_pool.go` / `tcp_work_pool.go`：承接 `tcp work connection` 的建连、注册和池化。

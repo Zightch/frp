@@ -122,7 +122,7 @@ External clients
 - `control connection` 只负责登录、心跳、配置同步、UDP 和少量控制消息；TCP 数据面固定走 `tcp work connection + stream.data / stream.close`。
 - TCP/UDP 范围映射都按相同偏移规则计算目标本地端口。
 - `frpc` 不做本地 UDP idle timer，只接受 `frps` 的 `udp.close`。
-- `frpc` 普通断线固定每 `5s` 重连一次；重连周期内只输出一次“重连 frps 中...”，中间失败不刷屏。
+- `frpc` 普通断线从 `1s` 起按倍数退避，上限 `60s`，带 jitter；冲突 `30s` 到 `60s`，证书 / 协议 / 终态远端错误 `5min`。同一轮只输出一次“重连 frps 中...”，每次 attempt 另有一条带等待时长的日志。
 - ACL、限速、抓包等权威治理能力默认收敛在 `frps`；`frpc` 只保留转发执行所需最小状态。
 
 ## 5. 当前仓库结构

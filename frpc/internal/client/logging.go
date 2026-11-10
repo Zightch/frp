@@ -60,6 +60,29 @@ func (c *Client) errorf(source, format string, args ...any) {
 	c.logf(slog.LevelError, source, format, args...)
 }
 
+func (c *Client) logReconnectAttempt(attempt uint64, class reconnectErrorClass, wait time.Duration, err error) {
+	if c == nil {
+		return
+	}
+	nextAt := time.Now().Add(wait).Format("15:04:05")
+	if class == reconnectClassDeterministic {
+		c.errorf("client", "重连 frps 第%d次 处置=需要人工处理 等待=%s 下次最早=%s error=%v",
+			attempt,
+			wait,
+			nextAt,
+			err,
+		)
+		return
+	}
+	c.infof("client", "重连 frps 第%d次 类别=%s 等待=%s 下次最早=%s error=%v",
+		attempt,
+		class,
+		wait,
+		nextAt,
+		err,
+	)
+}
+
 // logWorkPoolBackoff 在补池退避等级上升时打印一次，用于判断客户端到底多久敲一次门。
 func (c *Client) logWorkPoolBackoff(failures int, delay time.Duration, err error) {
 	if c == nil {

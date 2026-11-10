@@ -21,8 +21,7 @@ const (
 	defaultDialTimeout = 5 * time.Second
 	defaultReadTimeout = 5 * time.Second
 	// loginReadTimeout covers the server's maximum auth failure delay plus handshake time.
-	loginReadTimeout  = 15 * time.Second
-	reconnectInterval = 5 * time.Second
+	loginReadTimeout = 15 * time.Second
 )
 
 type dialFunc func(context.Context, string, string) (net.Conn, error)
@@ -36,7 +35,10 @@ type Client struct {
 	frameIO        transport.FrameIO
 	buildTLSConfig func(string) (*tls.Config, error)
 
-	attempt atomic.Uint64
+	attempt   atomic.Uint64
+	reconnect reconnectBackoff
+	// reconnectSleep is overridable in tests; nil uses a real timer.
+	reconnectSleep func(context.Context, time.Duration) bool
 
 	logMu           sync.Mutex
 	connectState    clientConnectionState
@@ -71,7 +73,7 @@ func (c *Client) Run(ctx context.Context) error {
 	}
 
 	for {
-		c.attempt.Add(1)
+		attempt := c.attempt.Add(1)
 		err := c.runOnce(ctx, credentials)
 		if ctx.Err() != nil {
 			return nil
@@ -79,18 +81,30 @@ func (c *Client) Run(ctx context.Context) error {
 		if err == nil {
 			return nil
 		}
-		if isTerminalRemoteError(err) {
-			return err
-		}
 
+		wait, class := c.reconnect.next(err)
 		c.noteReconnect()
-		timer := time.NewTimer(reconnectInterval)
-		select {
-		case <-ctx.Done():
-			timer.Stop()
+		c.logReconnectAttempt(attempt, class, wait, err)
+		if !c.waitReconnect(ctx, wait) {
 			return nil
-		case <-timer.C:
 		}
+	}
+}
+
+func (c *Client) waitReconnect(ctx context.Context, delay time.Duration) bool {
+	if c == nil {
+		return false
+	}
+	if c.reconnectSleep != nil {
+		return c.reconnectSleep(ctx, delay)
+	}
+	timer := time.NewTimer(delay)
+	defer timer.Stop()
+	select {
+	case <-ctx.Done():
+		return false
+	case <-timer.C:
+		return true
 	}
 }
 
@@ -155,7 +169,10 @@ func (c *Client) runSession(ctx context.Context, conn net.Conn, credentials appc
 		cancel()
 		_ = conn.Close()
 		if errors.Is(err, context.Canceled) || errors.Is(err, net.ErrClosed) {
-			return nil
+			if ctx.Err() != nil {
+				return nil
+			}
+			return fmt.Errorf("session closed unexpectedly: %w", err)
 		}
 		return err
 	}

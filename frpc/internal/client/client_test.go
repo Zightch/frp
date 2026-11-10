@@ -3,7 +3,6 @@ package client
 import (
 	"bytes"
 	"context"
-	"errors"
 	"fmt"
 	"io"
 	"log/slog"
@@ -143,7 +142,7 @@ func TestClientRunSession(t *testing.T) {
 	}
 }
 
-func TestClientRunExitsOnTerminalRemoteErrorWithoutReconnect(t *testing.T) {
+func TestClientRunWaitsAfterTerminalRemoteError(t *testing.T) {
 	credentials := testCredentials(t)
 	logBuffer := &bytes.Buffer{}
 	client := New(
@@ -153,14 +152,12 @@ func TestClientRunExitsOnTerminalRemoteErrorWithoutReconnect(t *testing.T) {
 	)
 
 	dialCount := 0
-	serverDone := make(chan struct{}, 2)
+	serverDone := make(chan struct{}, 1)
 	client.dialContext = func(_ context.Context, _, _ string) (net.Conn, error) {
 		dialCount++
 		clientConn, serverConn := net.Pipe()
 		go func() {
-			defer func() {
-				serverDone <- struct{}{}
-			}()
+			defer close(serverDone)
 			defer serverConn.Close()
 
 			performPlainTransportHello(t, serverConn, credentials.ClientID)
@@ -191,19 +188,26 @@ func TestClientRunExitsOnTerminalRemoteErrorWithoutReconnect(t *testing.T) {
 		return clientConn, nil
 	}
 
-	err := client.Run(context.Background())
-	var remote *remoteError
-	if !errors.As(err, &remote) {
-		t.Fatalf("expected remoteError, got %v", err)
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	var wait time.Duration
+	client.reconnectSleep = func(_ context.Context, delay time.Duration) bool {
+		wait = delay
+		cancel()
+		return false
 	}
-	if remote.Code != protocol.ErrorCodeAuthClientLimitReached {
-		t.Fatalf("unexpected remote error code: %d", remote.Code)
+
+	if err := client.Run(ctx); err != nil {
+		t.Fatalf("run should keep retrying, got %v", err)
 	}
 	if dialCount != 1 {
 		t.Fatalf("expected one dial attempt, got %d", dialCount)
 	}
-	if strings.Contains(logBuffer.String(), "重连 frps 中...") {
-		t.Fatalf("did not expect reconnect log, got %q", logBuffer.String())
+	if wait < 30*time.Second || wait > 60*time.Second {
+		t.Fatalf("expected conflict backoff in [30s, 60s], got %s", wait)
+	}
+	if !strings.Contains(logBuffer.String(), "重连 frps 第1次") {
+		t.Fatalf("expected reconnect attempt log, got %q", logBuffer.String())
 	}
 
 	select {
