@@ -93,7 +93,7 @@ make package
 
 可选变量：
 
-- `PLATFORM=windows|linux|termux`
+- `PLATFORM=windows|linux`
 - `ARCH=amd64|arm_hf|arm64`
 
 默认规则：
@@ -102,7 +102,7 @@ make package
 - `make package` 会额外生成归档，Windows 为 `.zip`，其他平台为 `.tar.gz`
 - `.tar.gz` 内的目录、`frpc`、`frps` 权限固定为 `755`，其他普通文件固定为 `644`，不受构建主机权限影响
 - `PLATFORM` 不传时默认当前本机平台
-- `ARCH` 不传时按平台默认值，Windows/Linux 为 `amd64`，Termux 为 `arm64`
+- `ARCH` 不传时按平台默认值：Windows 为 `amd64`，Linux 为 `amd64`；Linux 还可选 `arm_hf`、`arm64`
 
 ## 快速体验
 

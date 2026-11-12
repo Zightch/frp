@@ -4,10 +4,9 @@
 HOST_GOOS := $(shell go env GOHOSTOS)
 NODE_BIN := node
 
-SUPPORTED_PLATFORMS := windows linux termux
+SUPPORTED_PLATFORMS := windows linux
 SUPPORTED_ARCH_windows := amd64
 SUPPORTED_ARCH_linux := amd64 arm_hf arm64
-SUPPORTED_ARCH_termux := arm64
 
 PACKAGED_WEBUI_DIST_DIR := ../webui
 
@@ -15,8 +14,6 @@ ifeq ($(HOST_GOOS),windows)
 HOST_PLATFORM := windows
 else ifeq ($(HOST_GOOS),linux)
 HOST_PLATFORM := linux
-else ifeq ($(HOST_GOOS),android)
-HOST_PLATFORM := termux
 else
 HOST_PLATFORM :=
 endif
@@ -53,13 +50,6 @@ else
 GOARCH := amd64
 GOARM :=
 endif
-else ifeq ($(PLATFORM),termux)
-DEFAULT_ARCH := arm64
-GOOS := android
-GOARCH := arm64
-GOARM :=
-EXE_EXT :=
-ARCHIVE_EXT := tar.gz
 endif
 
 ARCH ?= $(DEFAULT_ARCH)
