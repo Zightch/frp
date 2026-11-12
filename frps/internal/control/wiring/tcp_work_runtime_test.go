@@ -605,3 +605,127 @@ func TestMuxResumeCancelsPauseTimeout(t *testing.T) {
 		t.Fatal("resumed stream should not be aborted by pause timeout")
 	}
 }
+
+// TestTCPRelayLimitersFollowDocumentedDirections 钉死 TCP 两个中继方向与
+// 限速器的对应关系。docs/frps/design/rate-policy.md 定义：
+//
+//	下行：公网客户端 -> frps -> frpc -> 本地服务
+//	上行：本地服务 -> frpc -> frps -> 公网客户端
+//
+// 这两个函数名与方向刚好反直觉，曾经把两个限速器传反过，所以单独测。
+func TestTCPRelayLimitersFollowDocumentedDirections(t *testing.T) {
+	downlink := &fakeRelayLimiter{}
+	uplink := &fakeRelayLimiter{}
+
+	downstream, upstream := tcpRelayLimiters(ratepolicy.TunnelLimiters{
+		Downlink: downlink,
+		Uplink:   uplink,
+	})
+
+	if downstream != downlink {
+		t.Fatal("公网客户端到本地服务属于下行，必须使用 Downlink 限速器")
+	}
+	if upstream != uplink {
+		t.Fatal("本地服务到公网客户端属于上行，必须使用 Uplink 限速器")
+	}
+}
+
+// TestRelayPublicTCPOverMuxStreamKeepsLimiterDirections 用真实的中继入口驱动
+// 两个方向，断言两个方向的字节分别记在正确的限速器上：
+// 公网 -> work 走下行桶，work -> 公网走上行桶。
+// 只测 tcpRelayLimiters 的映射是不够的——接反曾经发生在调用点上。
+func TestRelayPublicTCPOverMuxStreamKeepsLimiterDirections(t *testing.T) {
+	session := newSessionState(1, GroupRuntime{}, ConfigSnapshot{}, time.Second)
+
+	downlink := &fakeRelayLimiter{}
+	uplink := &fakeRelayLimiter{}
+	limitCtx, cancelLimit := context.WithCancel(context.Background())
+	t.Cleanup(cancelLimit)
+	session.rateLimit.mu.Lock()
+	session.rateLimit.entries[7] = rateLimitEntry{
+		ctx:      limitCtx,
+		cancel:   cancelLimit,
+		limiters: ratepolicy.TunnelLimiters{Downlink: downlink, Uplink: uplink},
+	}
+	session.rateLimit.mu.Unlock()
+
+	recorder := &frameRecorder{}
+	mux := newWorkConnMux(session, recorder.write)
+	stream, err := mux.register(7, 1)
+	if err != nil {
+		t.Fatalf("register stream: %v", err)
+	}
+	handle, err := newTCPWorkConnHandle(&fakeRelayConn{}, mux)
+	if err != nil {
+		t.Fatalf("new handle: %v", err)
+	}
+	if err := session.RegisterTCPWorkConn(handle); err != nil {
+		t.Fatalf("register work conn: %v", err)
+	}
+
+	// 两个方向的载荷长度必须不同：只比较字节总数时，等长载荷会让接反也通过。
+	const upload = "public-to-backend-payload"
+	const download = "backend-to-public"
+	publicConn := &fakeRelayConn{reads: [][]byte{[]byte(upload)}, readErr: io.EOF}
+	publicStream := &publicStream{Conn: publicConn}
+
+	// 后端 -> 公网方向的数据先放进流缓冲，并在读完后让写协程退出。
+	stream.inbound.Append([]byte(download))
+	stream.peerClose(nil)
+
+	server := &Server{}
+	server.relayPublicTCPOverMuxStream(session, sessionStreamOpenOperation{
+		streamID: 7,
+		stream:   publicStream,
+	}, stream, handle)
+
+	if got, want := downlink.waited(), len(upload); got != want {
+		t.Fatalf("公网到 work 的字节必须记在下行桶：got %d want %d", got, want)
+	}
+	if got, want := uplink.waited(), len(download); got != want {
+		t.Fatalf("work 到公网的字节必须记在上行桶：got %d want %d", got, want)
+	}
+	if got, want := publicStream.BytesToBackend.Load(), int64(len(upload)); got != want {
+		t.Fatalf("unexpected to-backend byte count: got %d want %d", got, want)
+	}
+	if got, want := publicStream.BytesToClient.Load(), int64(len(download)); got != want {
+		t.Fatalf("unexpected to-client byte count: got %d want %d", got, want)
+	}
+	if got := publicConn.writes.String(); got != download {
+		t.Fatalf("unexpected payload written to public conn: %q", got)
+	}
+}
+
+type fakeRelayLimiter struct {
+	mu     sync.Mutex
+	config ratepolicy.BucketConfig
+	waits  []int
+	wait   func(context.Context, int) error
+}
+
+func (l *fakeRelayLimiter) Config() ratepolicy.BucketConfig {
+	return l.config
+}
+
+func (l *fakeRelayLimiter) WaitN(ctx context.Context, bytes int) error {
+	l.mu.Lock()
+	l.waits = append(l.waits, bytes)
+	wait := l.wait
+	l.mu.Unlock()
+	if wait != nil {
+		return wait(ctx, bytes)
+	}
+	return nil
+}
+
+// waited 返回该限速器累计放行的字节数。
+func (l *fakeRelayLimiter) waited() int {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	total := 0
+	for _, bytes := range l.waits {
+		total += bytes
+	}
+	return total
+}
+

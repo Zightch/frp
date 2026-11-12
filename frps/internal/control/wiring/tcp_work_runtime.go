@@ -111,30 +111,47 @@ func (e streamOpenRejectedError) Unwrap() error {
 	return e.err
 }
 
+// tcpRelayLimiters 返回 TCP 两个中继方向应使用的限速器。
+//
+// 方向定义见 docs/frps/design/rate-policy.md：
+//   - 下行：公网客户端 -> frps -> frpc -> 本地服务，即 relayPublicToMux
+//   - 上行：本地服务 -> frpc -> frps -> 公网客户端，即 relayMuxToPublic
+//
+// 这两个函数名容易反向理解——relayPublicToMux 看起来像「上行」，但按项目
+// 的定义它是下行（数据从公网客户端流向本地服务），别按字段名直觉写。
+// UDP 路径（internal/control/runtime/serve/udp）用同一套定义：公网数据报
+// 转发给后端时走 Downlink。
+func tcpRelayLimiters(limiters ratepolicy.TunnelLimiters) (downstream, upstream ratepolicy.Limiter) {
+	return limiters.Downlink, limiters.Uplink
+}
+
 // relayPublicTCPOverMuxStream 双向转发一条流。两个方向都结束后释放槽位。
 func (s *Server) relayPublicTCPOverMuxStream(session *sessionState, openOp sessionStreamOpenOperation, stream *muxStream, handle *tcpWorkConnHandle) {
 	limitCtx, limiters := streamRateLimitForTCPWork(session, openOp.streamID)
+	downstream, upstream := tcpRelayLimiters(limiters)
 
 	var (
 		waitGroup   sync.WaitGroup
-		uplinkErr   error
 		downlinkErr error
+		uplinkErr   error
 	)
 	waitGroup.Add(2)
 	go func() {
 		defer waitGroup.Done()
-		uplinkErr = relayPublicToMux(handle, stream, openOp.stream, limitCtx, limiters.Uplink)
+		// 公网客户端 -> frpc -> 本地服务：下行。
+		downlinkErr = relayPublicToMux(handle, stream, openOp.stream, limitCtx, downstream)
 	}()
 	go func() {
 		defer waitGroup.Done()
-		downlinkErr = relayMuxToPublic(handle, stream, openOp.stream, limitCtx, limiters.Downlink)
+		// 本地服务 -> frpc -> frps -> 公网客户端：上行。
+		uplinkErr = relayMuxToPublic(handle, stream, openOp.stream, limitCtx, upstream)
 	}()
 	waitGroup.Wait()
 
 	session.ClosePublicStream(openOp.streamID)
 	handle.Mux().unregister(openOp.streamID)
 
-	if uplinkErr != nil || downlinkErr != nil {
+	if downlinkErr != nil || uplinkErr != nil {
 		session.RetireTCPWorkConn(handle)
 		return
 	}
