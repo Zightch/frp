@@ -4,6 +4,9 @@ export function formatBytes(bytes: number): string {
   if (!Number.isFinite(bytes) || bytes <= 0) {
     return '0 B'
   }
+  if (bytes < 1) {
+    return '<1 B'
+  }
   const exponent = Math.min(Math.floor(Math.log(bytes) / Math.log(1024)), BYTE_UNITS.length - 1)
   const value = bytes / Math.pow(1024, exponent)
   const digits = exponent === 0 ? 0 : value >= 100 ? 0 : 1
