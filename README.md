@@ -13,7 +13,7 @@
 这个项目选择把配置中心放在服务端：
 
 - 管理员在 `frps` 的 WebUI 中创建分组和隧道。
-- `frps` 保存配置、检查冲突、维护运行状态。
+- `frps` 保存配置、维护运行状态。
 - `frpc` 只用一个登录 `key` 连接服务端。
 - 客户端上线后自动领取它所属分组的完整配置。
 - 配置变更后，在线客户端可以跟随服务端热重载。
@@ -28,8 +28,8 @@
 - 把内网 UDP 服务映射到公网端口，例如需要 UDP 入口的测试服务或局域网应用。
 - 用一台公网服务器集中管理多组内网客户端。
 - 通过 WebUI 创建、启停、调整隧道，而不是在客户端上手改配置。
-- 希望服务端能看见分组和隧道的运行状态，并在端口冲突或绑定失败时给出清晰反馈。
-- 希望证书、HTTPS、控制连接 TLS、隧道 TLS 这些安全材料能由服务端统一管理。
+- 希望服务端能看见分组和隧道的运行状态，并在绑定失败时给出占用端口的进程 PID 和名称。
+- 希望管理面 HTTPS 和控制连接 TLS 的证书材料能由服务端统一管理。
 
 ## 项目由哪些部分组成
 
@@ -37,7 +37,7 @@
 
 `frps` 是服务端，也是整个系统的管理中心。
 
-它负责提供 WebUI 和管理 API，保存分组、隧道和证书资产，接收 `frpc` 的控制连接，并在客户端确认配置后开放公网 TCP/UDP 入口。所有重要决策都尽量放在这里完成，包括登录认证、端口冲突检查、运行状态判断、隧道启停和在线热重载。
+它负责提供 WebUI 和管理 API，保存分组、隧道和证书资产，接收 `frpc` 的控制连接，并在客户端确认配置后开放公网 TCP/UDP 入口。所有重要决策都尽量放在这里完成，包括登录认证、监听失败原因、运行状态判断、隧道启停和在线热重载。
 
 ### frpc
 
@@ -61,12 +61,12 @@ WebUI 是这个项目面向管理员的主要入口。
 - TCP 单端口映射和连续端口范围映射。
 - UDP 单端口映射和连续端口范围映射。
 - 在线分组的整组配置热重载。
-- 隧道状态展示，包括禁用、冲突、异常和启用。
-- 跨平台统一的端口冲突检查。
+- 隧道状态展示，包括禁用、异常和启用。
+- Windows / Linux 端口占用进程定位。
 - SQLite 和 MySQL 存储。
 - WebUI 静态资源托管和子路径挂载。
 - 证书资产的导入、粘贴、生成、下载、删除影响分析和绑定复用。
-- 管理面 HTTPS、控制连接 TLS、隧道监听侧 TLS 和后端 TLS 的证书绑定基础能力。
+- 管理面 HTTPS 和控制连接 TLS 的证书绑定基础能力。
 - Go 单元测试、控制面稳定性测试和 Python 端到端回归脚本。
 
 ## 一个典型工作流
@@ -104,6 +104,58 @@ make package
 - `PLATFORM` 不传时默认当前本机平台
 - `ARCH` 不传时按平台默认值：Windows 为 `amd64`，Linux 为 `amd64`；Linux 还可选 `arm_hf`、`arm64`
 
+## 版本号
+
+`frps` 和 `frpc` 的版本号由构建时注入，源码默认值是 `dev`。
+
+`Makefile` 使用：
+
+```make
+GIT_DESCRIBE := $(shell git describe --tags --always --dirty)
+VERSION ?= $(GIT_DESCRIBE)
+GO_LDFLAGS := -X main.version=$(APP_VERSION)
+```
+
+生成规则：
+
+- 当前提交正好在标签上：版本号就是标签名。
+- 标签之后还有提交：版本号是 `标签名-提交数-g短哈希`。
+- 工作区有未提交改动：追加 `-dirty`。
+- 没有可用标签：使用短哈希。
+- 直接 `go build` 不带 `-ldflags`：显示 `dev`。
+
+查看当前构建版本：
+
+```powershell
+make print-target
+```
+
+`frpc` 还可以直接查看：
+
+```powershell
+.\build\frp-<PLATFORM>-<ARCH>\frpc.exe --version
+```
+
+`frps` 的版本会写入启动日志的 `version` 字段，也可以通过 `GET /api/v1/system/info` 读取。
+
+单次构建指定版本：
+
+```powershell
+make VERSION=v1.2.3
+make package VERSION=v1.2.3
+```
+
+正式发版时创建并推送标签：
+
+```powershell
+git tag -a release-2026-11-12 -m "release-2026-11-12"
+git push origin release-2026-11-12
+```
+
+之后的 `make` 会自动使用标签名；标签后的新提交会带提交数和短哈希。语义化标签（例如 `v1.2.3`）同样适用。
+
+不要在日常发版里改 `frps/cmd/frps/main.go` 和 `frpc/cmd/frpc/main.go` 的 `var version = "dev"`。这两个默认值只用于没有 `-ldflags` 的直接编译。
+
 ## 快速体验
 
 服务端：
@@ -125,7 +177,7 @@ http://127.0.0.1:7080
 .\build\frp-<PLATFORM>-<ARCH>\frpc.exe --server <frps-host>:7000 --key <proxy-group-key>
 ```
 
-如果该代理分组配置为 `tls_required`，客户端必须显式添加 `--tls`：
+如果服务端启用了全局 `frpc_tls` 入口证书，客户端必须显式添加 `--tls`：
 
 ```powershell
 .\build\frp-<PLATFORM>-<ARCH>\frpc.exe --server <frps-host>:7000 --key <proxy-group-key> --tls
