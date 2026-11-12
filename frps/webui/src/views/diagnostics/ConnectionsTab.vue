@@ -202,8 +202,8 @@ function connectionDuration(openedAtMs: number): string {
             stripe
             class="section-table"
           >
+            <el-table-column prop="client_addr" label="客户端" min-width="150" fixed="left" />
             <el-table-column prop="connection_id" label="连接 ID" width="90" align="right" />
-            <el-table-column prop="client_addr" label="客户端" min-width="150" />
             <el-table-column label="已持续" width="100" align="right">
               <template #default="{ row }">{{ connectionDuration(row.opened_at_ms) }}</template>
             </el-table-column>
@@ -213,7 +213,7 @@ function connectionDuration(openedAtMs: number): string {
             <el-table-column label="下行" width="110" align="right">
               <template #default="{ row }">{{ formatRate(row.to_client_bps) }}</template>
             </el-table-column>
-            <el-table-column label="操作" width="190" align="center">
+            <el-table-column label="操作" width="190" align="center" fixed="right">
               <template #default="{ row }">
                 <el-button link type="primary" size="small" @click="openDetail(row)">
                   详情
