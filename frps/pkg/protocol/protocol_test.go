@@ -469,3 +469,47 @@ func TestConfigPushRejectsOversizeBody(t *testing.T) {
 		t.Fatalf("expected config apply failure, got %v", err)
 	}
 }
+
+func TestStreamFlowControlFrames(t *testing.T) {
+	for _, tc := range []struct {
+		frameType Type
+		name      string
+	}{
+		{TypeStreamPause, "stream.pause"},
+		{TypeStreamResume, "stream.resume"},
+	} {
+		if !tc.frameType.Known() {
+			t.Fatalf("%s should be a known type", tc.name)
+		}
+		if got := tc.frameType.String(); got != tc.name {
+			t.Fatalf("unexpected type name: %q", got)
+		}
+
+		wire, err := Frame{Type: tc.frameType, StreamID: 7}.MarshalBinary()
+		if err != nil {
+			t.Fatalf("marshal %s: %v", tc.name, err)
+		}
+		frame, err := ParseFrame(wire)
+		if err != nil {
+			t.Fatalf("parse %s: %v", tc.name, err)
+		}
+		if frame.StreamID != 7 || len(frame.Body) != 0 {
+			t.Fatalf("unexpected %s frame: %#v", tc.name, frame)
+		}
+		if _, err := (Frame{Type: tc.frameType, Flags: 1, StreamID: 7}).MarshalBinary(); err == nil {
+			t.Fatalf("%s should reject non-zero flags", tc.name)
+		}
+	}
+}
+
+func TestFlowControlWatermarksAreConsistent(t *testing.T) {
+	if FlowLowWatermark <= 0 || FlowHighWatermark <= FlowLowWatermark {
+		t.Fatalf("unexpected watermarks: low=%d high=%d", FlowLowWatermark, FlowHighWatermark)
+	}
+	if FlowHighWatermark < MaxDataBodyLen {
+		t.Fatalf("high watermark %d should hold at least one full frame", FlowHighWatermark)
+	}
+	if MaxStreamsPerWorkConn <= 0 {
+		t.Fatalf("unexpected max streams per work conn: %d", MaxStreamsPerWorkConn)
+	}
+}

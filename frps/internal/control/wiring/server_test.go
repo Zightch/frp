@@ -1349,8 +1349,8 @@ func TestServerStartsListenersForEnabledUDPRangeTunnelAndUsesMatchedRemotePort(t
 func TestServerRejectsInvalidToken(t *testing.T) {
 	server := NewServer(
 		Options{
-			Repository:   stubRepository{err: ErrGroupNotFound},
-			Timeouts: testTimeouts(withControlTimeouts(time.Second, time.Second)),
+			Repository: stubRepository{err: ErrGroupNotFound},
+			Timeouts:   testTimeouts(withControlTimeouts(time.Second, time.Second)),
 		},
 		slog.New(slog.NewTextHandler(io.Discard, nil)),
 		"test-server",

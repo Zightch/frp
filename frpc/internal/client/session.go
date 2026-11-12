@@ -9,8 +9,8 @@ import (
 	"sync/atomic"
 	"time"
 
-	"github.com/zightch/frp/frps/pkg/protocol"
 	"github.com/zightch/frp/frps/pkg/observe"
+	"github.com/zightch/frp/frps/pkg/protocol"
 )
 
 type sessionState struct {
@@ -287,25 +287,11 @@ func (s *sessionState) removeTCPWorkConn(conn net.Conn) bool {
 	return s.tcpWork.Remove(conn)
 }
 
-func (s *sessionState) markTCPWorkConnBusy(conn net.Conn) bool {
-	if s == nil || s.tcpWork == nil {
-		return false
-	}
-	return s.tcpWork.MarkBusy(conn)
-}
-
-func (s *sessionState) markTCPWorkConnIdle(conn net.Conn) bool {
-	if s == nil || s.tcpWork == nil {
-		return false
-	}
-	return s.tcpWork.MarkIdle(conn)
-}
-
 func (s *sessionState) tcpWorkConnCount() int {
 	if s == nil || s.tcpWork == nil {
 		return 0
 	}
-	return s.tcpWork.IdleCount()
+	return s.tcpWork.Count()
 }
 
 func (s *sessionState) closeAllTCPWorkConns() {

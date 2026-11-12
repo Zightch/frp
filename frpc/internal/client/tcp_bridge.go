@@ -13,8 +13,9 @@ type localStream struct {
 	closeOnce sync.Once
 }
 
+// handleStreamOpen 只用于控制连接：TCP 流必须走 tcp work connection。
 func (c *Client) handleStreamOpen(conn net.Conn, state *sessionState, frame protocol.Frame) error {
-	return c.handleWorkStreamOpen(conn, state, frame)
+	return fmt.Errorf("stream.open must be sent on a tcp work connection")
 }
 
 func (c *Client) prepareLocalTCPStream(state *sessionState, open protocol.StreamOpen) (protocol.TunnelEntry, *localStream, uint16, error) {

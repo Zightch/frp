@@ -250,6 +250,24 @@ func (c *Client) writeMessageWithState(conn net.Conn, state *sessionState, write
 	return c.frameIO.WriteFrame(conn, frameBytes, c.readTimeout, c.frameContext(conn, state))
 }
 
+// readWorkFrameInto 把一帧读进调用方缓冲，避免整帧分配。
+func (c *Client) readWorkFrameInto(conn net.Conn, state *sessionState, buffer []byte) ([]byte, error) {
+	if sliced, ok := c.frameIO.(transport.SlicedFrameIO); ok {
+		return sliced.ReadFrameInto(conn, 0, buffer, c.frameContext(conn, state))
+	}
+	return c.frameIO.ReadFrame(conn, 0, c.frameContext(conn, state))
+}
+
+// writeWorkFrame 写数据面帧：不设单帧写超时，并避免整帧复制。
+// 连接级错误由读循环和会话生命周期兜底。
+func (c *Client) writeWorkFrame(conn net.Conn, frame protocol.Frame) error {
+	header, err := protocol.MarshalHeader(frame)
+	if err != nil {
+		return err
+	}
+	return transport.WriteFrameVectored(conn, header[:], frame.Body, 0)
+}
+
 func (c *Client) remoteError(frame protocol.Frame) error {
 	errorBody, err := protocol.UnmarshalErrorBody(frame.Body)
 	if err != nil {

@@ -113,39 +113,19 @@ func (c *Client) serveTCPWorkConn(ctx context.Context, state *sessionState, conn
 		_ = state.removeTCPWorkConn(conn)
 	}()
 
-	for {
-		frame, err := c.readMessageWithState(conn, state, 0)
-		if err != nil {
-			if ctx.Err() == nil {
-				c.noteWorkPoolFailure(health, err)
-			}
-			c.notifyTCPWorkPoolWake(ctx, state.removeTCPWorkConn(conn), wakeCh)
-			return
-		}
-		if frame.Type == protocol.TypeError {
-			c.noteWorkPoolFailure(health, c.remoteError(frame))
-			c.notifyTCPWorkPoolWake(ctx, state.removeTCPWorkConn(conn), wakeCh)
-			return
-		}
-		if !state.markTCPWorkConnBusy(conn) {
-			return
-		}
+	mux := newWorkConnMux(c, state, func(frame protocol.Frame) error {
+		return c.writeWorkFrame(conn, frame)
+	})
+	mux.onStreamServed = func() { health.recordSuccess() }
 
-		// 这条连接真正开始承载隧道流量，补池退避清零。
-		health.recordSuccess()
-		c.notifyTCPWorkPoolWake(ctx, true, wakeCh)
-
-		if err := c.handleWorkStreamOpen(conn, state, frame); err != nil {
-			if ctx.Err() == nil {
-				c.noteWorkPoolFailure(health, err)
-			}
-			c.notifyTCPWorkPoolWake(ctx, state.removeTCPWorkConn(conn), wakeCh)
-			return
-		}
-		if !state.markTCPWorkConnIdle(conn) {
-			return
-		}
+	err := mux.run(func(buffer []byte) ([]byte, error) {
+		return c.readWorkFrameInto(conn, state, buffer)
+	})
+	if ctx.Err() != nil {
+		return
 	}
+	c.noteWorkPoolFailure(health, err)
+	c.notifyTCPWorkPoolWake(ctx, state.removeTCPWorkConn(conn), wakeCh)
 }
 
 func (c *Client) noteWorkPoolFailure(health *workPoolHealth, err error) {

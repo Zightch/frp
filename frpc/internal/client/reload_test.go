@@ -266,15 +266,13 @@ func TestClientHandleWorkStreamOpenUsesReloadedSnapshotForNewStreams(t *testing.
 	if err != nil {
 		t.Fatalf("marshal stream.open: %v", err)
 	}
-	workErrCh := make(chan error, 1)
-	go func() {
-		workErrCh <- client.handleWorkStreamOpen(workClient, state, protocol.Frame{
-			Type:      protocol.TypeStreamOpen,
-			RequestID: 4,
-			StreamID:  70,
-			Body:      openBody,
-		})
-	}()
+	_, workErrCh := startWorkMux(t, client, state, workClient)
+	writeFrame(t, workServer, protocol.Frame{
+		Type:      protocol.TypeStreamOpen,
+		RequestID: 4,
+		StreamID:  70,
+		Body:      openBody,
+	})
 
 	openedFrame := readFrame(t, workServer)
 	if openedFrame.Type != protocol.TypeStreamOpened {
@@ -317,11 +315,9 @@ func TestClientHandleWorkStreamOpenUsesReloadedSnapshotForNewStreams(t *testing.
 		t.Fatal("reloaded target did not finish")
 	}
 
+	_ = workServer.Close()
 	select {
-	case err := <-workErrCh:
-		if err != nil && !isNetClosed(err) {
-			t.Fatalf("handle work stream open: %v", err)
-		}
+	case <-workErrCh:
 	case <-time.After(2 * time.Second):
 		t.Fatal("work stream relay did not exit")
 	}

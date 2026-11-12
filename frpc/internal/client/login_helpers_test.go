@@ -62,4 +62,3 @@ func TestLoginReadTimeoutCoversServerFailureDelay(t *testing.T) {
 		t.Fatalf("login read timeout %s does not cover the maximum auth failure delay", loginReadTimeout)
 	}
 }
-

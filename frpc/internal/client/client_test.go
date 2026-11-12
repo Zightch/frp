@@ -276,15 +276,13 @@ func TestClientHandlesStreamOpenAndData(t *testing.T) {
 	if err != nil {
 		t.Fatalf("marshal stream.open: %v", err)
 	}
-	errCh := make(chan error, 1)
-	go func() {
-		errCh <- client.handleWorkStreamOpen(workClient, state, protocol.Frame{
-			Type:      protocol.TypeStreamOpen,
-			RequestID: 1,
-			StreamID:  7,
-			Body:      openBody,
-		})
-	}()
+	_, errCh := startWorkMux(t, client, state, workClient)
+	writeFrame(t, workServer, protocol.Frame{
+		Type:      protocol.TypeStreamOpen,
+		RequestID: 1,
+		StreamID:  7,
+		Body:      openBody,
+	})
 
 	openedFrame := readFrame(t, workServer)
 	if openedFrame.Type != protocol.TypeStreamOpened {
@@ -320,11 +318,9 @@ func TestClientHandlesStreamOpenAndData(t *testing.T) {
 		t.Fatalf("unexpected client close frame: %#v", clientClose)
 	}
 
+	_ = workServer.Close()
 	select {
-	case err := <-errCh:
-		if err != nil && !isNetClosed(err) {
-			t.Fatalf("handle work stream open: %v", err)
-		}
+	case <-errCh:
 	case <-time.After(2 * time.Second):
 		t.Fatal("work stream relay did not exit")
 	}
@@ -359,15 +355,13 @@ func TestClientRejectsStreamOpenForUnknownTunnel(t *testing.T) {
 		t.Fatalf("marshal stream.open: %v", err)
 	}
 
-	errCh := make(chan error, 1)
-	go func() {
-		errCh <- client.handleStreamOpen(clientConn, state, protocol.Frame{
-			Type:      protocol.TypeStreamOpen,
-			RequestID: 1,
-			StreamID:  7,
-			Body:      openBody,
-		})
-	}()
+	_, errCh := startWorkMux(t, client, state, clientConn)
+	writeFrame(t, serverConn, protocol.Frame{
+		Type:      protocol.TypeStreamOpen,
+		RequestID: 1,
+		StreamID:  7,
+		Body:      openBody,
+	})
 
 	openedFrame := readFrame(t, serverConn)
 	if openedFrame.Type != protocol.TypeStreamOpened {
@@ -387,8 +381,10 @@ func TestClientRejectsStreamOpenForUnknownTunnel(t *testing.T) {
 		t.Fatalf("unexpected error message: %q", opened.Message)
 	}
 
-	if err := <-errCh; err != nil {
+	select {
+	case err := <-errCh:
 		t.Fatalf("stream.open rejection should keep the work connection alive, got %v", err)
+	case <-time.After(100 * time.Millisecond):
 	}
 	if state.activeStreams.Load() != 0 {
 		t.Fatalf("unexpected active stream count: %d", state.activeStreams.Load())

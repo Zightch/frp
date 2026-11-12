@@ -82,14 +82,15 @@ frps -> start listeners
 当前 TCP 行为：
 
 - listener 只在对应 `config.ack` 后启动
-- `frps` 为在线 session 维持 idle / busy `tcp work connection` 池
-- 公网连接进入后，`frps` 先申请一条 idle work conn，再分配 `streamId`
+- `frps` 为在线 session 维持 `tcp work connection` 池，每条连接可并发承载多条流
+- 公网连接进入后，`frps` 选择活跃流最少且未达上限的连接，再分配 `streamId`
 - `frps` 在该 work conn 上发送 `stream.open`
 - `frpc` 返回 `stream.opened`
-- 成功建链后，同一条 busy work conn 用 `stream.data` / `stream.close` 承载 TCP 流
-- 限速只在 `frps` 数据面执行
-- 两个方向都半关闭后，work conn 回到 idle 池
-- 读写失败、reload、重连或 shutdown 时，关闭当前 busy work conn 结束转发
+- 成功建链后，两个方向用 `stream.data` / `stream.close` 转发
+- 接收缓冲跨过水位时，接收方发 `stream.pause` / `stream.resume`，发送方停读该流的源连接，拥塞控制交还 TCP
+- 限速只在 `frps` 数据面执行，按 `streamId` 归属
+- 两个方向都半关闭后，释放这条流占用的并发槽位，连接继续服务其他流
+- 读写失败、reload、重连或 shutdown 时，关闭该 work conn，其上的所有流一起失败
 
 ## UDP 转发
 

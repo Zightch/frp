@@ -1,9 +1,6 @@
 package client
 
 import (
-	"bytes"
-	"context"
-	"encoding/binary"
 	"io"
 	"log/slog"
 	"net"
@@ -12,262 +9,97 @@ import (
 	"time"
 
 	"github.com/zightch/frp/frps/pkg/protocol"
+	"github.com/zightch/frp/frps/pkg/transport"
 )
 
-func TestRelayLocalToWorkWritesFramedPayload(t *testing.T) {
-	local := &fakeStreamConn{
-		reads:   [][]byte{[]byte("payload")},
-		readErr: io.EOF,
-	}
-	work := &fakeFrameConn{}
-	stream := &localStream{conn: local}
-
-	if err := relayLocalToWork(work, &sync.Mutex{}, 7, stream); err != nil {
-		t.Fatalf("relay local to work: %v", err)
-	}
-
-	frames := decodeClientFrames(t, work.Bytes())
-	if len(frames) != 2 {
-		t.Fatalf("expected data frame and close frame, got %d", len(frames))
-	}
-	if frames[0].Type != protocol.TypeStreamData || string(frames[0].Body) != "payload" {
-		t.Fatalf("unexpected data frame: %#v", frames[0])
-	}
-	if frames[1].Type != protocol.TypeStreamClose || frames[1].Flags&protocol.StreamCloseFlagHalf == 0 {
-		t.Fatalf("unexpected close frame: %#v", frames[1])
-	}
-}
-
-func TestRelayWorkToLocalForwardsDataAndHalfClose(t *testing.T) {
-	work := &fakeFrameConn{reads: bytes.NewReader(encodeClientFrames(t,
-		protocol.Frame{Type: protocol.TypeStreamData, StreamID: 7, Body: []byte("payload")},
-		protocol.Frame{
-			Type:     protocol.TypeStreamClose,
-			Flags:    protocol.StreamCloseFlagHalf,
-			StreamID: 7,
-			Body:     mustMarshalClientClose(t, protocol.CloseReasonEOF),
-		},
-	))}
-	local := &fakeStreamConn{supportCloseWrite: true}
-	stream := &localStream{conn: local}
-
-	if err := relayWorkToLocal(work, 7, stream); err != nil {
-		t.Fatalf("relay work to local: %v", err)
-	}
-
-	if got := local.writes.String(); got != "payload" {
-		t.Fatalf("unexpected local payload: %q", got)
-	}
-	if local.closeWriteCalls != 1 {
-		t.Fatalf("expected one close-write call, got %d", local.closeWriteCalls)
-	}
-}
-
-func TestRelayWorkToLocalRejectsAbort(t *testing.T) {
-	work := &fakeFrameConn{reads: bytes.NewReader(encodeClientFrames(t,
-		protocol.Frame{
-			Type:     protocol.TypeStreamClose,
-			StreamID: 7,
-			Body:     mustMarshalClientClose(t, protocol.CloseReasonReadError),
-		},
-	))}
-	stream := &localStream{conn: &fakeStreamConn{}}
-
-	if err := relayWorkToLocal(work, 7, stream); err == nil {
-		t.Fatal("expected abort error")
-	}
-}
-
-func TestRelayWorkToLocalRejectsWrongStreamID(t *testing.T) {
-	work := &fakeFrameConn{reads: bytes.NewReader(encodeClientFrames(t,
-		protocol.Frame{Type: protocol.TypeStreamData, StreamID: 8, Body: []byte("payload")},
-	))}
-	stream := &localStream{conn: &fakeStreamConn{}}
-
-	if err := relayWorkToLocal(work, 7, stream); err == nil {
-		t.Fatal("expected stream id mismatch error")
-	}
-}
-
-func encodeClientFrames(t *testing.T, frames ...protocol.Frame) []byte {
+// startWorkMux 在客户端侧启动一条 work 连接的 mux，返回结束通道。
+func startWorkMux(t *testing.T, client *Client, state *sessionState, conn net.Conn) (*workConnMux, chan error) {
 	t.Helper()
-	var output bytes.Buffer
-	for _, frame := range frames {
-		wire, err := frame.MarshalBinary()
-		if err != nil {
-			t.Fatalf("marshal frame: %v", err)
-		}
-		var prefix [4]byte
-		binary.LittleEndian.PutUint32(prefix[:], uint32(len(wire)-1))
-		output.Write(prefix[:])
-		output.Write(wire)
-	}
-	return output.Bytes()
-}
 
-func decodeClientFrames(t *testing.T, data []byte) []protocol.Frame {
-	t.Helper()
-	var frames []protocol.Frame
-	for len(data) > 0 {
-		if len(data) < 4 {
-			t.Fatalf("truncated length prefix: %d", len(data))
-		}
-		length := int(binary.LittleEndian.Uint32(data[:4])) + 1
-		data = data[4:]
-		if len(data) < length {
-			t.Fatalf("truncated frame: want %d have %d", length, len(data))
-		}
-		frame, err := protocol.ParseFrame(data[:length])
-		if err != nil {
-			t.Fatalf("parse frame: %v", err)
-		}
-		frames = append(frames, frame)
-		data = data[length:]
-	}
-	return frames
-}
-
-func mustMarshalClientClose(t *testing.T, reason uint16) []byte {
-	t.Helper()
-	body, err := protocol.MarshalStreamClose(protocol.StreamClose{Reason: reason})
-	if err != nil {
-		t.Fatalf("marshal close: %v", err)
-	}
-	return body
-}
-
-type fakeStreamConn struct {
-	reads             [][]byte
-	readErr           error
-	writes            bytes.Buffer
-	closeCalls        int
-	closeWriteCalls   int
-	supportCloseWrite bool
-}
-
-func (c *fakeStreamConn) Read(payload []byte) (int, error) {
-	if len(c.reads) == 0 {
-		if c.readErr != nil {
-			return 0, c.readErr
-		}
-		return 0, io.EOF
-	}
-	next := c.reads[0]
-	if len(next) <= len(payload) {
-		c.reads = c.reads[1:]
-	} else {
-		c.reads[0] = next[len(payload):]
-		next = next[:len(payload)]
-	}
-	n := copy(payload, next)
-	if len(c.reads) == 0 && c.readErr != nil {
-		return n, c.readErr
-	}
-	return n, nil
-}
-
-func (c *fakeStreamConn) Write(payload []byte) (int, error) {
-	return c.writes.Write(payload)
-}
-
-func (c *fakeStreamConn) Close() error {
-	c.closeCalls++
-	return nil
-}
-
-func (c *fakeStreamConn) CloseWrite() error {
-	if !c.supportCloseWrite {
-		return net.ErrClosed
-	}
-	c.closeWriteCalls++
-	return nil
-}
-
-func (c *fakeStreamConn) LocalAddr() net.Addr {
-	return &net.TCPAddr{IP: net.ParseIP("127.0.0.1"), Port: 7000}
-}
-
-func (c *fakeStreamConn) RemoteAddr() net.Addr {
-	return &net.TCPAddr{IP: net.ParseIP("127.0.0.1"), Port: 43000}
-}
-
-func (c *fakeStreamConn) SetDeadline(time.Time) error {
-	return nil
-}
-
-func (c *fakeStreamConn) SetReadDeadline(time.Time) error {
-	return nil
-}
-
-func (c *fakeStreamConn) SetWriteDeadline(time.Time) error {
-	return nil
-}
-
-type fakeFrameConn struct {
-	bytes.Buffer
-	reads *bytes.Reader
-}
-
-func (c *fakeFrameConn) Read(payload []byte) (int, error) {
-	if c.reads == nil {
-		return 0, io.EOF
-	}
-	return c.reads.Read(payload)
-}
-
-func (c *fakeFrameConn) Write(payload []byte) (int, error) {
-	return c.Buffer.Write(payload)
-}
-
-func (c *fakeFrameConn) Close() error {
-	return nil
-}
-
-func (c *fakeFrameConn) LocalAddr() net.Addr {
-	return &net.TCPAddr{IP: net.ParseIP("127.0.0.1"), Port: 7000}
-}
-
-func (c *fakeFrameConn) RemoteAddr() net.Addr {
-	return &net.TCPAddr{IP: net.ParseIP("127.0.0.1"), Port: 43000}
-}
-
-func (c *fakeFrameConn) SetDeadline(time.Time) error {
-	return nil
-}
-
-func (c *fakeFrameConn) SetReadDeadline(time.Time) error {
-	return nil
-}
-
-func (c *fakeFrameConn) SetWriteDeadline(time.Time) error {
-	return nil
-}
-
-func TestServeTCPWorkConnReusesConnectionForSequentialStreams(t *testing.T) {
-	listener, err := net.Listen("tcp", "127.0.0.1:0")
-	if err != nil {
-		t.Fatalf("listen echo server: %v", err)
-	}
-	defer listener.Close()
-
-	accepted := make(chan struct{}, 2)
+	mux := newWorkConnMux(client, state, func(frame protocol.Frame) error {
+		return client.writeMessage(conn, nil, frame)
+	})
+	done := make(chan error, 1)
 	go func() {
-		for i := 0; i < 2; i++ {
-			conn, err := listener.Accept()
-			if err != nil {
-				return
-			}
-			accepted <- struct{}{}
-			go func(conn net.Conn) {
-				defer conn.Close()
-				buffer := make([]byte, 64)
-				n, err := conn.Read(buffer)
-				if err != nil {
-					return
-				}
-				_, _ = conn.Write(buffer[:n])
-			}(conn)
+		done <- mux.run(func(buffer []byte) ([]byte, error) {
+			return client.readWorkFrameInto(conn, state, buffer)
+		})
+	}()
+	return mux, done
+}
+
+func openStreamForTest(t *testing.T, server net.Conn, streamID uint32, requestID uint32, tunnelID uint32) {
+	t.Helper()
+	body, err := protocol.MarshalStreamOpen(protocol.StreamOpen{
+		TunnelID:   tunnelID,
+		RemotePort: 20000,
+		ClientAddr: protocol.SockAddr{IP: net.ParseIP("203.0.113.10").To4(), Port: 54321},
+		OpenedAtMs: 1234,
+	})
+	if err != nil {
+		t.Fatalf("marshal stream.open: %v", err)
+	}
+	writeFrame(t, server, protocol.Frame{
+		Type:      protocol.TypeStreamOpen,
+		RequestID: requestID,
+		StreamID:  streamID,
+		Body:      body,
+	})
+}
+
+func expectOpened(t *testing.T, server net.Conn, wantStatus uint8) {
+	t.Helper()
+	frame := readFrame(t, server)
+	if frame.Type != protocol.TypeStreamOpened {
+		t.Fatalf("expected stream.opened, got %s", frame.Type)
+	}
+	opened, err := protocol.UnmarshalStreamOpened(frame.Body)
+	if err != nil {
+		t.Fatalf("unmarshal stream.opened: %v", err)
+	}
+	if opened.Status != wantStatus {
+		t.Fatalf("unexpected opened status: %#v", opened)
+	}
+}
+
+func expectNoFrame(t *testing.T, conn net.Conn, wait time.Duration) {
+	t.Helper()
+	if err := conn.SetReadDeadline(time.Now().Add(wait)); err != nil {
+		t.Fatalf("set deadline: %v", err)
+	}
+	defer func() { _ = conn.SetReadDeadline(time.Time{}) }()
+
+	buffer := make([]byte, 1)
+	n, err := conn.Read(buffer)
+	if err == nil {
+		t.Fatalf("expected no frame, got first byte %#x", buffer[:n])
+	}
+	if netErr, ok := err.(net.Error); !ok || !netErr.Timeout() {
+		t.Fatalf("unexpected read error: %v", err)
+	}
+}
+
+func TestWorkMuxOpensStreamAndRelaysBothDirections(t *testing.T) {
+	localListener, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatalf("listen: %v", err)
+	}
+	defer localListener.Close()
+
+	localDone := make(chan struct{})
+	go func() {
+		defer close(localDone)
+		conn, err := localListener.Accept()
+		if err != nil {
+			return
 		}
+		defer conn.Close()
+		buffer := make([]byte, 64)
+		n, err := conn.Read(buffer)
+		if err != nil {
+			return
+		}
+		_, _ = conn.Write(buffer[:n])
 	}()
 
 	workClient, workServer := net.Pipe()
@@ -286,83 +118,270 @@ func TestServeTCPWorkConnReusesConnectionForSequentialStreams(t *testing.T) {
 				RemoteStart: 20000,
 				RemoteEnd:   20000,
 				LocalHost:   mustHost(t, "127.0.0.1"),
-				LocalStart:  uint16(listener.Addr().(*net.TCPAddr).Port),
-				LocalEnd:    uint16(listener.Addr().(*net.TCPAddr).Port),
+				LocalStart:  uint16(localListener.Addr().(*net.TCPAddr).Port),
+				LocalEnd:    uint16(localListener.Addr().(*net.TCPAddr).Port),
 			},
 		},
 	})
-	if err := state.registerTCPWorkConn(workClient); err != nil {
-		t.Fatalf("register work conn: %v", err)
+
+	_, muxDone := startWorkMux(t, client, state, workClient)
+
+	openStreamForTest(t, workServer, 7, 1, 7)
+	expectOpened(t, workServer, protocol.StatusOK)
+
+	writeFrame(t, workServer, protocol.Frame{
+		Type:     protocol.TypeStreamData,
+		StreamID: 7,
+		Body:     []byte("hello"),
+	})
+	echoed := readFrame(t, workServer)
+	if echoed.Type != protocol.TypeStreamData || string(echoed.Body) != "hello" {
+		t.Fatalf("unexpected echoed frame: %#v", echoed)
 	}
 
-	ctx, cancel := context.WithCancel(context.Background())
-	defer cancel()
-	wakeCh := make(chan struct{}, 1)
-	serveDone := make(chan struct{})
-	go func() {
-		defer close(serveDone)
-		client.serveTCPWorkConn(ctx, state, workClient, wakeCh, newWorkPoolHealth())
-	}()
-
-	for i := 0; i < 2; i++ {
-		streamID := uint32(70 + i)
-		openBody, err := protocol.MarshalStreamOpen(protocol.StreamOpen{
-			TunnelID:   7,
-			RemotePort: 20000,
-			ClientAddr: protocol.SockAddr{
-				IP:   net.ParseIP("203.0.113.10").To4(),
-				Port: 54321,
-			},
-			OpenedAtMs: 1234,
-		})
-		if err != nil {
-			t.Fatalf("marshal stream.open: %v", err)
-		}
-		writeFrame(t, workServer, protocol.Frame{
-			Type:      protocol.TypeStreamOpen,
-			RequestID: uint32(i + 1),
-			StreamID:  streamID,
-			Body:      openBody,
-		})
-		openedFrame := readFrame(t, workServer)
-		if openedFrame.Type != protocol.TypeStreamOpened {
-			t.Fatalf("stream %d: expected stream.opened, got %s", i, openedFrame.Type)
-		}
-		opened, err := protocol.UnmarshalStreamOpened(openedFrame.Body)
-		if err != nil {
-			t.Fatalf("stream %d: unmarshal stream.opened: %v", i, err)
-		}
-		if opened.Status != protocol.StatusOK {
-			t.Fatalf("stream %d: unexpected status: %#v", i, opened)
-		}
-
-		writeFrame(t, workServer, protocol.Frame{
-			Type:     protocol.TypeStreamData,
-			StreamID: streamID,
-			Body:     []byte("ping"),
-		})
-		echoed := readFrame(t, workServer)
-		if echoed.Type != protocol.TypeStreamData || string(echoed.Body) != "ping" {
-			t.Fatalf("stream %d: unexpected echoed frame: %#v", i, echoed)
-		}
-
-		writeFrame(t, workServer, protocol.Frame{
-			Type:     protocol.TypeStreamClose,
-			Flags:    protocol.StreamCloseFlagHalf,
-			StreamID: streamID,
-			Body:     mustMarshalClientClose(t, protocol.CloseReasonEOF),
-		})
-		clientClose := readFrame(t, workServer)
-		if clientClose.Type != protocol.TypeStreamClose || clientClose.Flags&protocol.StreamCloseFlagHalf == 0 {
-			t.Fatalf("stream %d: unexpected client close frame: %#v", i, clientClose)
-		}
+	writeFrame(t, workServer, protocol.Frame{
+		Type:     protocol.TypeStreamClose,
+		Flags:    protocol.StreamCloseFlagHalf,
+		StreamID: 7,
+		Body:     mustMarshalClientClose(t, protocol.CloseReasonEOF),
+	})
+	clientClose := readFrame(t, workServer)
+	if clientClose.Type != protocol.TypeStreamClose {
+		t.Fatalf("unexpected client close frame: %#v", clientClose)
 	}
 
-	cancel()
+	select {
+	case <-localDone:
+	case <-time.After(2 * time.Second):
+		t.Fatal("local echo did not finish")
+	}
+
 	_ = workServer.Close()
 	select {
-	case <-serveDone:
+	case <-muxDone:
 	case <-time.After(2 * time.Second):
-		t.Fatal("serveTCPWorkConn did not exit after context cancel")
+		t.Fatal("mux did not exit")
+	}
+}
+
+func TestWorkMuxRejectsUnknownTunnelButKeepsConnection(t *testing.T) {
+	workClient, workServer := net.Pipe()
+	defer workClient.Close()
+	defer workServer.Close()
+
+	client := New(testConfig(), slog.New(slog.NewTextHandler(io.Discard, nil)), "test-client")
+	state := newSessionState(1000)
+	state.setSnapshot(protocol.ConfigPush{ConfigVersion: 1})
+
+	_, muxDone := startWorkMux(t, client, state, workClient)
+
+	openStreamForTest(t, workServer, 7, 1, 99)
+	expectOpened(t, workServer, protocol.StatusError)
+
+	select {
+	case err := <-muxDone:
+		t.Fatalf("mux should stay alive after rejected open, exited with %v", err)
+	case <-time.After(100 * time.Millisecond):
+	}
+
+	if state.activeStreams.Load() != 0 {
+		t.Fatalf("unexpected active stream count: %d", state.activeStreams.Load())
+	}
+
+	_ = workServer.Close()
+	select {
+	case <-muxDone:
+	case <-time.After(2 * time.Second):
+		t.Fatal("mux did not exit")
+	}
+}
+
+func TestWorkMuxStopsSendingWhenPaused(t *testing.T) {
+	localListener, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatalf("listen: %v", err)
+	}
+	defer localListener.Close()
+
+	localAccepted := make(chan net.Conn, 1)
+	go func() {
+		conn, err := localListener.Accept()
+		if err != nil {
+			return
+		}
+		localAccepted <- conn
+	}()
+
+	workClient, workServer := net.Pipe()
+	defer workClient.Close()
+	defer workServer.Close()
+
+	client := New(testConfig(), slog.New(slog.NewTextHandler(io.Discard, nil)), "test-client")
+	state := newSessionState(1000)
+	state.setSnapshot(protocol.ConfigPush{
+		ConfigVersion: 1,
+		Tunnels: []protocol.TunnelEntry{
+			{
+				TunnelID:    7,
+				Protocol:    protocol.ProtocolTCP,
+				TunnelFlags: protocol.TunnelFlagEnabled,
+				RemoteStart: 20000,
+				RemoteEnd:   20000,
+				LocalHost:   mustHost(t, "127.0.0.1"),
+				LocalStart:  uint16(localListener.Addr().(*net.TCPAddr).Port),
+				LocalEnd:    uint16(localListener.Addr().(*net.TCPAddr).Port),
+			},
+		},
+	})
+
+	mux, muxDone := startWorkMux(t, client, state, workClient)
+
+	openStreamForTest(t, workServer, 7, 1, 7)
+	expectOpened(t, workServer, protocol.StatusOK)
+
+	var local net.Conn
+	select {
+	case local = <-localAccepted:
+	case <-time.After(2 * time.Second):
+		t.Fatal("local backend was not dialed")
+	}
+	defer local.Close()
+
+	writeFrame(t, workServer, protocol.Frame{Type: protocol.TypeStreamPause, StreamID: 7})
+	waitForGatePaused(t, mux, 7)
+
+	// 暂停生效前已经发起的那次读允许交付，把在途帧读完再断言。
+	drainFrames(t, workServer, 200*time.Millisecond)
+
+	counted := &countingConn{Conn: local}
+	readsBefore := counted.readCount()
+	if _, err := counted.Write([]byte("downlink")); err != nil {
+		t.Fatalf("write local: %v", err)
+	}
+	time.Sleep(150 * time.Millisecond)
+	// 暂停生效前若已有一次读在飞，它仍会交付这一块数据；
+	// 真正的不变量是暂停后不再发起新的本地读。
+	if got := counted.readCount(); got != readsBefore {
+		t.Fatalf("paused stream started %d new local reads", got-readsBefore)
+	}
+
+	writeFrame(t, workServer, protocol.Frame{Type: protocol.TypeStreamResume, StreamID: 7})
+	waitForGateResumed(t, mux, 7)
+
+	frame := readFrame(t, workServer)
+	if frame.Type != protocol.TypeStreamData || string(frame.Body) != "downlink" {
+		t.Fatalf("unexpected frame after resume: %#v", frame)
+	}
+
+	_ = workServer.Close()
+	select {
+	case <-muxDone:
+	case <-time.After(2 * time.Second):
+		t.Fatal("mux did not exit")
+	}
+}
+
+func TestWorkMuxClosesOnUnknownStreamID(t *testing.T) {
+	workClient, workServer := net.Pipe()
+	defer workClient.Close()
+	defer workServer.Close()
+
+	client := New(testConfig(), slog.New(slog.NewTextHandler(io.Discard, nil)), "test-client")
+	state := newSessionState(1000)
+	state.setSnapshot(protocol.ConfigPush{ConfigVersion: 1})
+
+	_, muxDone := startWorkMux(t, client, state, workClient)
+
+	writeFrame(t, workServer, protocol.Frame{
+		Type:     protocol.TypeStreamData,
+		StreamID: 42,
+		Body:     []byte("payload"),
+	})
+
+	select {
+	case err := <-muxDone:
+		if err == nil {
+			t.Fatal("expected mux error for unknown stream")
+		}
+	case <-time.After(2 * time.Second):
+		t.Fatal("mux did not exit on unknown stream")
+	}
+}
+
+var _ = sync.Mutex{}
+
+func mustMarshalClientClose(t *testing.T, reason uint16) []byte {
+	t.Helper()
+	body, err := protocol.MarshalStreamClose(protocol.StreamClose{Reason: reason})
+	if err != nil {
+		t.Fatalf("marshal close: %v", err)
+	}
+	return body
+}
+
+func waitForGatePaused(t *testing.T, mux *workConnMux, streamID uint32) {
+	t.Helper()
+	waitForGate(t, mux, streamID, true)
+}
+
+func waitForGateResumed(t *testing.T, mux *workConnMux, streamID uint32) {
+	t.Helper()
+	waitForGate(t, mux, streamID, false)
+}
+
+func waitForGate(t *testing.T, mux *workConnMux, streamID uint32, wantPaused bool) {
+	t.Helper()
+	deadline := time.Now().Add(2 * time.Second)
+	for {
+		stream, err := mux.stream(streamID)
+		if err == nil && stream.gate.Paused() == wantPaused {
+			return
+		}
+		if time.Now().After(deadline) {
+			t.Fatalf("gate did not reach paused=%v for stream %d", wantPaused, streamID)
+		}
+		time.Sleep(5 * time.Millisecond)
+	}
+}
+
+// countingConn 记录本地连接上发起的读次数，用于验证暂停后不再发起新读。
+type countingConn struct {
+	net.Conn
+
+	mu    sync.Mutex
+	reads int
+}
+
+func (c *countingConn) Read(payload []byte) (int, error) {
+	c.mu.Lock()
+	c.reads++
+	c.mu.Unlock()
+	return c.Conn.Read(payload)
+}
+
+func (c *countingConn) readCount() int {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return c.reads
+}
+
+// drainFrames 读走所有在 quiet 窗口内到达的完整帧，超时即认为已静默。
+func drainFrames(t *testing.T, conn net.Conn, quiet time.Duration) {
+	t.Helper()
+	for {
+		if err := conn.SetReadDeadline(time.Now().Add(quiet)); err != nil {
+			t.Fatalf("set read deadline: %v", err)
+		}
+		frameBytes, err := transport.ReadFrame(conn, 0)
+		_ = conn.SetReadDeadline(time.Time{})
+		if err != nil {
+			if netErr, ok := err.(net.Error); ok && netErr.Timeout() {
+				return
+			}
+			return
+		}
+		if len(frameBytes) < protocol.HeaderLen {
+			t.Fatalf("drained malformed frame of %d bytes", len(frameBytes))
+		}
 	}
 }

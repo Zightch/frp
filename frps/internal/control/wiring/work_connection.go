@@ -6,6 +6,7 @@ import (
 	"net"
 
 	controlprotocolerrors "github.com/zightch/frp/frps/internal/control/protocol/errors"
+	controlframeio "github.com/zightch/frp/frps/internal/control/protocol/frameio"
 	"github.com/zightch/frp/frps/pkg/protocol"
 )
 
@@ -104,11 +105,37 @@ func (s *Server) negotiateTCPWork(conn net.Conn, initialFrame protocol.Frame) (*
 		return nil, nil, err
 	}
 
-	handle, err := session.RegisterTCPWorkConn(conn)
+	handle, err := s.registerTCPWorkConn(session, conn)
 	if err != nil {
 		return nil, nil, err
 	}
 	return handle, session, nil
+}
+
+// registerTCPWorkConn 建立 work 连接的多流状态并启动读循环。
+// 读循环在握手完成后才启动，避免抢走 tcp.work.* 帧。
+func (s *Server) registerTCPWorkConn(session *sessionState, conn net.Conn) (*tcpWorkConnHandle, error) {
+	// 数据面帧不设单帧写超时：连接级超时由读循环和会话生命周期兜底，
+	// 每帧两次 deadline 系统调用在高速转发下开销明显。
+	dataWriter := controlframeio.Writer{
+		Frames:       s.frames,
+		Conn:         conn,
+		WriteTimeout: 0,
+		Context:      s.frameContext(conn, session),
+	}
+	mux := newWorkConnMux(session, dataWriter.WriteFrame)
+	handle, err := newTCPWorkConnHandle(conn, mux)
+	if err != nil {
+		return nil, err
+	}
+	if err := session.RegisterTCPWorkConn(handle); err != nil {
+		return nil, err
+	}
+
+	go mux.start(func(buffer []byte) ([]byte, error) {
+		return controlframeio.ReadFrameInto(s.frames, conn, 0, buffer, s.frameContext(conn, session))
+	})
+	return handle, nil
 }
 
 func (s *Server) replyWorkAuthFailed(conn net.Conn, requestID uint32) error {

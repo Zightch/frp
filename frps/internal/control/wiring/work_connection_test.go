@@ -350,17 +350,11 @@ func TestSessionFreezeTunnelRuntimeClosesBusyTCPWorkConnectionsOnly(t *testing.T
 
 	busyClient, busyServer := net.Pipe()
 	defer busyClient.Close()
-	busyHandle, err := session.RegisterTCPWorkConn(busyServer)
-	if err != nil {
-		t.Fatalf("register busy work connection: %v", err)
-	}
+	busyHandle := registerTestWorkConn(t, session, busyServer)
 
 	idleClient, idleServer := net.Pipe()
 	defer idleClient.Close()
-	idleHandle, err := session.RegisterTCPWorkConn(idleServer)
-	if err != nil {
-		t.Fatalf("register idle work connection: %v", err)
-	}
+	idleHandle := registerTestWorkConn(t, session, idleServer)
 
 	acquired, ok := session.AcquireTCPWorkConn()
 	if !ok || acquired == nil {
@@ -399,7 +393,7 @@ func TestSessionAcquireTCPWorkConnWaitUnblocksOnRegister(t *testing.T) {
 	)
 
 	type acquireResult struct {
-		conn net.Conn
+		conn *tcpWorkConnHandle
 		ok   bool
 	}
 	resultCh := make(chan acquireResult, 1)
@@ -412,17 +406,14 @@ func TestSessionAcquireTCPWorkConnWaitUnblocksOnRegister(t *testing.T) {
 
 	clientConn, serverConn := net.Pipe()
 	defer clientConn.Close()
-	handle, err := session.RegisterTCPWorkConn(serverConn)
-	if err != nil {
-		t.Fatalf("register delayed work connection: %v", err)
-	}
+	handle := registerTestWorkConn(t, session, serverConn)
 
 	select {
 	case result := <-resultCh:
 		if !result.ok || result.conn == nil {
 			t.Fatal("expected delayed tcp work connection acquire to succeed")
 		}
-		if result.conn != serverConn {
+		if result.conn == nil || result.conn.Conn() != serverConn {
 			t.Fatal("expected acquired connection to match registered connection")
 		}
 		if !session.RetireTCPWorkConn(result.conn) {
@@ -786,8 +777,17 @@ func waitForTCPWorkCounts(t *testing.T, server *Server, sessionID uint64, wantId
 	}
 }
 
-func (p *tcpWorkConnPool) Counts() (idle int, busy int) {
-	p.mu.Lock()
-	defer p.mu.Unlock()
-	return len(p.idle), len(p.busy)
+// registerTestWorkConn 用给定连接注册一条只有池状态的 work 连接，
+// 不启动真实读循环。
+func registerTestWorkConn(t *testing.T, session *sessionState, conn net.Conn) *tcpWorkConnHandle {
+	t.Helper()
+	mux := newWorkConnMux(session, func(protocol.Frame) error { return nil })
+	handle, err := newTCPWorkConnHandle(conn, mux)
+	if err != nil {
+		t.Fatalf("new tcp work handle: %v", err)
+	}
+	if err := session.RegisterTCPWorkConn(handle); err != nil {
+		t.Fatalf("register tcp work connection: %v", err)
+	}
+	return handle
 }

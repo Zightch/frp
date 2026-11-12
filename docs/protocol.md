@@ -72,7 +72,7 @@ read 4-byte length
 - `tcp work connection` 承载 `tcp.work.*`、`stream.open`、`stream.opened`、`stream.data`、`stream.close`。建链成功后继续使用业务帧，不再切换到原始字节转发。
 - `control connection` 上的控制帧必须优先发送，避免配置同步、心跳和关闭语义被饿死。
 - `udp.data` 和 `stream.data` 单帧 body 最大 `64 KiB`。
-- 同一条 `tcp work connection` 同一时刻只承载一条 TCP 流；流结束后回到 idle 池，等待下一条 `stream.open`。
+- 同一条 `tcp work connection` 可以并发承载多条 TCP 流，单连接并发上限见 `MaxStreamsPerWorkConn`。
 
 ## 4. 业务帧格式
 
@@ -93,7 +93,7 @@ offset  size  field
 约束如下：
 
 - 除传输层最外侧的 `4` 字节长度前缀外，业务帧内部所有多字节整数都使用大端序。
-- `version` 当前固定为 `4`；收到其他版本按 `protocol_invalid_version` 拒绝，错误码为 `1003`。
+- `version` 当前固定为 `5`；收到其他版本按 `protocol_invalid_version` 拒绝，错误码为 `1003`。
 - `type` 表示业务消息类型。
 - `flags` 对多数消息必须为 `0`。`stream.close` 允许 bit0（`half=1`）表示半关闭；其他位或其他类型出现非零 `flags` 时返回协议错误并关闭连接。
 - `requestId` 为当前 `connection` 内的请求响应关联 ID。
@@ -221,6 +221,8 @@ CPU 架构：
 | `0x21` | `stream.opened` | `frpc -> frps` | binary |
 | `0x22` | `stream.data` | 双向 | binary |
 | `0x23` | `stream.close` | 双向 | binary |
+| `0x24` | `stream.pause` | 双向 | 空 body |
+| `0x25` | `stream.resume` | 双向 | 空 body |
 | `0x30` | `udp.open` | `frps -> frpc` | binary |
 | `0x31` | `udp.data` | 双向 | binary |
 | `0x32` | `udp.close` | 双向 | binary |
@@ -234,7 +236,7 @@ CPU 架构：
 当前消息固定分成两类连接：
 
 - `control connection`：登录、心跳、配置同步、UDP 和少量错误/事件消息。
-- `tcp work connection`：先完成 `tcp.work.*` 握手，再用 `stream.open / stream.opened` 完成一次 TCP 配对，随后用 `stream.data` / `stream.close` 承载该流，流结束后连接回到 idle 池。
+- `tcp work connection`：先完成 `tcp.work.*` 握手，再用 `stream.open / stream.opened` 完成一次 TCP 配对，随后用 `stream.data` / `stream.close` 承载该流。同一条连接可以并发承载多条流，以 `streamId` 区分。
 
 ## 6. 登录与建链协议
 
@@ -684,11 +686,41 @@ body：
 语义：
 
 - 收到 `half=1` 时，接收方对本地连接执行 `CloseWrite`，另一方向继续转发。
-- 收到 `half=0` 时，双方关闭本地连接，当前 work 连接按错误路径 `Retire`。
-- 两个方向都收到 `half=1` 后，流结束，`frps` 把 work 连接 `Release` 回 idle 队尾。
-- `frpc` 在流结束后回到读循环，等待下一条 `stream.open`，不关闭 work 连接。
+- 收到 `half=0` 时，双方关闭本地连接，当前 work 连接按错误路径摘除。
+- 两个方向都结束后，流结束，`frps` 释放这条流占用的并发槽位。
+- 流结束后 work 连接继续留在池中承载其他流。
 
-## 9.8 TCP 复用时序
+## 9.8 `stream.pause` / `stream.resume`
+
+用途：按流粒度的接收端背压，避免慢流拖住同一条 work 连接上的其他流。
+
+头字段要求：
+
+- `requestId` 必须为 `0`。
+- `streamId` 必须对应已存在的流。
+- `flags` 必须为 `0`。
+- body 为空。
+
+语义：
+
+- 接收方缓冲达到高水位时发 `stream.pause`。
+- 发送方收到 `stream.pause` 后停止读取**该流的源连接**，不是停止读共享 work 连接。源连接停读后 TCP 窗口自然收缩，拥塞控制交还系统。
+- 接收方缓冲排空到低水位时发 `stream.resume`，发送方恢复读取。
+- `resume` 只表示「可以继续」，不携带可发送字节数。携带额度会退化成窗口机制，等于在 work 连接上再实现一套发送节奏和拥塞控制。
+- 暂停期间仍必须处理 `stream.close`、`stream.resume` 和连接级错误。
+- 重复 `pause` / `resume` 幂等。
+- 收到未知 `streamId` 的 `pause` / `resume` 按协议错误关闭 work 连接。
+
+两个方向对称：
+
+| 方向 | 缓冲在哪 | 谁发 pause | 收到后停读哪条连接 |
+|---|---|---|---|
+| 上行 公网 → 后端 | `frpc` | `frpc` | `frps` 停读该流公网连接 |
+| 下行 后端 → 公网 | `frps` | `frps` | `frpc` 停读该流后端连接 |
+
+参数由 `protocol.FlowHighWatermark` / `FlowLowWatermark` 给出。缓冲本身不设上限：它必须容纳 pause 生效前已经在路上的数据，而这个量由 work 连接 socket 缓冲和 BDP 决定。有界性由停走机制推出——在途排空后不再新增，缓冲停止增长。
+
+## 9.9 TCP 多流复用时序
 
 ```text
 frpc login ok
@@ -697,18 +729,19 @@ frpc login ok
 -> each work conn completes tcp.work.hello / optional TLS / tcp.work.register / tcp.work.ready
 
 public tcp accepted on frps
--> frps acquires one idle tcp work connection
+-> frps picks the work connection with the fewest active streams
 -> frps sends stream.open on that work connection
 -> frpc dials local tcp target
 -> frpc sends stream.opened(status=ok)
--> both sides exchange stream.data
+-> both sides exchange stream.data for this streamId
+-> receiver sends stream.pause / stream.resume when its buffer crosses watermarks
 -> each side sends stream.close(half=1) after local EOF
--> both directions closed: frps Releases the work connection to the idle tail
--> frpc keeps reading the same work connection for the next stream.open
+-> both directions closed: frps releases the stream slot, connection stays in the pool
+-> the same work connection keeps carrying other streams
 ```
 
-- 只有读写错误、协议错误、热重载冻结、session replacement 或服务端 shutdown 才 `Retire` busy work connection。
-- 本地目标拨号失败时，`frpc` 回复 `stream.opened(status=error)`，work 连接回到 idle 池，不重新拨号。
+- 只有读写错误、协议错误、热重载冻结、session replacement 或服务端 shutdown 才摘除 work 连接，此时该连接上的所有流一起失败。
+- 本地目标拨号失败时，`frpc` 回复 `stream.opened(status=error)`，只影响这一条流，work 连接继续可用。
 
 ## 10. UDP 会话协议
 

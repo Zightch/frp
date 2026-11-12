@@ -98,12 +98,13 @@ TLS 是控制端口的统一行为：服务端启用 `frpc_tls` 时，所有 `fr
 5. 成功后回 `stream.opened(status=ok)`
 6. 失败后回 `stream.opened(status=error)`
 7. 成功建链后，在该 work conn 上用 `stream.data` / `stream.close` 双向转发本地 TCP 字节
-8. 两个方向都半关闭后，回收本地连接；work conn 留在池中等待下一条 `stream.open`
-9. 读写失败、协议错误、reload、重连或服务端关闭时，关闭这条 busy work conn，并回收本地连接
+8. 接收缓冲跨过高水位时回 `stream.pause`，排水到低水位时回 `stream.resume`；收到 `stream.pause` 时停读该流的本地后端连接
+9. 两个方向都半关闭后，回收本地连接，同一 work conn 继续承载其他流
+10. 读写失败、协议错误、reload、重连或服务端关闭时，关闭这条 work conn，其上的所有流一起失败
 
 当前要求：
 
-- 只影响当前 busy work conn 绑定的那条 TCP 连接
+- 一帧只能影响它自己的 `streamId`
 - 不得回退到 `control connection` 承载 TCP 业务字节
 
 ## 6. UDP 转发功能

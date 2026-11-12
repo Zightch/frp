@@ -2,7 +2,6 @@ package wiring
 
 import (
 	"crypto/subtle"
-	"net"
 	"sync"
 	"time"
 
@@ -66,45 +65,48 @@ func (s *sessionState) MatchTCPWorkSecret(secret [32]byte) bool {
 	return subtle.ConstantTimeCompare(s.tcpWorkSecret[:], secret[:]) == 1
 }
 
-func (s *sessionState) RegisterTCPWorkConn(conn net.Conn) (*tcpWorkConnHandle, error) {
+func (s *sessionState) RegisterTCPWorkConn(handle *tcpWorkConnHandle) error {
 	if s == nil || s.tcpWork == nil {
-		return nil, errTCPWorkPoolClosed
+		return errTCPWorkPoolClosed
 	}
-	return s.tcpWork.Register(conn)
+	return s.tcpWork.Register(handle)
 }
 
-func (s *sessionState) AcquireTCPWorkConn() (net.Conn, bool) {
+func (s *sessionState) AcquireTCPWorkConn() (*tcpWorkConnHandle, bool) {
 	if s == nil || s.tcpWork == nil {
 		return nil, false
 	}
 	return s.tcpWork.Acquire()
 }
 
-func (s *sessionState) AcquireTCPWorkConnWait(timeout time.Duration) (net.Conn, bool) {
+func (s *sessionState) AcquireTCPWorkConnWait(timeout time.Duration) (*tcpWorkConnHandle, bool) {
 	if s == nil || s.tcpWork == nil {
 		return nil, false
 	}
 	return s.tcpWork.AcquireWait(timeout)
 }
 
-func (s *sessionState) ReleaseTCPWorkConn(conn net.Conn) bool {
+// ReleaseTCPWorkConn 释放一条流占用的槽位，连接继续留在池中。
+func (s *sessionState) ReleaseTCPWorkConn(handle *tcpWorkConnHandle) bool {
 	if s == nil || s.tcpWork == nil {
 		return false
 	}
-	return s.tcpWork.Release(conn)
+	return s.tcpWork.Release(handle)
 }
 
-func (s *sessionState) RetireTCPWorkConn(conn net.Conn) bool {
+// RetireTCPWorkConn 摘除一条失效连接。
+func (s *sessionState) RetireTCPWorkConn(handle *tcpWorkConnHandle) bool {
 	if s == nil || s.tcpWork == nil {
 		return false
 	}
-	return s.tcpWork.Retire(conn)
+	return s.tcpWork.Remove(handle)
 }
 
 func (s *sessionState) CloseTCPWorkConns() {
 	if s == nil || s.tcpWork == nil {
 		return
 	}
+	s.tcpWork.closePool()
 	s.tcpWork.CloseAll()
 }
 

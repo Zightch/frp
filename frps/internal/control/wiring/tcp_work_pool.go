@@ -7,20 +7,26 @@ import (
 	"sync"
 	"time"
 
+	"github.com/zightch/frp/frps/pkg/protocol"
 	"github.com/zightch/frp/frps/pkg/transport"
 )
 
 var errTCPWorkPoolClosed = errors.New("tcp work pool closed")
 
+// tcpWorkConnHandle 是一条已握手的 work 连接及其多流状态。
 type tcpWorkConnHandle struct {
 	id   string
 	conn net.Conn
+	mux  *workConnMux
 
 	done      chan struct{}
 	closeOnce sync.Once
+
+	mu            sync.Mutex
+	activeStreams int
 }
 
-func newTCPWorkConnHandle(conn net.Conn) (*tcpWorkConnHandle, error) {
+func newTCPWorkConnHandle(conn net.Conn, mux *workConnMux) (*tcpWorkConnHandle, error) {
 	if conn == nil {
 		return nil, fmt.Errorf("tcp work connection is nil")
 	}
@@ -28,12 +34,23 @@ func newTCPWorkConnHandle(conn net.Conn) (*tcpWorkConnHandle, error) {
 	if id == "" {
 		return nil, fmt.Errorf("tcp work connection id is empty")
 	}
-	return &tcpWorkConnHandle{
+	handle := &tcpWorkConnHandle{
 		id:   id,
 		conn: conn,
+		mux:  mux,
 		done: make(chan struct{}),
-	}, nil
+	}
+	if mux != nil {
+		mux.onClose = func() { handle.closeConn() }
+	}
+	return handle, nil
 }
+
+func (h *tcpWorkConnHandle) ID() string { return h.id }
+
+func (h *tcpWorkConnHandle) Conn() net.Conn { return h.conn }
+
+func (h *tcpWorkConnHandle) Mux() *workConnMux { return h.mux }
 
 func (h *tcpWorkConnHandle) Done() <-chan struct{} {
 	if h == nil || h.done == nil {
@@ -58,60 +75,84 @@ func (h *tcpWorkConnHandle) closeConn() {
 	})
 }
 
-type tcpWorkConnPool struct {
-	mu sync.Mutex
+// reserveSlot 在连接仍有并发流余量时占一个槽位。
+func (h *tcpWorkConnHandle) reserveSlot(limit int) bool {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	if h.activeStreams >= limit {
+		return false
+	}
+	h.activeStreams++
+	return true
+}
 
-	idleOrder []string
-	idle      map[string]*tcpWorkConnHandle
-	busy      map[string]*tcpWorkConnHandle
-	closed    bool
-	waitCh    chan struct{}
+func (h *tcpWorkConnHandle) releaseSlot() int {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	if h.activeStreams > 0 {
+		h.activeStreams--
+	}
+	return h.activeStreams
+}
+
+func (h *tcpWorkConnHandle) ActiveStreams() int {
+	if h == nil {
+		return 0
+	}
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	return h.activeStreams
+}
+
+// tcpWorkConnPool 维护会话内所有可承载流的 work 连接。
+// 没有 idle / busy 两个集合：一条连接只要活跃流未达上限就可以继续承载新流。
+type tcpWorkConnPool struct {
+	mu    sync.Mutex
+	conns map[string]*tcpWorkConnHandle
+	order []string
+	// closed 为 true 后不再接受新连接，也不再分配流槽位。
+	closed bool
+	waitCh chan struct{}
 }
 
 func newTCPWorkConnPool() *tcpWorkConnPool {
 	return &tcpWorkConnPool{
-		idle:   make(map[string]*tcpWorkConnHandle),
-		busy:   make(map[string]*tcpWorkConnHandle),
+		conns:  make(map[string]*tcpWorkConnHandle),
 		waitCh: make(chan struct{}),
 	}
 }
 
-func (p *tcpWorkConnPool) Register(conn net.Conn) (*tcpWorkConnHandle, error) {
-	handle, err := newTCPWorkConnHandle(conn)
-	if err != nil {
-		return nil, err
+func (p *tcpWorkConnPool) Register(handle *tcpWorkConnHandle) error {
+	if handle == nil {
+		return fmt.Errorf("tcp work connection handle is nil")
 	}
 
 	p.mu.Lock()
 	defer p.mu.Unlock()
 
 	if p.closed {
-		return nil, errTCPWorkPoolClosed
+		return errTCPWorkPoolClosed
 	}
-	if _, exists := p.idle[handle.id]; exists {
-		return nil, fmt.Errorf("tcp work connection %s already registered", handle.id)
+	if _, exists := p.conns[handle.id]; exists {
+		return fmt.Errorf("tcp work connection %s already registered", handle.id)
 	}
-	if _, exists := p.busy[handle.id]; exists {
-		return nil, fmt.Errorf("tcp work connection %s already registered", handle.id)
-	}
-
-	p.idle[handle.id] = handle
-	p.idleOrder = append(p.idleOrder, handle.id)
+	p.conns[handle.id] = handle
+	p.order = append(p.order, handle.id)
 	p.notifyWaitersLocked()
-	return handle, nil
+	return nil
 }
 
-func (p *tcpWorkConnPool) Acquire() (net.Conn, bool) {
+func (p *tcpWorkConnPool) Acquire() (*tcpWorkConnHandle, bool) {
 	p.mu.Lock()
 	defer p.mu.Unlock()
-
 	if p.closed {
 		return nil, false
 	}
 	return p.acquireLocked()
 }
 
-func (p *tcpWorkConnPool) AcquireWait(timeout time.Duration) (net.Conn, bool) {
+// AcquireWait 等待一条仍有并发流余量的连接。
+func (p *tcpWorkConnPool) AcquireWait(timeout time.Duration) (*tcpWorkConnHandle, bool) {
 	if timeout <= 0 {
 		return p.Acquire()
 	}
@@ -125,9 +166,9 @@ func (p *tcpWorkConnPool) AcquireWait(timeout time.Duration) (net.Conn, bool) {
 			p.mu.Unlock()
 			return nil, false
 		}
-		if conn, ok := p.acquireLocked(); ok {
+		if handle, ok := p.acquireLocked(); ok {
 			p.mu.Unlock()
-			return conn, true
+			return handle, true
 		}
 		waitCh := p.waitCh
 		p.mu.Unlock()
@@ -140,118 +181,143 @@ func (p *tcpWorkConnPool) AcquireWait(timeout time.Duration) (net.Conn, bool) {
 	}
 }
 
-func (p *tcpWorkConnPool) Release(conn net.Conn) bool {
-	if conn == nil {
-		return false
+// acquireLocked 选择活跃流最少且仍有余量的连接，并把该连接移到队尾做轮转。
+func (p *tcpWorkConnPool) acquireLocked() (*tcpWorkConnHandle, bool) {
+	bestIndex := -1
+	bestActive := 0
+
+	for index, id := range p.order {
+		handle := p.conns[id]
+		if handle == nil {
+			continue
+		}
+		select {
+		case <-handle.Done():
+			continue
+		default:
+		}
+		active := handle.ActiveStreams()
+		if active >= protocol.MaxStreamsPerWorkConn {
+			continue
+		}
+		if bestIndex < 0 || active < bestActive {
+			bestIndex = index
+			bestActive = active
+		}
+	}
+	if bestIndex < 0 {
+		return nil, false
 	}
 
-	id := transport.ConnectionID(conn)
+	id := p.order[bestIndex]
+	handle := p.conns[id]
+	if handle == nil || !handle.reserveSlot(protocol.MaxStreamsPerWorkConn) {
+		return nil, false
+	}
 
+	p.order = append(append(p.order[:bestIndex:bestIndex], p.order[bestIndex+1:]...), id)
+	return handle, true
+}
+
+// Release 释放一条流占用的槽位。连接保持注册状态，可继续承载新流。
+func (p *tcpWorkConnPool) Release(handle *tcpWorkConnHandle) bool {
+	if handle == nil {
+		return false
+	}
+	handle.releaseSlot()
 	p.mu.Lock()
-	handle, exists := p.busy[id]
-	if !exists {
-		p.mu.Unlock()
-		return false
-	}
-	delete(p.busy, id)
-	if p.closed {
-		p.mu.Unlock()
-		handle.closeConn()
-		return false
-	}
-	p.idle[id] = handle
-	p.idleOrder = append(p.idleOrder, id)
 	p.notifyWaitersLocked()
 	p.mu.Unlock()
 	return true
 }
 
-func (p *tcpWorkConnPool) Retire(conn net.Conn) bool {
-	if conn == nil {
+// Remove 从池中摘除一条失效连接。
+func (p *tcpWorkConnPool) Remove(handle *tcpWorkConnHandle) bool {
+	if handle == nil {
 		return false
 	}
-
-	id := transport.ConnectionID(conn)
-
 	p.mu.Lock()
-	handle := p.idle[id]
-	if handle != nil {
-		delete(p.idle, id)
-	}
-	if handle == nil {
-		handle = p.busy[id]
-		if handle != nil {
-			delete(p.busy, id)
-		}
+	_, exists := p.conns[handle.id]
+	if exists {
+		delete(p.conns, handle.id)
+		p.order = removeID(p.order, handle.id)
 	}
 	p.mu.Unlock()
 
-	if handle == nil {
+	if !exists {
 		return false
+	}
+	if handle.mux != nil {
+		handle.mux.closeWithError(errTCPWorkPoolClosed)
 	}
 	handle.closeConn()
 	return true
 }
 
+func removeID(order []string, id string) []string {
+	for index, value := range order {
+		if value == id {
+			return append(order[:index:index], order[index+1:]...)
+		}
+	}
+	return order
+}
+
 func (p *tcpWorkConnPool) CloseAll() {
-	p.mu.Lock()
-	if p.closed {
-		p.mu.Unlock()
-		return
-	}
-	p.closed = true
-
-	handles := make([]*tcpWorkConnHandle, 0, len(p.idle)+len(p.busy))
-	for _, handle := range p.idle {
-		handles = append(handles, handle)
-	}
-	for _, handle := range p.busy {
-		handles = append(handles, handle)
-	}
-	p.idle = make(map[string]*tcpWorkConnHandle)
-	p.busy = make(map[string]*tcpWorkConnHandle)
-	p.idleOrder = nil
-	p.notifyWaitersLocked()
-	p.mu.Unlock()
-
+	handles := p.takeAll(func(*tcpWorkConnHandle) bool { return true })
 	for _, handle := range handles {
 		handle.closeConn()
 	}
 }
 
+// CloseBusy 关闭仍有活跃流的连接，用于热重载冻结。
 func (p *tcpWorkConnPool) CloseBusy() {
-	p.mu.Lock()
-	if p.closed {
-		p.mu.Unlock()
-		return
-	}
-
-	handles := make([]*tcpWorkConnHandle, 0, len(p.busy))
-	for id, handle := range p.busy {
-		delete(p.busy, id)
-		handles = append(handles, handle)
-	}
-	p.mu.Unlock()
-
+	handles := p.takeAll(func(handle *tcpWorkConnHandle) bool {
+		return handle.ActiveStreams() > 0
+	})
 	for _, handle := range handles {
 		handle.closeConn()
 	}
 }
 
-func (p *tcpWorkConnPool) acquireLocked() (net.Conn, bool) {
-	for len(p.idleOrder) > 0 {
-		id := p.idleOrder[0]
-		p.idleOrder = p.idleOrder[1:]
-
-		handle, exists := p.idle[id]
-		if !exists {
+func (p *tcpWorkConnPool) takeAll(match func(*tcpWorkConnHandle) bool) []*tcpWorkConnHandle {
+	p.mu.Lock()
+	handles := make([]*tcpWorkConnHandle, 0, len(p.conns))
+	for id, handle := range p.conns {
+		if !match(handle) {
 			continue
 		}
-		delete(p.idle, id)
-		p.busy[id] = handle
-		return handle.conn, true
+		delete(p.conns, id)
+		p.order = removeID(p.order, id)
+		handles = append(handles, handle)
 	}
-	return nil, false
+	if len(p.conns) == 0 {
+		p.order = nil
+	}
+	p.notifyWaitersLocked()
+	p.mu.Unlock()
+	return handles
+}
+
+// Counts 返回空闲连接数（无活跃流）与忙碌连接数。
+func (p *tcpWorkConnPool) Counts() (idle int, busy int) {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	for _, handle := range p.conns {
+		if handle.ActiveStreams() > 0 {
+			busy++
+			continue
+		}
+		idle++
+	}
+	return idle, busy
+}
+
+func (p *tcpWorkConnPool) closePool() {
+	p.mu.Lock()
+	p.closed = true
+	p.notifyWaitersLocked()
+	p.mu.Unlock()
 }
 
 func (p *tcpWorkConnPool) notifyWaitersLocked() {

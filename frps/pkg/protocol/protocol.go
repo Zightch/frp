@@ -7,7 +7,7 @@ import (
 )
 
 const (
-	Version   uint8 = 4
+	Version   uint8 = 5
 	HeaderLen       = 12
 )
 
@@ -24,6 +24,8 @@ const (
 	TypeStreamOpened         Type = 0x21
 	TypeStreamData           Type = 0x22
 	TypeStreamClose          Type = 0x23
+	TypeStreamPause          Type = 0x24
+	TypeStreamResume         Type = 0x25
 	TypeUDPOpen              Type = 0x30
 	TypeUDPData              Type = 0x31
 	TypeUDPClose             Type = 0x32
@@ -46,6 +48,16 @@ const (
 
 const (
 	StreamCloseFlagHalf uint16 = 1 << 0
+)
+
+// 数据面流控参数，不参与线格式。两端取值一致，便于行为可预测。
+const (
+	// FlowHighWatermark 单流单方向接收缓冲达到该值时发送 stream.pause。
+	FlowHighWatermark = 512 * 1024
+	// FlowLowWatermark 缓冲排空到该值时发送 stream.resume。
+	FlowLowWatermark = FlowHighWatermark / 2
+	// MaxStreamsPerWorkConn 单条 work 连接允许承载的并发流上限，由 frps 执行。
+	MaxStreamsPerWorkConn = 64
 )
 
 const (
@@ -288,6 +300,8 @@ func (t Type) Known() bool {
 		TypeStreamOpened,
 		TypeStreamData,
 		TypeStreamClose,
+		TypeStreamPause,
+		TypeStreamResume,
 		TypeUDPOpen,
 		TypeUDPData,
 		TypeUDPClose,
@@ -329,6 +343,10 @@ func (t Type) String() string {
 		return "stream.data"
 	case TypeStreamClose:
 		return "stream.close"
+	case TypeStreamPause:
+		return "stream.pause"
+	case TypeStreamResume:
+		return "stream.resume"
 	case TypeUDPOpen:
 		return "udp.open"
 	case TypeUDPData:
