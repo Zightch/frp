@@ -33,24 +33,24 @@
 
 ## 3. 工作内容
 
-- [ ] 修正 `docs/documentation-rules.md` 的分类规则和相对链接，按实际目录重写。
-- [ ] 修正 `docs/development-principles.md` 指向文档规则的路径。
-- [ ] 统一 `docs/README.md` 与 `docs/workflow.md` 对 todo 的规定，以 workflow 为准。
-- [ ] 按本轮目标重写 `docs/tmp/todo.md`。
-- [ ] 修正 `docs/frps-frpc-current-architecture.md` 的日期、连接释放语义、多流模块和源码清单。
-- [ ] 修正 `docs/project-overview.md` 的 `--tls`、多流能力、仓库结构和测试基线。
-- [ ] 修正 `docs/frpc/project-overview.md`、`docs/frpc/technical-design.md` 的文件清单、池语义和测试基线。
-- [ ] 修正 `docs/protocol.md` 中 `connection` 的定义。
-- [ ] 修正 `docs/frps/technical/architecture.md` 的启动 / 关闭顺序和共享包说明。
-- [ ] 补全 `docs/regression-entry.md`、`docs/frps/development/testing-debugging.md`、`docs/frpc/testing-debugging.md` 的测试命令清单。
-- [ ] 修正 `docs/frps/development/testing-debugging.md` 的断链和固定绝对路径。
-- [ ] 把 `docs/frps/development/testing-infrastructure.md` 移到 `design/` 并拆成基建设计和覆盖 / 门槛两份文档。
-- [ ] 建立 `docs/webui/README.md`，补全 WebUI 文档入口。
-- [ ] 补全 `docs/frps/README.md` 的完整索引。
-- [ ] 删除 `docs/initial-architecture-refactor-blueprint.md` 及其索引项。
-- [ ] 按 `docs/documentation-rules.md` 清理正式文档中的“收口”“口径”“收束”“闸口”。
-- [ ] 更新 `docs/progress/2026-11-14.md` 和 `docs/progress/README.md` 索引。
-- [ ] 运行链接、路径和代码文件变更检查，提交并推送。
+- [x] 修正 `docs/documentation-rules.md` 的分类规则和相对链接，按实际目录重写。
+- [x] 修正 `docs/development-principles.md` 指向文档规则的路径。
+- [x] 统一 `docs/README.md` 与 `docs/workflow.md` 对 todo 的规定，以 workflow 为准。
+- [x] 按本轮目标重写 `docs/tmp/todo.md`。
+- [x] 修正 `docs/frps-frpc-current-architecture.md` 的日期、连接释放语义、多流模块和源码清单。
+- [x] 修正 `docs/project-overview.md` 的 `--tls`、多流能力、仓库结构和测试基线。
+- [x] 修正 `docs/frpc/project-overview.md`、`docs/frpc/technical-design.md` 的文件清单、池语义和测试基线。
+- [x] 修正 `docs/protocol.md` 中 `connection` 的定义。
+- [x] 修正 `docs/frps/technical/architecture.md` 的启动 / 关闭顺序和共享包说明。
+- [x] 补全 `docs/regression-entry.md`、`docs/frps/development/testing-debugging.md`、`docs/frpc/testing-debugging.md` 的测试命令清单。
+- [x] 修正 `docs/frps/development/testing-debugging.md` 的断链和固定绝对路径。
+- [x] 把 `docs/frps/development/testing-infrastructure.md` 移到 `design/` 并拆成基建设计和覆盖 / 门槛两份文档。
+- [x] 建立 `docs/webui/README.md`，补全 WebUI 文档入口。
+- [x] 补全 `docs/frps/README.md` 的完整索引。
+- [x] 删除 `docs/initial-architecture-refactor-blueprint.md` 及其索引项。
+- [x] 按 `docs/documentation-rules.md` 清理正式文档中的“收口”“口径”“收束”“闸口”。
+- [x] 更新 `docs/progress/2026-11-14.md` 和 `docs/progress/README.md` 索引。
+- [x] 运行链接、路径和代码文件变更检查，提交并推送。
 
 ## 4. 实现细节
 
@@ -84,4 +84,7 @@
 
 ## 7. 已完成
 
-本轮完成后填写。
+- [x] 2026-11-14 修正文档规则分类和互链，统一 todo 规定以 `workflow.md` 为准（`5017eb6`）。
+- [x] 2026-11-14 同步协议 v5 多流、停走、无单连接上限和测试命令到架构、总览、协议与测试文档（`5017eb6`）。
+- [x] 2026-11-14 补全 `frps` 和 WebUI 文档索引，拆分测试基建文档并移入 `design/`，删除历史重构蓝图（`5017eb6`）。
+- [x] 2026-11-14 清理正式文档中的“收口”“口径”“收束”“闸口”，相对链接检查为 0 断链（`5017eb6`）。
