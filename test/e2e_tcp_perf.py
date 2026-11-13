@@ -2,11 +2,13 @@
 from __future__ import annotations
 
 import argparse
+import base64
 import datetime
 import hashlib
 import json
 import math
 import os
+import re
 import shutil
 import signal
 import socket
@@ -323,6 +325,19 @@ def parse_args() -> argparse.Namespace:
         help="Skip the short-connection stability workload and only run symmetric transfer benchmarks.",
     )
     parser.add_argument(
+        "--tls-cert",
+        help="PEM certificate (with optional chain) used to enable frpc TLS on the control port.",
+    )
+    parser.add_argument(
+        "--tls-key",
+        help="PEM private key matching --tls-cert.",
+    )
+    parser.add_argument(
+        "--server-host",
+        default="127.0.0.1",
+        help="Host used by frpc to reach frps. Must match the certificate SAN when TLS is enabled.",
+    )
+    parser.add_argument(
         "--frps-log-level",
         default="info",
         choices=("debug", "info", "warn", "error"),
@@ -392,6 +407,36 @@ def main() -> int:
         init_sqlite_db(paths.db_path)
         write_frps_config(paths.frps_config_path, paths.db_path, ports, args.frps_log_level)
 
+        if args.tls_cert:
+            # 入口证书在 frps 启动时解析，因此先用一次临时启动建好 schema，
+            # 写入证书后再正式启动。
+            if not args.tls_key:
+                raise ValueError("--tls-key is required with --tls-cert")
+            stage = "bootstrap schema for entry certificate"
+            print(f"[stage] {stage}")
+            bootstrap = start_process(
+                name="frps-bootstrap",
+                command=[str(binaries["frps"])],
+                cwd=paths.output_dir,
+                log_path=paths.output_dir / "frps-bootstrap.log",
+            )
+            wait_http_ready(
+                url=f"http://127.0.0.1:{ports.management}/readyz",
+                timeout_seconds=args.timeout,
+                processes=[bootstrap],
+            )
+            wait_sqlite_schema(paths.db_path, min(args.timeout, 15.0))
+            terminate_process(bootstrap)
+
+            stage = "seed entry certificate"
+            print(f"[stage] {stage}")
+            seed_entry_certificate(
+                paths.db_path,
+                Path(args.tls_cert).resolve(),
+                Path(args.tls_key).resolve(),
+                "frpc_tls",
+            )
+
         stage = "start frps"
         print(f"[stage] {stage}")
         frps_process = start_process(
@@ -440,9 +485,10 @@ def main() -> int:
             command=[
                 str(binaries["frpc"]),
                 "--server",
-                f"127.0.0.1:{ports.control}",
+                f"{args.server_host}:{ports.control}",
                 "--key",
                 token.token_value,
+                *( ["--tls"] if args.tls_cert else [] ),
             ],
             cwd=repo_root / "frpc",
             log_path=paths.frpc_log_path,
@@ -782,6 +828,71 @@ def seed_runtime_data(db_path: Path, token: TokenMaterial, ports: Ports) -> None
                 created_at,
                 created_at,
             ),
+        )
+        conn.commit()
+
+
+def compute_crt_hash(pem_text: str) -> str:
+    blocks = re.findall(r"-----BEGIN CERTIFICATE-----.*?-----END CERTIFICATE-----", pem_text, re.S)
+    if not blocks:
+        raise RuntimeError("certificate PEM contains no certificate block")
+    digest = hashlib.sha256()
+    for block in blocks:
+        body = "".join(line for line in block.splitlines() if not line.startswith("-----"))
+        digest.update(base64.b64decode(body))
+    return digest.hexdigest()
+
+
+def seed_entry_certificate(db_path: Path, cert_path: Path, key_path: Path, usage_type: str) -> None:
+    crt = cert_path.read_text(encoding="utf-8")
+    key = key_path.read_text(encoding="utf-8")
+    crt_hash = compute_crt_hash(crt)
+    created_at = timestamp_now()
+
+    with sqlite3.connect(db_path, timeout=5.0) as conn:
+        conn.execute("PRAGMA busy_timeout = 5000")
+        cursor = conn.execute(
+            """
+            INSERT INTO certificate_assets (
+                name,
+                remark,
+                source,
+                asset_type,
+                format_type,
+                crt,
+                crt_hash,
+                key,
+                created_at,
+                updated_at
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+            """,
+            (
+                "e2e-entry-cert",
+                "e2e tls benchmark",
+                "upload",
+                "certificate",
+                "pem",
+                crt,
+                crt_hash,
+                key,
+                created_at,
+                created_at,
+            ),
+        )
+        asset_id = cursor.lastrowid
+        if asset_id is None:
+            raise RuntimeError("failed to insert certificate_assets row")
+
+        conn.execute(
+            """
+            INSERT INTO certificate_asset_usages (
+                usage_type,
+                asset_id,
+                created_at,
+                updated_at
+            ) VALUES (?, ?, ?, ?)
+            """,
+            (usage_type, int(asset_id), created_at, created_at),
         )
         conn.commit()
 
