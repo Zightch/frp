@@ -3,6 +3,7 @@ package diagnostics
 import (
 	"compress/gzip"
 	"context"
+	"errors"
 	"fmt"
 	"log/slog"
 	"os"
@@ -20,6 +21,9 @@ import (
 
 const captureQueueDepth = 256
 
+// errCaptureExists is returned when the connection already has a capture task.
+var errCaptureExists = errors.New("抓包任务已存在，请直接去抓包页查看")
+
 type captureManager struct {
 	dir     string
 	store   *storage.SQL
@@ -27,8 +31,9 @@ type captureManager struct {
 	clock   clock.Clock
 	logger  *slog.Logger
 
-	mu     sync.Mutex
-	active map[int64]*activeCapture
+	mu       sync.Mutex
+	active   map[int64]*activeCapture
+	starting map[string]struct{}
 }
 
 type activeCapture struct {
@@ -60,16 +65,24 @@ func newCaptureManager(dir string, store *storage.SQL, runtime Runtime, clockSou
 		logger = slog.Default()
 	}
 	return &captureManager{
-		dir:     dir,
-		store:   store,
-		runtime: runtime,
-		clock:   clockSource,
-		logger:  logger,
-		active:  make(map[int64]*activeCapture),
+		dir:      dir,
+		store:    store,
+		runtime:  runtime,
+		clock:    clockSource,
+		logger:   logger,
+		active:   make(map[int64]*activeCapture),
+		starting: make(map[string]struct{}),
 	}
 }
 
 func (m *captureManager) Start(ctx context.Context, target captureTarget) (CaptureRecord, error) {
+	if target.key != "" {
+		if err := m.reserve(target.key); err != nil {
+			return CaptureRecord{}, err
+		}
+		defer m.release(target.key)
+	}
+
 	if err := os.MkdirAll(m.dir, 0o755); err != nil {
 		return CaptureRecord{}, fmt.Errorf("create capture directory: %w", err)
 	}
@@ -141,6 +154,30 @@ func (m *captureManager) Start(ctx context.Context, target captureTarget) (Captu
 	m.mu.Unlock()
 
 	return record, nil
+}
+
+// reserve claims the connection for one capture task. A connection may have at
+// most one active or starting capture; different connections are independent.
+func (m *captureManager) reserve(key string) error {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+
+	if _, ok := m.starting[key]; ok {
+		return errCaptureExists
+	}
+	for _, capture := range m.active {
+		if capture.key == key {
+			return errCaptureExists
+		}
+	}
+	m.starting[key] = struct{}{}
+	return nil
+}
+
+func (m *captureManager) release(key string) {
+	m.mu.Lock()
+	delete(m.starting, key)
+	m.mu.Unlock()
 }
 
 // Stop finalizes one active capture and returns the stored record.

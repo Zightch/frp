@@ -3,6 +3,7 @@ package diagnostics
 import (
 	"compress/gzip"
 	"encoding/binary"
+	"errors"
 	"io"
 	"net/netip"
 	"os"
@@ -136,6 +137,78 @@ func TestCaptureWritesGzippedPcapAndDeletesFile(t *testing.T) {
 	}
 }
 
+func TestCaptureRejectsDuplicateConnectionCapture(t *testing.T) {
+	runtime := newFakeRuntime()
+	service := newTestService(t, runtime, t.TempDir())
+	service.clock = fixedClock{now: time.Unix(1_700_000_000, 0).UTC()}
+
+	if _, err := service.store.ExecContext(t.Context(),
+		`INSERT INTO proxy_groups (id, name, client_id, client_secret_hash, effective_ip, enabled, created_at, updated_at)
+		 VALUES (1, 'group-a', 'cid', 'hash', '127.0.0.1', 1, '2026-01-01 00:00:00.000000', '2026-01-01 00:00:00.000000')`,
+	); err != nil {
+		t.Fatalf("insert group: %v", err)
+	}
+	if _, err := service.store.ExecContext(t.Context(),
+		`INSERT INTO tunnels (id, group_id, name, protocol, remote_type, remote_start, remote_end, local_host, local_start, local_end, enabled, created_at, updated_at)
+		 VALUES (7, 1, 'web', 'tcp', 'single', 20000, 20000, '127.0.0.1', 8080, 8080, 1, '2026-01-01 00:00:00.000000', '2026-01-01 00:00:00.000000')`,
+	); err != nil {
+		t.Fatalf("insert tunnel: %v", err)
+	}
+
+	service.applyRuntimeSample(observe.RuntimeConnectionObservedState{
+		Connections: []observe.ConnectionObservedState{
+			{
+				GroupID:      1,
+				SessionID:    10,
+				ConnectionID: 5,
+				Kind:         "tcp_stream",
+				Protocol:     "tcp",
+				TunnelID:     7,
+				RemotePort:   20000,
+				ClientAddr:   "203.0.113.5:45678",
+				LocalAddr:    "192.0.2.10:20000",
+			},
+			{
+				GroupID:      1,
+				SessionID:    10,
+				ConnectionID: 6,
+				Kind:         "tcp_stream",
+				Protocol:     "tcp",
+				TunnelID:     7,
+				RemotePort:   20000,
+				ClientAddr:   "203.0.113.6:45679",
+				LocalAddr:    "192.0.2.10:20000",
+			},
+		},
+	}, time.Unix(1_700_000_000, 0).UTC())
+
+	first, err := service.StartCapture(t.Context(), 1, "tcp_stream", 5)
+	if err != nil {
+		t.Fatalf("start first capture: %v", err)
+	}
+
+	_, err = service.StartCapture(t.Context(), 1, "tcp_stream", 5)
+	if !errors.Is(err, errCaptureExists) {
+		t.Fatalf("expected duplicate capture error, got %v", err)
+	}
+	if err.Error() != "抓包任务已存在，请直接去抓包页查看" {
+		t.Fatalf("unexpected duplicate capture message: %q", err.Error())
+	}
+
+	if _, err := service.StartCapture(t.Context(), 1, "tcp_stream", 6); err != nil {
+		t.Fatalf("start capture on another connection: %v", err)
+	}
+
+	if _, err := service.StopCapture(t.Context(), first.ID); err != nil {
+		t.Fatalf("stop first capture: %v", err)
+	}
+
+	if _, err := service.StartCapture(t.Context(), 1, "tcp_stream", 5); err != nil {
+		t.Fatalf("restart capture after stop: %v", err)
+	}
+
+	service.captures.StopAll(t.Context())
+}
 func TestStopStaleCaptureWhenConnectionDisappears(t *testing.T) {
 	runtime := newFakeRuntime()
 	service := newTestService(t, runtime, t.TempDir())
