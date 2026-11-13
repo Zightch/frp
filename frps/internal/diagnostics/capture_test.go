@@ -4,6 +4,7 @@ import (
 	"compress/gzip"
 	"encoding/binary"
 	"io"
+	"net/netip"
 	"os"
 	"path/filepath"
 	"testing"
@@ -87,6 +88,31 @@ func TestCaptureWritesGzippedPcapAndDeletesFile(t *testing.T) {
 		t.Fatalf("unexpected second payload: %q", got)
 	}
 
+	first := packets[0]
+	if got := netip.AddrFrom4([4]byte{first[12], first[13], first[14], first[15]}); got.String() != "203.0.113.5" {
+		t.Fatalf("unexpected first source address: %s", got)
+	}
+	if got := netip.AddrFrom4([4]byte{first[16], first[17], first[18], first[19]}); got.String() != "127.0.0.1" {
+		t.Fatalf("unexpected first destination address: %s", got)
+	}
+	if got := binary.BigEndian.Uint16(first[20:]); got != 45678 {
+		t.Fatalf("unexpected first source port: %d", got)
+	}
+	if got := binary.BigEndian.Uint16(first[22:]); got != 8080 {
+		t.Fatalf("unexpected first destination port: %d", got)
+	}
+
+	second := packets[1]
+	if got := netip.AddrFrom4([4]byte{second[12], second[13], second[14], second[15]}); got.String() != "127.0.0.1" {
+		t.Fatalf("unexpected second source address: %s", got)
+	}
+	if got := binary.BigEndian.Uint16(second[20:]); got != 8080 {
+		t.Fatalf("unexpected second source port: %d", got)
+	}
+	if got := binary.BigEndian.Uint16(second[22:]); got != 45678 {
+		t.Fatalf("unexpected second destination port: %d", got)
+	}
+
 	records, err := service.Captures(t.Context())
 	if err != nil {
 		t.Fatalf("list captures: %v", err)
@@ -162,6 +188,42 @@ type fixedClock struct {
 
 func (c fixedClock) Now() time.Time {
 	return c.now
+}
+
+func TestCaptureTargetPort(t *testing.T) {
+	cases := []struct {
+		name        string
+		localStart  uint16
+		remoteStart uint16
+		remotePort  uint16
+		want        uint16
+	}{
+		{name: "single", localStart: 8080, remoteStart: 20000, remotePort: 20000, want: 8080},
+		{name: "range offset", localStart: 8080, remoteStart: 20000, remotePort: 20003, want: 8083},
+		{name: "below range", localStart: 8080, remoteStart: 20000, remotePort: 19999, want: 8080},
+		{name: "overflow", localStart: 65530, remoteStart: 20000, remotePort: 20010, want: 65530},
+	}
+	for _, test := range cases {
+		t.Run(test.name, func(t *testing.T) {
+			if got := captureTargetPort(test.localStart, test.remoteStart, test.remotePort); got != test.want {
+				t.Fatalf("captureTargetPort() = %d, want %d", got, test.want)
+			}
+		})
+	}
+}
+
+func TestCaptureBackendAddr(t *testing.T) {
+	client := netip.MustParseAddrPort("203.0.113.5:45678")
+
+	if got := captureBackendAddr(t.Context(), client, "127.0.0.1", 8080); got.String() != "127.0.0.1:8080" {
+		t.Fatalf("unexpected literal backend address: %s", got)
+	}
+	if got := captureBackendAddr(t.Context(), client, "::1", 8080); got.String() != "0.0.0.0:8080" {
+		t.Fatalf("unexpected family mismatch fallback: %s", got)
+	}
+	if got := captureBackendAddr(t.Context(), client, "", 8080); got.String() != "0.0.0.0:8080" {
+		t.Fatalf("unexpected empty host fallback: %s", got)
+	}
 }
 
 func readGzippedPcap(t *testing.T, path string) [][]byte {

@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"log/slog"
+	"net"
 	"net/netip"
 	"os"
 	"sort"
@@ -428,7 +429,14 @@ func (s *Service) StartCapture(ctx context.Context, groupID int64, kind string, 
 	if err != nil {
 		return CaptureRecord{}, fmt.Errorf("connection client address %q is invalid", connection.ClientAddr)
 	}
-	serverAddr := captureServerAddr(clientAddr, connection.LocalAddr, connection.RemotePort)
+	clientAddr = netip.AddrPortFrom(clientAddr.Addr().Unmap(), clientAddr.Port())
+
+	tunnel, err := s.loadCaptureTunnel(ctx, groupID, connection.TunnelID, kind)
+	if err != nil {
+		return CaptureRecord{}, err
+	}
+	serverPort := captureTargetPort(tunnel.localStart, tunnel.remoteStart, connection.RemotePort)
+	serverAddr := captureBackendAddr(ctx, clientAddr, tunnel.localHost, serverPort)
 
 	flow := tap.Flow{
 		Client:  clientAddr,
@@ -439,18 +447,13 @@ func (s *Service) StartCapture(ctx context.Context, groupID int64, kind string, 
 		flow.IPProto = tap.IPProtoUDP
 	}
 
-	groupName, tunnelName, protocol, err := s.loadCaptureNames(ctx, groupID, connection.TunnelID, kind)
-	if err != nil {
-		return CaptureRecord{}, err
-	}
-
 	return s.captures.Start(ctx, captureTarget{
 		record: CaptureRecord{
 			GroupID:        groupID,
-			GroupName:      groupName,
+			GroupName:      tunnel.groupName,
 			TunnelID:       connection.TunnelID,
-			TunnelName:     tunnelName,
-			Protocol:       protocol,
+			TunnelName:     tunnel.tunnelName,
+			Protocol:       tunnel.protocol,
 			ConnectionKind: kind,
 			ConnectionID:   connectionID,
 			ClientAddr:     connection.ClientAddr,
@@ -525,25 +528,49 @@ func (s *Service) lookupConnection(groupID int64, kind string, connectionID uint
 	return observe.ConnectionObservedState{}, false
 }
 
-func (s *Service) loadCaptureNames(ctx context.Context, groupID int64, tunnelID uint32, kind string) (string, string, string, error) {
+type captureTunnel struct {
+	groupName   string
+	tunnelName  string
+	protocol    string
+	localHost   string
+	localStart  uint16
+	remoteStart uint16
+}
+
+func (s *Service) loadCaptureTunnel(ctx context.Context, groupID int64, tunnelID uint32, kind string) (captureTunnel, error) {
 	groupRow, err := s.store.QueryOneContext(ctx, `SELECT name FROM proxy_groups WHERE id = ?`, groupID)
 	if err != nil {
-		return "", "", "", fmt.Errorf("load proxy group: %w", err)
+		return captureTunnel{}, fmt.Errorf("load proxy group: %w", err)
 	}
 	tunnelRow, err := s.store.QueryOneContext(
 		ctx,
-		`SELECT name, protocol FROM tunnels WHERE id = ? AND group_id = ?`,
+		`SELECT name, protocol, local_host, local_start, remote_start FROM tunnels WHERE id = ? AND group_id = ?`,
 		int64(tunnelID),
 		groupID,
 	)
 	if err != nil {
-		return "", "", "", fmt.Errorf("load tunnel: %w", err)
+		return captureTunnel{}, fmt.Errorf("load tunnel: %w", err)
+	}
+	localStart, err := rowUint32(tunnelRow, "local_start")
+	if err != nil {
+		return captureTunnel{}, fmt.Errorf("decode tunnel local_start: %w", err)
+	}
+	remoteStart, err := rowUint32(tunnelRow, "remote_start")
+	if err != nil {
+		return captureTunnel{}, fmt.Errorf("decode tunnel remote_start: %w", err)
 	}
 	protocol := rowString(tunnelRow, "protocol")
 	if kind == state.ConnectionKindUDP {
 		protocol = "udp"
 	}
-	return rowString(groupRow, "name"), rowString(tunnelRow, "name"), protocol, nil
+	return captureTunnel{
+		groupName:   rowString(groupRow, "name"),
+		tunnelName:  rowString(tunnelRow, "name"),
+		protocol:    protocol,
+		localHost:   rowString(tunnelRow, "local_host"),
+		localStart:  uint16(localStart),
+		remoteStart: uint16(remoteStart),
+	}, nil
 }
 
 func (s *Service) sampleOnce(ctx context.Context) {
@@ -718,23 +745,54 @@ func validateConnectionKind(kind string) error {
 	}
 }
 
-func captureServerAddr(client netip.AddrPort, localAddr string, fallbackPort uint16) netip.AddrPort {
-	server, err := netip.ParseAddrPort(localAddr)
-	if err == nil {
-		addr := server.Addr().Unmap()
-		if (addr.Is4() == client.Addr().Is4()) && !addr.IsUnspecified() && server.Port() != 0 {
-			return netip.AddrPortFrom(addr, server.Port())
-		}
-		if (addr.Is4() == client.Addr().Is4()) && server.Port() != 0 {
-			return netip.AddrPortFrom(wildcardAddr(client.Addr().Is4()), server.Port())
-		}
+// captureTargetPort maps the public port of a connection onto the tunnel's
+// local port range, mirroring connectionTargetAddr.
+func captureTargetPort(localStart, remoteStart, remotePort uint16) uint16 {
+	if remotePort < remoteStart {
+		return localStart
 	}
+	port := uint32(localStart) + uint32(remotePort-remoteStart)
+	if port > 65535 {
+		return localStart
+	}
+	return uint16(port)
+}
 
-	port := fallbackPort
+// captureBackendAddr resolves the tunnel backend endpoint used as the server
+// side of the synthesized pcap flow. The pcap writer requires both endpoints to
+// share one address family, so a backend that resolves to another family falls
+// back to an unspecified address of the client's family while keeping the port.
+func captureBackendAddr(ctx context.Context, client netip.AddrPort, host string, port uint16) netip.AddrPort {
 	if port == 0 {
 		port = 1
 	}
-	return netip.AddrPortFrom(wildcardAddr(client.Addr().Is4()), port)
+	wildcard := wildcardAddr(client.Addr().Is4())
+	host = strings.TrimSpace(host)
+	if host == "" {
+		return netip.AddrPortFrom(wildcard, port)
+	}
+
+	if addr, err := netip.ParseAddr(host); err == nil {
+		addr = addr.Unmap()
+		if !addr.IsUnspecified() && addr.Is4() == client.Addr().Is4() {
+			return netip.AddrPortFrom(addr, port)
+		}
+		return netip.AddrPortFrom(wildcard, port)
+	}
+
+	lookupCtx, cancel := context.WithTimeout(ctx, 2*time.Second)
+	defer cancel()
+	addrs, err := net.DefaultResolver.LookupNetIP(lookupCtx, "ip", host)
+	if err != nil {
+		return netip.AddrPortFrom(wildcard, port)
+	}
+	for _, addr := range addrs {
+		addr = addr.Unmap()
+		if !addr.IsUnspecified() && addr.Is4() == client.Addr().Is4() {
+			return netip.AddrPortFrom(addr, port)
+		}
+	}
+	return netip.AddrPortFrom(wildcard, port)
 }
 
 func wildcardAddr(is4 bool) netip.Addr {

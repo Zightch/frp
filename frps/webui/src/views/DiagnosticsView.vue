@@ -4,6 +4,7 @@ import { useDiagnosticsView } from './diagnostics/useDiagnosticsView'
 import SystemStatusTab from './diagnostics/SystemStatusTab.vue'
 import GroupLoginTab from './diagnostics/GroupLoginTab.vue'
 import ConnectionsTab from './diagnostics/ConnectionsTab.vue'
+import CapturesTab from './diagnostics/CapturesTab.vue'
 
 defineOptions({
   name: 'DiagnosticsView'
@@ -79,12 +80,19 @@ const {
               :online-groups="onlineGroups"
               :connections="groupConnections"
               :connections-loading="connectionsLoading"
-              :captures="captures"
-              :captures-loading="capturesLoading"
               :now-ms="nowMs"
               :is-mobile="isMobile"
               @close-connection="handleCloseConnection"
               @start-capture="handleStartCapture"
+            />
+          </el-tab-pane>
+
+          <el-tab-pane label="抓包" name="captures">
+            <CapturesTab
+              :captures="captures"
+              :captures-loading="capturesLoading"
+              :groups="groups"
+              :is-mobile="isMobile"
               @stop-capture="handleStopCapture"
               @delete-capture="handleDeleteCapture"
               @download-capture="handleDownloadCapture"

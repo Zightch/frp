@@ -11,7 +11,7 @@ import {
   type DiagnosticsSystem
 } from '@/api'
 
-export type DiagnosticsTab = 'system' | 'groups' | 'connections'
+export type DiagnosticsTab = 'system' | 'groups' | 'connections' | 'captures'
 
 export function useDiagnosticsView() {
   const router = useRouter()
@@ -166,10 +166,14 @@ export function useDiagnosticsView() {
       return
     }
 
-    capturesTimer = window.setInterval(() => void loadCaptures(true), 2000)
-    if (selectedGroupId.value) {
-      connectionsTimer = window.setInterval(() => void loadConnections(true), 2000)
+    if (activeTab.value === 'connections') {
+      if (selectedGroupId.value) {
+        connectionsTimer = window.setInterval(() => void loadConnections(true), 2000)
+      }
+      return
     }
+
+    capturesTimer = window.setInterval(() => void loadCaptures(true), 2000)
   }
 
   async function refreshActive() {
@@ -179,8 +183,10 @@ export function useDiagnosticsView() {
         await loadSystem()
       } else if (activeTab.value === 'groups') {
         await loadGroups()
+      } else if (activeTab.value === 'connections') {
+        await loadConnections()
       } else {
-        await Promise.all([loadConnections(), loadCaptures()])
+        await loadCaptures()
       }
     } finally {
       refreshing.value = false
@@ -205,7 +211,7 @@ export function useDiagnosticsView() {
     }
 
     ElMessage.success('连接已断开')
-    await Promise.all([loadConnections(true), loadCaptures(true)])
+    await loadConnections(true)
   }
 
   async function handleStartCapture(connection: DiagnosticsConnection) {
@@ -215,7 +221,7 @@ export function useDiagnosticsView() {
       return
     }
 
-    ElMessage.success('抓包已开始')
+    ElMessage.success('抓包已开始，可在“抓包”标签查看')
     await loadCaptures(true)
   }
 
@@ -266,10 +272,15 @@ export function useDiagnosticsView() {
       if (groups.value.length === 0) {
         void loadGroups()
       }
-      void loadCaptures()
       if (selectedGroupId.value) {
         void loadConnections()
       }
+    }
+    if (tab === 'captures') {
+      if (groups.value.length === 0) {
+        void loadGroups()
+      }
+      void loadCaptures()
     }
     restartTimers()
   })
