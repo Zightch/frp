@@ -3,7 +3,6 @@ package wiring
 import (
 	"bytes"
 	"context"
-	"errors"
 	"io"
 	"net"
 	"sync"
@@ -171,12 +170,24 @@ func TestMuxPausesWhenInboundReachesWatermark(t *testing.T) {
 	waitForFrameType(t, recorder, protocol.TypeStreamResume)
 }
 
-func TestMuxRejectsUnknownStream(t *testing.T) {
+func TestMuxIgnoresFramesForClosedStream(t *testing.T) {
 	mux := newWorkConnMux(nil, func(protocol.Frame) error { return nil })
 	buffer := make([]byte, protocol.MaxDataBodyLen)
-	_, err := mux.dispatch(protocol.Frame{Type: protocol.TypeStreamData, StreamID: 9, Body: []byte("x")}, buffer)
-	if !errors.Is(err, errStreamUnknown) {
-		t.Fatalf("expected errStreamUnknown, got %v", err)
+
+	// 流刚结束时对端仍可能有在途帧，这类帧应被忽略而不是打掉连接。
+	for _, frameType := range []protocol.Type{
+		protocol.TypeStreamData,
+		protocol.TypeStreamClose,
+		protocol.TypeStreamPause,
+		protocol.TypeStreamResume,
+	} {
+		owned, err := mux.dispatch(protocol.Frame{Type: frameType, StreamID: 9, Body: []byte("x")}, buffer)
+		if err != nil {
+			t.Fatalf("%s for unknown stream should be ignored, got %v", frameType, err)
+		}
+		if owned {
+			t.Fatalf("%s for unknown stream must not take buffer ownership", frameType)
+		}
 	}
 }
 

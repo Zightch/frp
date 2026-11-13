@@ -281,7 +281,7 @@ func TestWorkMuxStopsSendingWhenPaused(t *testing.T) {
 	}
 }
 
-func TestWorkMuxClosesOnUnknownStreamID(t *testing.T) {
+func TestWorkMuxIgnoresFramesForClosedStream(t *testing.T) {
 	workClient, workServer := net.Pipe()
 	defer workClient.Close()
 	defer workServer.Close()
@@ -297,14 +297,12 @@ func TestWorkMuxClosesOnUnknownStreamID(t *testing.T) {
 		StreamID: 42,
 		Body:     []byte("payload"),
 	})
+	writeFrame(t, workServer, protocol.Frame{Type: protocol.TypeStreamPause, StreamID: 43})
 
 	select {
 	case err := <-muxDone:
-		if err == nil {
-			t.Fatal("expected mux error for unknown stream")
-		}
-	case <-time.After(2 * time.Second):
-		t.Fatal("mux did not exit on unknown stream")
+		t.Fatalf("mux should stay alive on frames for closed streams, exited with %v", err)
+	case <-time.After(150 * time.Millisecond):
 	}
 }
 

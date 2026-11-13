@@ -192,7 +192,8 @@ func (m *workConnMux) dispatch(frame protocol.Frame, buffer []byte) (bool, error
 		}
 		stream, err := m.stream(frame.StreamID)
 		if err != nil {
-			return false, err
+			// 流刚结束，对端可能还有在途帧；忽略而不是打掉整条连接。
+			return false, nil
 		}
 		// body 引用读缓冲，这里把缓冲所有权一起转交，避免整段复制。
 		stream.inbound.AppendOwned(frame.Body, func() { m.framePool.Put(buffer) })
@@ -201,7 +202,7 @@ func (m *workConnMux) dispatch(frame protocol.Frame, buffer []byte) (bool, error
 	case protocol.TypeStreamClose:
 		stream, err := m.stream(frame.StreamID)
 		if err != nil {
-			return false, err
+			return false, nil
 		}
 		stream.peerClose(closeResult(frame))
 		return false, nil
@@ -209,7 +210,7 @@ func (m *workConnMux) dispatch(frame protocol.Frame, buffer []byte) (bool, error
 	case protocol.TypeStreamPause:
 		stream, err := m.stream(frame.StreamID)
 		if err != nil {
-			return false, err
+			return false, nil
 		}
 		stream.gate.Pause()
 		return false, nil
@@ -217,7 +218,7 @@ func (m *workConnMux) dispatch(frame protocol.Frame, buffer []byte) (bool, error
 	case protocol.TypeStreamResume:
 		stream, err := m.stream(frame.StreamID)
 		if err != nil {
-			return false, err
+			return false, nil
 		}
 		stream.gate.Resume()
 		return false, nil

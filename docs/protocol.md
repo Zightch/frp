@@ -709,7 +709,7 @@ body：
 - `resume` 只表示「可以继续」，不携带可发送字节数。携带额度会退化成窗口机制，等于在 work 连接上再实现一套发送节奏和拥塞控制。
 - 暂停期间仍必须处理 `stream.close`、`stream.resume` 和连接级错误。
 - 重复 `pause` / `resume` 幂等。
-- 收到未知 `streamId` 的 `pause` / `resume` 按协议错误关闭 work 连接。
+- 收到未知 `streamId` 的 `stream.data` / `stream.close` / `pause` / `resume` 一律忽略：流刚结束时对端可能仍有在途帧，按连接级错误处理会把整条 work 连接打掉。
 
 两个方向对称：
 
