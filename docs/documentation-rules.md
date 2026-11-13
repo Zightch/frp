@@ -2,11 +2,16 @@
 
 ## 分类规则
 
-- `overview/` 只放项目范围和主线
-- `rules/` 只放长期规范
-- `protocols/` 只放跨子项目的协议定义
-- `projects/` 只放单个子项目自己的文档
-- `validation/` 只放测试、联调、排障和验证结果
+- `docs/` 根目录只放跨子项目的平台文档：项目概述、开发原则、文档规则、工作流、回归入口、协议和当前代码架构。
+- `docs/frps/` 只放 `frps` 文档，按四类组织：
+  - `design/` 放设计边界、实现约束和演进方向。
+  - `features/` 放当前已经实现的能力。
+  - `technical/` 放当前代码结构、数据模型、接口和控制面实现。
+  - `development/` 放本地运行、WebUI 开发、测试调试和稳定性入口。
+- `docs/frpc/` 只放 `frpc` 文档，平铺项目概览、技术设计、功能说明、开发入口和测试调试。
+- `docs/webui/` 只放 `frps` WebUI 的当前页面实现和视觉规范。
+- `docs/progress/` 只放按日期归档的已完成事实。
+- `docs/tmp/` 只放当前轮 `todo.md`，其余草稿不纳入版本管理。
 
 ## 写作规则
 
@@ -14,9 +19,9 @@
 - 总览不重复实现细节
 - 协议不描述某个宿主内部对象结构
 - 子项目文档不反向定义跨项目协议
-- 语言风格按 [开发原则第 9 条](../development/development-principles.md) 执行
-- 当前待办继续写在 `docs/tmp/`
-- 已完成事实继续归档到 `docs/progress/`
+- 语言风格按 [开发原则第 9 条](development-principles.md) 执行
+- 当前待办写在 `docs/tmp/todo.md`
+- 已完成事实归档到 `docs/progress/`
 
 ## 用词对照
 

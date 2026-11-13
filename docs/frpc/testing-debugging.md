@@ -24,6 +24,7 @@ go test ./...
 - key 解析
 - 登录逻辑
 - `tcp work pool` 维持、补池和跨 session 重建
+- work connection 多流复用、按流缓冲和 `stream.pause` / `stream.resume` 停走
 - target 解析
 - 范围端口换算
 - TCP/UDP bridge 关键路径
@@ -46,6 +47,9 @@ python test/e2e_tcp_range.py
 python test/e2e_udp_single.py --scenario happy_path
 python test/e2e_udp_single.py --scenario idle_cleanup
 python test/e2e_udp_range.py
+python test/e2e_tcp_concurrency.py --concurrency 512
+python test/e2e_transport_perf.py
+python test/e2e_tcp_perf_matrix.py
 ```
 
 覆盖范围：
@@ -53,6 +57,8 @@ python test/e2e_udp_range.py
 - 登录成功和失败
 - TCP 单端口与范围
 - `tcp work pool`、热重载和限速回归
+- 多流并发下 work 连接数保持池大小
+- 传输层直连 / 代理对比和发送模式矩阵
 - UDP 单端口与范围
 - UDP idle cleanup
 - 本地目标不可达
@@ -90,7 +96,7 @@ python test/e2e_udp_range.py
 
 - `server.hello` 是否下发了非零 `tcp work pool` 参数
 - `frpc` 是否已经完成 work conn 预热
-- `frps` 当前是否还有 idle work conn 可分配
+- `frps` 当前是否还有可分配的 work conn
 - 本地目标是否真的在监听
 ### 3.4 已登录但无转发
 

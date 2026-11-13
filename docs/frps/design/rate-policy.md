@@ -1,6 +1,6 @@
 # 限速策略设计
 
-本文档描述已确认的“限速策略”业务模型。当前代码已经落地 `schema + 管理 API` 闸口，并已把限速策略投影进 `GroupRuntime / ConfigSnapshot`，同时只在 `frps` 单端口 TCP / UDP 数据面执行；本文继续固定整体边界，避免重新回到 `proxy_group` 内嵌限速的旧设想。
+本文档描述已确认的“限速策略”业务模型。当前代码已经落地 `schema + 管理 API` 入口，并已把限速策略投影进 `GroupRuntime / ConfigSnapshot`，同时只在 `frps` 单端口 TCP / UDP 数据面执行；本文继续固定整体边界，避免重新回到 `proxy_group` 内嵌限速的旧设想。
 
 ## 1. 术语约定
 
@@ -44,7 +44,7 @@
 - 在线会话归属
 - 隧道归属
 
-它不再承载正式的限速策略模型。
+它不再承载限速策略模型。
 
 ### 4.2 `tunnels`
 
@@ -282,9 +282,9 @@
 
 ## 13. 与当前代码的关系
 
-当前正式 schema 中已经不再保留旧的 `proxy_groups.rate_limit` 字段。
+当前 schema 中已经不再保留旧的 `proxy_groups.rate_limit` 字段。
 
-当前控制面已经收口到以下主链：
+当前控制面已经确定为以下主链：
 
 - `rate_policies`
 - `rate_policy_bindings`
@@ -296,7 +296,7 @@
 - `frpc` 不执行限速
 - `config.push` 不再下发限速字段
 
-后续继续正式实现限速时，应直接围绕：
+后续继续实现限速时，应直接围绕：
 
 - `rate_policies`
 - 策略与隧道绑定关系

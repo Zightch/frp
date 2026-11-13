@@ -33,7 +33,7 @@ go test -p 1 -parallel 1 ./...
 go test -p 1 -parallel 1 -tags testhooks ./...
 ```
 
-当前口径固定如下：
+当前规则固定如下：
 
 - MySQL 测试复用 DSN 指向的现有数据库，不负责建库，只验表和按当前 schema 建表。
 - 不能并发跑多个共享同一 MySQL 库的 `frps` 测试包，否则会因为删表、残留数据或事务竞争导致假失败。
@@ -61,6 +61,7 @@ go test -p 1 -parallel 1 -tags testhooks ./...
   - TCP/UDP 数据面和协议错误路径
   - `effective_ip` 失效/恢复、runtime scan、轮询恢复和资源故障
 - `pkg/protocol`
+- `pkg/streamflow`
 - `pkg/transport`
 
 ### 2.2 Python e2e
@@ -80,6 +81,9 @@ python test/e2e_udp_range.py
 python test/e2e_management_webui.py
 python test/e2e_management_webui.py --webui-prefix /frps
 python test/e2e_tcp_perf.py
+python test/e2e_tcp_concurrency.py --concurrency 512
+python test/e2e_transport_perf.py
+python test/e2e_tcp_perf_matrix.py
 ```
 
 覆盖范围：
@@ -98,9 +102,11 @@ python test/e2e_tcp_perf.py
 
 ```powershell
 python test/wildcard_bind_matrix.py --output test/tmp/wildcard-bind/windows.json
-wsl -d ubuntu -u root bash -lc "python3 /mnt/c/Users/Zightch/Desktop/Aicksaim/frp/test/wildcard_bind_matrix.py --output /mnt/c/Users/Zightch/Desktop/Aicksaim/frp/test/tmp/wildcard-bind/linux.json"
-wsl -d ubuntu -u root bash -lc "python3 /mnt/c/Users/Zightch/Desktop/Aicksaim/frp/test/linux_network_snapshot_probe.py --output /mnt/c/Users/Zightch/Desktop/Aicksaim/frp/test/tmp/wildcard-bind/linux-network-scan.json --expect-ip 192.168.8.2 --expect-ip 192.168.8.130"
+wsl -d ubuntu -u root bash -lc "cd <仓库路径> && python3 test/wildcard_bind_matrix.py --output test/tmp/wildcard-bind/linux.json"
+wsl -d ubuntu -u root bash -lc "cd <仓库路径> && python3 test/linux_network_snapshot_probe.py --output test/tmp/wildcard-bind/linux-network-scan.json --expect-ip 192.168.8.2 --expect-ip 192.168.8.130"
 ```
+
+`<仓库路径>` 替换为仓库在 WSL 下的实际路径，例如 `/mnt/c/Users/<用户名>/Desktop/frp`。
 
 说明：
 
@@ -110,7 +116,7 @@ wsl -d ubuntu -u root bash -lc "python3 /mnt/c/Users/Zightch/Desktop/Aicksaim/fr
 
 ### 2.4 可测试基建入口
 
-涉及状态机、并发、热更新、轮询恢复、会话切换和故障注入的测试前置基建，统一收口到 [testing-infrastructure.md](./testing-infrastructure.md)。
+涉及状态机、并发、热更新、轮询恢复、会话切换和故障注入的测试前置基建，统一到 [可测试基建设计](../design/testing-infrastructure.md)；覆盖表和准入门槛见 [测试覆盖与准入门槛](../design/testing-coverage.md)。
 
 当前已抽离的内容包括：
 
@@ -121,7 +127,7 @@ wsl -d ubuntu -u root bash -lc "python3 /mnt/c/Users/Zightch/Desktop/Aicksaim/fr
 - 网络快照故障注入骨架
 - 控制连接故障注入骨架
 - 状态观测、不变量断言和场景编排
-- 故障注入覆盖表与稳定性补充层口径
+- 故障注入覆盖表与稳定性补充层规则
 
 本文件只保留测试入口、常用命令和手工调试信息；具体场景和覆盖规则以可测试基建文档为准。
 
@@ -219,4 +225,4 @@ Test-NetConnection 127.0.0.1 -Port 7000
 
 ## 6. 回归入口
 
-仓库级命令矩阵见 [../regression-entry.md](../regression-entry.md)。
+仓库级命令矩阵见 [../../regression-entry.md](../../regression-entry.md)。

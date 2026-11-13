@@ -1,6 +1,6 @@
 # 仓库级回归入口
 
-更新时间：2026-11-08
+更新时间：2026-11-14
 
 本文档是当前仓库的统一回归入口，只收录已经存在且当前有效的 Go 定向测试、模块级 `go test`、WebUI 构建和 Python e2e 命令矩阵。
 
@@ -24,7 +24,7 @@
 
 - Go 命令在对应模块目录内执行。
 - Python e2e 命令在仓库根目录执行。
-- 每完成一个最小代码步骤，先按改动面跑对应定向 Go 测试；阶段收束或准备归档时，再跑模块级 `go test ./...` 和核心 Python e2e。
+- 每完成一个最小代码步骤，先按改动面跑对应定向 Go 测试；阶段结束或准备归档时，再跑模块级 `go test ./...` 和核心 Python e2e。
 - 涉及 `frps/internal/control` 的状态机、故障注入、竞争窗口或稳定性改动时，必须跑 `go test -tags testhooks ./internal/control/...`。
 - 如果设置了 `FRPS_TEST_MYSQL_DSN`，`frps` 的 Go 回归只能串行执行，统一显式加 `-p 1 -parallel 1`，避免多个测试包共享同一 MySQL 库时互相删表或污染数据。
 - 如果当前改动只是 `docs/`、`todo` 或进度归档文档，可以不额外执行代码回归。
@@ -167,18 +167,23 @@ python test/e2e_tcp_single.py --scenario local_unavailable
 python test/e2e_tcp_perf.py
 python test/e2e_tcp_perf.py --stability-concurrency 128 --stability-duration 30
 python test/e2e_tcp_perf.py --transfer-concurrency 8 --transfer-bytes-per-connection 67108864
+python test/e2e_tcp_concurrency.py --concurrency 512
+python test/e2e_transport_perf.py
+python test/e2e_tcp_perf_matrix.py
 ```
 
-当前口径固定如下：
+当前规则固定如下：
 
 - TCP 单端口负向场景只在改动登录、`proxy_group` 启停、隧道启停或本地目标失败路径时重点补跑。
 - `e2e_tcp_perf.py` 属于 TCP 数据面性能回归基线；在 work-connection、`stream.data` / `stream.close` 中继或限速执行路径改动时应补跑。
+- `e2e_tcp_concurrency.py` 用于确认并发流不再按流增加 work connection；当前基线是并发流任意增长时 work 连接数保持在池大小。
+- `e2e_transport_perf.py` 和 `e2e_tcp_perf_matrix.py` 用于传输层直连 / 代理对比和发送模式矩阵；改动 mux、流控或零拷贝路径时补跑。
 
 ## 5. 当前建议执行顺序
 
 1. 先按改动面跑对应 Go 定向测试。
 2. 控制面改动必须补跑 `go test -tags testhooks ./internal/control/...`。
-3. 当前子步骤收束后，跑受影响模块的 `go test ./...`；发布前再跑 `go test -tags testhooks ./...`。
+3. 当前子步骤结束后，跑受影响模块的 `go test ./...`；发布前再跑 `go test -tags testhooks ./...`。
 4. WebUI 改动跑 `npx vue-tsc -b` 与 `npm run build`。
 5. 准备归档当前阶段或关闭当前轮时，跑一遍核心 Python e2e 矩阵。
 6. 涉及并发、恢复、资源或平台稳定性风险时，再跑 `go run ./cmd/stabilitymatrix -profile all`。

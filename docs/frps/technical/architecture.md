@@ -24,23 +24,28 @@ SQLite / MySQL
 
 1. 初始化 `auth.Manager`
 2. 打开数据库并校验 schema
-3. 准备证书资产运行时
-4. 初始化本机网络快照服务
-5. 创建 control server
-6. 执行首轮 runtime scan
-7. 创建 API server
-8. 并发启动管理监听器和控制监听器
+3. 加载超时设置
+4. 准备证书资产运行时
+5. 初始化本机网络快照服务
+6. 创建 control server
+7. 创建 diagnostics service
+8. 创建 API server
+9. 初始化入口证书绑定
+10. 启动证书校验刷新循环
+11. 启动 diagnostics 采样
+12. 并发启动管理监听器和控制监听器
 
 ## 关闭顺序
 
 当前关闭顺序：
 
 1. 管理 API
-2. 控制监听器与活动连接
-3. 本机网络快照服务
-4. 证书资产运行时
-5. 数据库
-6. `auth.Manager`
+2. diagnostics
+3. 控制监听器与活动连接
+4. 本机网络快照服务
+5. 证书资产运行时
+6. 数据库
+7. `auth.Manager`
 
 ## 模块 ownership
 
@@ -89,7 +94,12 @@ SQLite / MySQL
 - `runtime` 负责 listener、TCP/UDP 数据面、runtime scan、恢复、issue 和观测投影
 - `domain/runtime` 负责 `GroupRuntime`、`ConfigSnapshot` 和 desired/applied 转换
 - `repo` 负责 SQL row 到运行时模型的投影
-- `wiring` 负责业务拼装、运行态刷新和白盒场景测试
+- `wiring` 负责业务拼装、work connection 多流复用、运行态刷新和白盒场景测试
+
+### `internal/app`
+
+- 初始化顺序和依赖装配
+- 管理面、控制面、诊断服务的启动与关闭
 
 ### `internal/certassets`
 
@@ -104,6 +114,12 @@ SQLite / MySQL
 - SQL 抽象
 - 事务包装
 - SQLite / MySQL 驱动注册
+
+### `pkg/streamflow`
+
+- 单流单方向接收缓冲
+- 暂停 / 恢复闸门
+- 两端 work connection mux 共用
 
 ## 当前扩展边界
 

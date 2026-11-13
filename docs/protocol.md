@@ -15,7 +15,7 @@
 
 ## 2. 术语
 
-- `connection`：`frpc` 与 `frps` 之间的那条底层 TCP 长连接。
+- `connection`：`frpc` 与 `frps` 之间的一条底层 TCP 连接，分为承载登录、心跳、配置和 UDP 的 `control connection`，以及承载 TCP 流的 `work connection`。
 - `frame`：一条完整的业务帧，对应一个长度前缀包。
 - `requestId`：请求响应关联 ID，只在当前 `connection` 内有效。
 - `streamId`：TCP 工作流 ID，由 `frps` 分配；在 UDP 相关帧中复用为 `sessionId`。
@@ -592,7 +592,7 @@ body：
 
 用途：
 
-- `frps` 确认这条 `tcp work connection` 已进入 idle 池，可用于承接 TCP 隧道流量。
+- `frps` 确认这条 `tcp work connection` 已注册到当前会话，可用于承接 TCP 隧道流量。
 
 头字段要求：
 

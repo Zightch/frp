@@ -198,6 +198,6 @@ http://127.0.0.1:7080
 
 ## 项目状态
 
-当前仓库已经进入实现阶段，主线围绕服务端托管配置的正向代理平台推进。`frps` 和 `frpc` 各自作为独立 Go 模块维护，WebUI 位于 `frps/webui`。代码、测试和文档会围绕当前真实实现持续收束。
+当前仓库已经进入实现阶段，主线围绕服务端托管配置的正向代理平台推进。`frps` 和 `frpc` 各自作为独立 Go 模块维护，WebUI 位于 `frps/webui`。代码、测试和文档会围绕当前实现持续更新。
 
 如果你想理解系统整体，建议先读这份 README，再进入 [docs/project-overview.md](docs/project-overview.md)。如果你要参与开发，建议继续阅读 [docs/development-principles.md](docs/development-principles.md) 和 [docs/regression-entry.md](docs/regression-entry.md)。

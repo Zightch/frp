@@ -7,7 +7,7 @@
 对 `frpc` 额外守住两条边界：
 
 - 客户端只做执行，不做策略决策。
-- 客户端只保留当前真实需要的最小状态。
+- 客户端只保留当前需要的最小状态。
 - 非必要情况下，不承载任何权威功能。
 
 因此：
@@ -115,7 +115,7 @@ python test/e2e_udp_single.py --scenario happy_path
 - `go test ./...`（`frpc/`）
 - 如果改了 TCP bridge，跑 TCP e2e
 - 如果改了 UDP bridge，跑 UDP e2e
-- 如果改了登录或协议头部，至少同时检查 `frps` 对应测试和一个真实 e2e
-- 文档是否同步到当前真实边界
+- 如果改了登录或协议头部，至少同时检查 `frps` 对应测试和一条 e2e
+- 文档是否同步到当前边界
 
 完整命令矩阵见 [../regression-entry.md](../regression-entry.md)。

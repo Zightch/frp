@@ -205,7 +205,7 @@ facade 暴露 app/api 需要的稳定 API，`wiring` 通过 alias 连接 repo、
 
 ## 运行态恢复
 
-当前未监听轮询与刷新路径已经收口为统一恢复编排：
+当前未监听轮询与刷新路径已经确定为统一恢复编排：
 
 - 运行态问题记录在 `control/runtime.IssueStore`
 - 在线 session 和 group slot 由 `control/session/supervisor` 管理

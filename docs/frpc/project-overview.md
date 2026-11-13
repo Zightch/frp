@@ -35,6 +35,7 @@
 - `tcp work pool` 预热、补池和跨 session 重建
 - TCP 单端口转发
 - TCP 连续范围映射
+- 同一条 work connection 按 `streamId` 并发承载多条 TCP 流；每流按水位收发 `stream.pause` / `stream.resume`
 - UDP 单端口转发
 - UDP 连续范围映射
 - 断线后按失败类别退避重连：普通失败 `1s` 起翻倍到 `60s`，冲突 `30s` 到 `60s`，证书 / 协议 / 终态远端错误 `5min`
@@ -42,7 +43,7 @@
 - 本地拨号或本地读写失败后的错误回传
 - tunnel 启动日志格式为 `隧道[名称] 已启动 <协议> <远端端口> -> <本地目标>`
 
-## 3. 当前明确边界
+## 3. 当前边界
 
 下面这些内容当前不属于 `frpc` 的职责：
 
@@ -68,12 +69,13 @@ frpc/
 └── go.mod
 ```
 
-`internal/client` 当前稳定文件边界：
+`internal/client` 当前文件边界：
 
 - `client.go`
 - `login.go`
 - `session.go`
 - `work_conn.go`
+- `work_conn_mux.go`
 - `work_pool.go`
 - `tcp_work_pool.go`
 - `tcp_work_runtime.go`
@@ -81,8 +83,11 @@ frpc/
 - `tcp_bridge.go`
 - `udp_bridge.go`
 - `runtime_info.go`
+- `reconnect.go`
+- `config_push_validation.go`
+- `remote_error.go`
 
-共享协议和传输层复用 `frps/pkg/protocol` 与 `frps/pkg/transport`。
+共享协议、流控和传输层复用 `frps/pkg/protocol`、`frps/pkg/streamflow` 与 `frps/pkg/transport`。
 
 ## 5. 当前运行方式
 
@@ -123,6 +128,7 @@ frpc --server 1.2.3.4:7000 --key <key> [--tls]
 - `python test/e2e_tcp_range.py`
 - `python test/e2e_udp_single.py`
 - `python test/e2e_udp_range.py`
+- `python test/e2e_tcp_concurrency.py --concurrency 512`
 
 更细说明见：
 

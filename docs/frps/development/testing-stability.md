@@ -1,10 +1,10 @@
 # frps 稳定性补充层执行说明
 
-本文档只定义“稳定性补充层”的统一执行入口，不再重复可测性基建本身；hook、fake world、manual clock、场景 runner 和不变量断言仍以 [testing-infrastructure.md](./testing-infrastructure.md) 为准。
+本文档只定义“稳定性补充层”的统一执行入口，不再重复可测性基建本身；hook、fake world、manual clock、场景 runner 和不变量断言仍以 [可测试基建设计](../design/testing-infrastructure.md) 为准。
 
 ## 1. 目标
 
-在确定性场景已经收口之后，再用同一套场景脚本补跑下面 6 类回归：
+在确定性场景已经确定之后，再用同一套场景脚本补跑下面 6 类回归：
 
 - `-race`
 - 多 `GOMAXPROCS`

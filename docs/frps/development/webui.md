@@ -44,7 +44,4 @@ npm.cmd run build
 
 优先参考：
 
-- [docs/webui/overview.md](../../webui/overview.md)
-- [docs/webui/style-guide.md](../../webui/style-guide.md)
-- [docs/webui/certificate-assets.md](../../webui/certificate-assets.md)
-- [docs/webui/diagnostics.md](../../webui/diagnostics.md)
+- [WebUI 文档索引](../../webui/README.md)

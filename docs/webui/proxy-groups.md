@@ -207,7 +207,7 @@
 
 ## 10. API 对齐
 
-前端仍与后端 `frps/internal/api/management.go` 对齐：
+前端仍与后端 `frps/internal/api/groupconfig/` 对齐：
 
 ### ProxyGroup
 

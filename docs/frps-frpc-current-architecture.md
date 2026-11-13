@@ -1,6 +1,6 @@
 # frps / frpc 当前代码架构图
 
-本文根据当前代码实现绘制，不包含尚未实现的设计目标。代码现状以 `2026-11-08` 的工作区为准。
+本文根据当前代码实现绘制，不包含尚未实现的设计目标。代码现状以 `2026-11-14` 的工作区为准。
 
 ## 1. 总体运行拓扑
 
@@ -36,8 +36,8 @@ flowchart LR
 - `frpc` 通过 `--server`、`--key` 和可选的 `--tls` 启动，不保存复杂隧道配置。
 - TCP 数据面已经从 `control connection` 摘离：
   - `control connection` 只负责登录、心跳、配置同步、UDP 和少量控制消息
-  - `tcp work connection` 负责 TCP 建链和后续 `stream.data` / `stream.close` 中继；流结束后连接回到 idle 池
-  - `frpc` 登录后会按 `server.hello` 预热固定数量的 idle `tcp work connection`（默认 `32`）
+  - `tcp work connection` 负责 TCP 建链和后续 `stream.data` / `stream.close` 中继；同一条连接按 `streamId` 并发承载多条流，流结束后只释放该流槽位
+  - `frpc` 登录后会按 `server.hello` 预热固定数量的 `tcp work connection`（默认 `32`）
 - UDP 当前已经具备 `frps` 公网 listener、控制帧桥接、`frpc` 本地 UDP 转发、`frps` 侧空闲清理，以及 Python happy path / idle cleanup e2e。
 
 ## 2. frps 进程内架构
@@ -113,6 +113,7 @@ flowchart TB
 - `pkg/tap`：连接旁路 sink 和 pcap 序列化；链路类型 `101`，IPv4 / IPv6 与 TCP / UDP 头由连接两端地址合成。
 - `internal/storage`：包装已打开的 `*sql.DB` / `*sql.Tx`，提供统一查询、执行、事务接口。
 - `pkg/protocol`：定义业务帧、消息类型、错误码、隧道结构和编解码，并承接跨端共享纯规则 `ComputeAuthProof`（HMAC-SHA512）。
+- `pkg/streamflow`：提供单流单方向的接收缓冲和暂停闸门，供两端 work connection mux 共用。
 - `pkg/transport`：定义 4 字节长度前缀帧读写、超时和最大帧限制。
 - `pkg/ratepolicy`：令牌桶实现，供 `frps` 数据面执行限速。
 - `pkg/observe`：各层 `ObserveState()` 返回的观测态 DTO，属于生产代码的对外投影。
@@ -164,7 +165,7 @@ flowchart TB
 - `sessionState`：保存配置快照、活跃本地 TCP / UDP 运行态、心跳间隔、已确认配置版本、恢复模式和写锁。
 - `targets.go`：统一 tunnel 查找、本地 target 解析和 range 端口换算。
 - `work_conn.go` / `work_pool.go` / `tcp_work_pool.go`：承接 `tcp work connection` 的建连、注册和池化。
-- `tcp_work_runtime.go` / `tcp_bridge.go`：承接 `stream.open` 建链和共享 work conn 上的 `stream.data` / `stream.close` 中继。
+- `work_conn_mux.go` / `tcp_work_runtime.go` / `tcp_bridge.go`：承接连接级读分发、`stream.open` 建链、按 `streamId` 的每流缓冲与 `stream.pause` / `stream.resume` 停走。
 - `udp_bridge.go`：承接 UDP session 的本地桥接逻辑。
 - `runtime_info.go`：提供主机名、OS、架构等登录期运行时信息。
 
@@ -231,7 +232,7 @@ sequenceDiagram
 
     E->>L: connect(remote_start)
     L->>S: preparePublicStreamOpen
-    S->>W: acquire idle tcp work conn (tcp_work_acquire_wait)
+    S->>W: acquire tcp work conn with fewest active streams (tcp_work_acquire_wait)
     W->>C: stream.open(tunnel_id, remote_port)
     C->>C: lookup tunnel snapshot
     C->>I: net.Dial(local_host:local_port)
@@ -252,7 +253,7 @@ sequenceDiagram
     C-->>I: CloseWrite
     I-->>C: EOF or close
     C->>L: stream.close(half)
-    W-->>W: release work conn to idle
+    W-->>W: release stream slot; work conn stays registered
 ```
 
 当前实际数据面边界：
@@ -262,6 +263,7 @@ sequenceDiagram
 - 巡检 `runtime_scan_poll` 到达时对未监听隧道重新绑定；`TunnelRetryTracker` 以 `runtime_scan_poll` 为基准做指数退避，上限 1 分钟；配置版本变化立即重置退避。
 - `frps` 当前不会再把 TCP 业务字节写回 `control connection`；`control connection` 上只剩 `config.push/config.ack`、heartbeat、UDP 和少量错误帧。
 - `frps` 为每个在线 session 维护 `tcp work connection` 连接集合；公网 TCP accept 先选一条活跃流最少的连接，拿不到就直接关闭该公网连接，不保留悬挂 stream。单连接并发流不设上限。
+- 每条流在两个方向各有一个接收缓冲；达到 `512 KiB` 高水位时发 `stream.pause`，排水到 `256 KiB` 低水位时发 `stream.resume`；暂停超过 `5 分钟` 按中止语义关闭该流。
 - 单端口 TCP / UDP 隧道在 `frps` 数据面执行限速策略，`frpc` 不执行限速，`config.push` 不下发限速字段。
 - `frps` 在中继路径上按方向累加连接字节数：TCP 两个方向各一个计数器，UDP 按数据报 payload 长度累加；计数只用于管理面展示，不参与转发判定。
 - 诊断面按 1 秒读取一次运行时连接快照，用相邻两次计数差计算每条连接、每条隧道和每个分组的吞吐。
@@ -441,6 +443,7 @@ erDiagram
 - `frps/internal/settings/timeouts/`
 - `frps/internal/system/{network_snapshot,port_owner,stats_linux,stats_windows}.go`
 - `frps/pkg/protocol/{protocol,messages,codec*}.go`
+- `frps/pkg/streamflow/`
 - `frps/pkg/transport/transport.go`
 - `frps/pkg/ratepolicy/`
 - `frps/pkg/observe/types.go`
@@ -451,4 +454,5 @@ erDiagram
 - `frpc/cmd/frpc/main.go`
 - `frpc/internal/config/config.go`
 - `frpc/internal/client/{client,login,session,targets}.go`
-- `frpc/internal/client/{tcp_bridge,udp_bridge}.go`
+- `frpc/internal/client/{tcp_bridge,udp_bridge,work_conn_mux}.go`
+- `frpc/internal/client/{reconnect,config_push_validation,remote_error}.go`

@@ -12,7 +12,7 @@
 ## 2. 当前已实现
 
 - `frps` 零参数启动，固定读取当前工作目录下的 `data/config.json`。
-- `frpc` 只接收 `--server` 和 `--key`。
+- `frpc` 只接收 `--server`、`--key` 和 `--tls` 三个启动参数。
 - `frps/frpc` 协议固定为 `4` 字节长度前缀加二进制业务帧。
 - `proxy_group` 登录 `key` 固定为 `32` 位小写 hex `client_id` 加 `64` 位小写 hex `client_secret`。
 - `frpc` 登录采用无条件 challenge + HMAC-SHA512 proof；challenge 阶段不查数据库，失败统一返回 `1110 auth_failed` 并在返回前随机延迟。
@@ -26,6 +26,8 @@
 - 已支持 TCP 单端口和连续端口范围映射。
 - 已支持 UDP 单端口和连续端口范围映射。
 - TCP 当前固定走“`control connection` 建议配置 + `tcp work connection` 承载数据面”的双连接模型；`control connection` 不再承载 TCP 业务字节。
+- 同一条 `tcp work connection` 按 `streamId` 并发承载多条 TCP 流，连接数固定在池大小；单连接并发流不设上限。
+- 每个 TCP 流在两个方向各有一个接收缓冲，达到 `512 KiB` 高水位时发 `stream.pause`，排水到 `256 KiB` 低水位时发 `stream.resume`；暂停超过 `5 分钟` 按中止语义关闭该流。
 - UDP 生命周期由 `frps` 裁决；任一路径有成功转发都会立即刷新活跃时间，最后一次活动结束后空闲约 `30s` 自动清理并下发 `udp.close`。
 - 管理认证固定为本地 `auth.json` 单一管理密钥模型：只初始化一次，不做在线轮换；删除文件后服务端自动回到未初始化态。
 - `auth.json` 删除检测已实现：认证管理器会按固定间隔轮询文件是否被删除，并清空旧 challenge 和旧会话。
@@ -49,8 +51,8 @@
   - 运行诊断页按系统状态、分组登录、连接管理、抓包四个标签展示运行时数据，并支持断开连接和抓包
 - 存储层已支持 SQLite 和 MySQL 两种数据库。
 - 启动时会自动建当前必需表，并对现有表结构做严格校验；不做 schema 迁移兼容。
-- 字段处理口径：数据库要求 schema 完全匹配；`config.json` 等配置文件和 HTTP JSON 报文只校验并使用我们声明的字段，未知字段直接忽略（不报错、不改写），已知字段类型不符仍然拒绝。
-- 限速策略当前已经具备持久化、管理 API 闸口和控制面快照投影：
+- 字段处理规则：数据库要求 schema 完全匹配；`config.json` 等配置文件和 HTTP JSON 报文只校验并使用我们声明的字段，未知字段直接忽略（不报错、不改写），已知字段类型不符仍然拒绝。
+- 限速策略当前已经具备持久化、管理 API 入口和控制面快照投影：
   - 独立资源 `rate_policies`
   - 独立绑定层 `rate_policy_bindings`
   - 单端口 TCP / UDP 隧道绑定约束
@@ -120,6 +122,7 @@ External clients
 - 配置在首次登录和后续在线热重载阶段都复用整组 `config.push / config.ack` 同步。
 - `frps` 只在 `frpc` 确认配置后开放公网 listener。
 - `control connection` 只负责登录、心跳、配置同步、UDP 和少量控制消息；TCP 数据面固定走 `tcp work connection + stream.data / stream.close`。
+- 同一条 `tcp work connection` 按 `streamId` 并发承载多条流；流结束时只释放该流槽位，连接继续服务其他流。
 - TCP/UDP 范围映射都按相同偏移规则计算目标本地端口。
 - `frpc` 不做本地 UDP idle timer，只接受 `frps` 的 `udp.close`。
 - `frpc` 普通断线从 `1s` 起按倍数退避，上限 `60s`，带 jitter；冲突 `30s` 到 `60s`，证书 / 协议 / 终态远端错误 `5min`。同一轮只输出一次“重连 frps 中...”，每次 attempt 另有一条带等待时长的日志。
@@ -149,7 +152,7 @@ External clients
 │   ├── internal/storage/
 │   ├── internal/system/
 │   ├── internal/tlscerts/
-│   ├── pkg/                  # protocol / transport / ratepolicy / observe / tap / testsupport
+│   ├── pkg/                  # protocol / streamflow / transport / ratepolicy / observe / tap / testsupport
 │   ├── webui/
 │   └── data/                 # 本地运行数据（不入库）
 ├── frpc/
@@ -159,7 +162,7 @@ External clients
 └── test/                     # Python e2e
 ```
 
-仓库根目录当前不是统一 Go 模块；`frps/` 和 `frpc/` 各自维护 `go.mod`，`frpc` 通过 `replace` 复用 `frps/pkg` 下的协议、传输、观测态和速率包。`frps/go.sum` 与 `frps/webui/package-lock.json` 都已入库，保证 `go test` 与 `npm ci` 可复现。
+仓库根目录当前不是统一 Go 模块；`frps/` 和 `frpc/` 各自维护 `go.mod`，`frpc` 通过 `replace` 复用 `frps/pkg` 下的协议、流控、传输、观测态和速率包。`frps/go.sum` 与 `frps/webui/package-lock.json` 都已入库，保证 `go test` 与 `npm ci` 可复现。
 
 ## 6. 当前验证基线
 
@@ -180,6 +183,9 @@ External clients
 - `python test/e2e_udp_range.py`
 - `python test/e2e_management_webui.py`
 - `python test/e2e_tcp_perf.py`
+- `python test/e2e_tcp_concurrency.py --concurrency 512`
+- `python test/e2e_transport_perf.py`
+- `python test/e2e_tcp_perf_matrix.py`
 
 CI 会执行 Go 单测 / `testhooks` / WebUI 构建，以及 `tcp_single happy_path` 与 `management_webui` 两条 e2e 冒烟；工作流见 `.github/workflows/ci.yml`。
 

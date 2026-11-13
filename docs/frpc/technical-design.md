@@ -5,7 +5,7 @@
 当前 `frpc` 的技术目标只有三条：
 
 - 保持启动和配置面极简。
-- 稳定执行 `frps` 下发的 TCP/UDP 转发。
+- 按配置执行 `frps` 下发的 TCP/UDP 转发。
 - 在断线后自动恢复，不引入额外状态系统。
 
 ## 2. 当前模块设计
@@ -187,14 +187,14 @@ max(3 * heartbeat_interval, 5s)
 
 ```text
 server.hello -> tcp work pool target
--> prewarm idle tcp work connections
+-> prewarm tcp work connections
 -> tcp.work.* handshake
 -> stream.open on one work conn
 -> 按 tunnelId + remotePort 解析本地目标
 -> net.DialTimeout(local target)
 -> stream.opened
 -> same work conn carries stream.data / stream.close
--> both directions half-closed, work conn returns to the pool
+-> both directions half-closed, release this stream slot; work conn stays registered
 -> work conn closes only on error / reload / reconnect
 ```
 
@@ -205,7 +205,7 @@ server.hello -> tcp work pool target
 - tunnel 已禁用
 - 本地拨号失败
 - 本地读写失败
-- work pool 暂时无 idle 连接
+- work pool 暂时没有可分配的 work conn
 
 每个活跃本地 stream 保存一个 `net.Conn` 和一个流控状态：上行接收缓冲（跨水位回 `stream.pause` / `stream.resume`）和下行暂停闸门（收到 `stream.pause` 时停读本地连接）。数据面承载体是共享的 work conn，按 `streamId` 区分。
 
