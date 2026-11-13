@@ -153,7 +153,7 @@ $env:FRPC_LOG_LEVEL="debug"
 
 优先排查：
 
-- `frps` 是否在会话替换、reload 或 shutdown 后正确关闭旧 busy work conn
+- `frps` 是否在会话替换、reload 或 shutdown 后正确关闭旧 work conn，并让其上的所有流一起失败
 - `frpc` 是否在同一轮会话里持续补回目标 idle 数量
 - 是否把登录冲突或非重试远端错误误判成普通失败退避
 ### 5.4 UDP 会话没有回收

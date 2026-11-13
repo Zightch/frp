@@ -451,3 +451,80 @@ func mustMarshalClose(t *testing.T, reason uint16) []byte {
 	}
 	return body
 }
+
+func TestMuxAbortsStreamWhenPauseExpires(t *testing.T) {
+	recorder := &frameRecorder{}
+	mux := newWorkConnMux(nil, recorder.write)
+	mux.pauseTimeout = 30 * time.Millisecond
+	go mux.controlLoop()
+	t.Cleanup(func() { mux.closeWithError(nil) })
+
+	stream, err := mux.register(7, 1)
+	if err != nil {
+		t.Fatalf("register stream: %v", err)
+	}
+
+	chunk := make([]byte, protocol.MaxDataBodyLen)
+	for total := 0; total < protocol.FlowHighWatermark; total += len(chunk) {
+		stream.inbound.Append(chunk)
+	}
+	if !stream.inbound.Paused() {
+		t.Fatal("expected buffer to pause at high watermark")
+	}
+
+	deadline := time.Now().Add(2 * time.Second)
+	for {
+		if _, err := mux.stream(7); err != nil {
+			break
+		}
+		if time.Now().After(deadline) {
+			t.Fatal("paused stream was not aborted after pause timeout")
+		}
+		time.Sleep(5 * time.Millisecond)
+	}
+
+	waitForFrameType(t, recorder, protocol.TypeStreamClose)
+	for _, frame := range recorder.frames() {
+		if frame.Type != protocol.TypeStreamClose {
+			continue
+		}
+		if frame.Flags != 0 {
+			t.Fatalf("expected abort close, got flags %d", frame.Flags)
+		}
+		message, err := protocol.UnmarshalStreamClose(frame.Body)
+		if err != nil {
+			t.Fatalf("unmarshal close: %v", err)
+		}
+		if message.Reason != protocol.CloseReasonIdleTimeout {
+			t.Fatalf("unexpected close reason: %d", message.Reason)
+		}
+	}
+}
+
+func TestMuxResumeCancelsPauseTimeout(t *testing.T) {
+	recorder := &frameRecorder{}
+	mux := newWorkConnMux(nil, recorder.write)
+	mux.pauseTimeout = 50 * time.Millisecond
+	go mux.controlLoop()
+	t.Cleanup(func() { mux.closeWithError(nil) })
+
+	stream, err := mux.register(7, 1)
+	if err != nil {
+		t.Fatalf("register stream: %v", err)
+	}
+
+	chunk := make([]byte, protocol.MaxDataBodyLen)
+	for total := 0; total < protocol.FlowHighWatermark; total += len(chunk) {
+		stream.inbound.Append(chunk)
+	}
+	for i := 0; i < protocol.FlowHighWatermark/len(chunk); i++ {
+		if _, err := stream.inbound.Read(); err != nil {
+			t.Fatalf("drain: %v", err)
+		}
+	}
+
+	time.Sleep(120 * time.Millisecond)
+	if _, err := mux.stream(7); err != nil {
+		t.Fatal("resumed stream should not be aborted by pause timeout")
+	}
+}

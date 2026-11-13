@@ -385,3 +385,56 @@ func drainFrames(t *testing.T, conn net.Conn, quiet time.Duration) {
 		}
 	}
 }
+
+func TestWorkMuxAbortsStreamWhenPauseExpires(t *testing.T) {
+	conn, server := net.Pipe()
+	defer conn.Close()
+	defer server.Close()
+
+	client := New(testConfig(), slog.New(slog.NewTextHandler(io.Discard, nil)), "test-client")
+	state := newSessionState(1000)
+	state.setSnapshot(protocol.ConfigPush{ConfigVersion: 1})
+
+	mux, _ := startWorkMux(t, client, state, conn)
+	mux.pauseTimeout = 30 * time.Millisecond
+
+	stream, err := mux.register(7, 1)
+	if err != nil {
+		t.Fatalf("register stream: %v", err)
+	}
+
+	chunk := make([]byte, protocol.MaxDataBodyLen)
+	for total := 0; total < protocol.FlowHighWatermark; total += len(chunk) {
+		stream.inbound.Append(chunk)
+	}
+
+	deadline := time.Now().Add(2 * time.Second)
+	for {
+		if _, err := mux.stream(7); err != nil {
+			break
+		}
+		if time.Now().After(deadline) {
+			t.Fatal("paused stream was not aborted after pause timeout")
+		}
+		time.Sleep(5 * time.Millisecond)
+	}
+
+	// 中止前会先收到 stream.pause，取到 stream.close(flags=0) 为止。
+	var frame protocol.Frame
+	for i := 0; i < 4; i++ {
+		frame = readFrame(t, server)
+		if frame.Type == protocol.TypeStreamClose {
+			break
+		}
+	}
+	if frame.Type != protocol.TypeStreamClose || frame.Flags != 0 {
+		t.Fatalf("unexpected abort frame: %#v", frame)
+	}
+	message, err := protocol.UnmarshalStreamClose(frame.Body)
+	if err != nil {
+		t.Fatalf("unmarshal close: %v", err)
+	}
+	if message.Reason != protocol.CloseReasonIdleTimeout {
+		t.Fatalf("unexpected close reason: %d", message.Reason)
+	}
+}

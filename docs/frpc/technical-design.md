@@ -53,7 +53,7 @@
 - `work_pool.go`
   - work pool 维持与补池
 - `tcp_work_pool.go`
-  - idle / busy work conn 池
+  - work conn 连接集合（多流共享，无 idle / busy 之分）
 - `tcp_work_runtime.go`
   - work conn 上的 `stream.open` 建链和 `stream.data` / `stream.close` 中继
 - `targets.go`
@@ -207,7 +207,7 @@ server.hello -> tcp work pool target
 - 本地读写失败
 - work pool 暂时无 idle 连接
 
-每个活跃本地 stream 当前只保存一个 `net.Conn`，不额外持有复杂元数据；真正的 TCP 数据面承载体是与之临时绑定的 busy work conn。
+每个活跃本地 stream 保存一个 `net.Conn` 和一个流控状态：上行接收缓冲（跨水位回 `stream.pause` / `stream.resume`）和下行暂停闸门（收到 `stream.pause` 时停读本地连接）。数据面承载体是共享的 work conn，按 `streamId` 区分。
 
 ### 5.1 work pool 补池节流
 
@@ -215,7 +215,7 @@ server.hello -> tcp work pool target
 
 - **失败退避**：连续补池失败按 `250ms -> 500ms -> 1s -> ... -> 30s` 退避，同一轮冷却期内的并发失败只让退避上涨一级，避免一次并发补池（最多 64 条）把退避直接推到上限。
 - **单次触发**：冷却期内的唤醒信号会被丢弃（`drainWake`），一次失败只允许触发一次重试，不再出现“失败即补池”的零延迟重入。
-- **退避清零**：只有一条 work 连接真正承载了隧道流量（`markTCPWorkConnBusy` 成功）才清零退避；握手成功但立刻被对端关闭仍算故障。
+- **退避清零**：只有一条 work 连接真正成功承载过一条流（对端回 `stream.opened(status=ok)`）才清零退避；握手成功但立刻被对端关闭仍算故障。
 
 补池失败按错误类型分两类：
 

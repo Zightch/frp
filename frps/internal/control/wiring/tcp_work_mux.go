@@ -4,6 +4,7 @@ import (
 	"errors"
 	"fmt"
 	"sync"
+	"time"
 
 	"github.com/zightch/frp/frps/pkg/protocol"
 	"github.com/zightch/frp/frps/pkg/streamflow"
@@ -35,6 +36,9 @@ type muxStream struct {
 	peerClosedOnce sync.Once
 	peerClosed     chan struct{}
 	peerErr        error
+
+	timerMu    sync.Mutex
+	pauseTimer *time.Timer
 }
 
 func newMuxStream(id uint32) *muxStream {
@@ -48,7 +52,29 @@ func newMuxStream(id uint32) *muxStream {
 
 // peerClose 处理对端的 stream.close。
 // 半关闭只结束该方向的数据，另一方向继续；不关闭 gate。
+// armPauseTimer 在流进入暂停后启动兜底计时。
+func (s *muxStream) armPauseTimer(delay time.Duration, onFire func()) {
+	s.timerMu.Lock()
+	defer s.timerMu.Unlock()
+	s.stopPauseTimerLocked()
+	s.pauseTimer = time.AfterFunc(delay, onFire)
+}
+
+func (s *muxStream) stopPauseTimer() {
+	s.timerMu.Lock()
+	defer s.timerMu.Unlock()
+	s.stopPauseTimerLocked()
+}
+
+func (s *muxStream) stopPauseTimerLocked() {
+	if s.pauseTimer != nil {
+		s.pauseTimer.Stop()
+		s.pauseTimer = nil
+	}
+}
+
 func (s *muxStream) peerClose(err error) {
+	s.stopPauseTimer()
 	s.peerClosedOnce.Do(func() {
 		s.peerErr = err
 		s.inbound.CloseWithError(err)
@@ -78,15 +104,19 @@ type workConnMux struct {
 	closeErr error
 
 	onClose func()
+
+	// pauseTimeout 是流保持暂停的最长时间，测试可覆盖。
+	pauseTimeout time.Duration
 }
 
 func newWorkConnMux(session *sessionState, write func(protocol.Frame) error) *workConnMux {
 	return &workConnMux{
-		session:   session,
-		write:     write,
-		controlCh: make(chan protocol.Frame, controlFrameQueue),
-		stopCh:    make(chan struct{}),
-		streams:   make(map[uint32]*muxStream),
+		session:      session,
+		write:        write,
+		controlCh:    make(chan protocol.Frame, controlFrameQueue),
+		stopCh:       make(chan struct{}),
+		streams:      make(map[uint32]*muxStream),
+		pauseTimeout: protocol.FlowPauseTimeout,
 	}
 }
 
@@ -227,8 +257,16 @@ func (m *workConnMux) register(streamID uint32, requestID uint32) (*muxStream, e
 	stream.inbound = streamflow.NewBuffer(
 		protocol.FlowHighWatermark,
 		protocol.FlowLowWatermark,
-		func() { m.enqueueControl(protocol.TypeStreamPause, streamID) },
-		func() { m.enqueueControl(protocol.TypeStreamResume, streamID) },
+		func() {
+			m.enqueueControl(protocol.TypeStreamPause, streamID)
+			stream.armPauseTimer(m.pauseTimeout, func() {
+				m.abortStream(streamID, protocol.CloseReasonIdleTimeout)
+			})
+		},
+		func() {
+			stream.stopPauseTimer()
+			m.enqueueControl(protocol.TypeStreamResume, streamID)
+		},
 	)
 
 	m.mu.Lock()
@@ -241,6 +279,23 @@ func (m *workConnMux) register(streamID uint32, requestID uint32) (*muxStream, e
 	}
 	m.streams[streamID] = stream
 	return stream, nil
+}
+
+// abortStream 以中止语义结束一条流：发送 stream.close(flags=0) 并本地摘除。
+func (m *workConnMux) abortStream(streamID uint32, reason uint16) {
+	if _, err := m.stream(streamID); err != nil {
+		return
+	}
+	// 先本地摘除，保证写阻塞时也能释放缓冲和并发槽位。
+	m.unregister(streamID)
+	body, marshalErr := protocol.MarshalStreamClose(protocol.StreamClose{Reason: reason})
+	if marshalErr == nil {
+		_ = m.writeFrame(protocol.Frame{
+			Type:     protocol.TypeStreamClose,
+			StreamID: streamID,
+			Body:     body,
+		})
+	}
 }
 
 func (m *workConnMux) unregister(streamID uint32) {

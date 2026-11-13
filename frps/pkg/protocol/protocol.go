@@ -4,6 +4,7 @@ import (
 	"encoding/binary"
 	"errors"
 	"fmt"
+	"time"
 )
 
 const (
@@ -59,6 +60,10 @@ const (
 	// MaxStreamsPerWorkConn 单条 work 连接允许承载的并发流上限，由 frps 执行。
 	MaxStreamsPerWorkConn = 64
 )
+
+// FlowPauseTimeout 是单条流允许保持暂停状态的最长时间。
+// 后端卡死时缓冲停在「高水位 + 在途」既不增长也不释放，只能按时间兜底。
+const FlowPauseTimeout = 5 * time.Minute
 
 const (
 	StatusOK    uint8 = 1

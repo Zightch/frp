@@ -718,7 +718,7 @@ body：
 | 上行 公网 → 后端 | `frpc` | `frpc` | `frps` 停读该流公网连接 |
 | 下行 后端 → 公网 | `frps` | `frps` | `frpc` 停读该流后端连接 |
 
-参数由 `protocol.FlowHighWatermark` / `FlowLowWatermark` 给出。缓冲本身不设上限：它必须容纳 pause 生效前已经在路上的数据，而这个量由 work 连接 socket 缓冲和 BDP 决定。有界性由停走机制推出——在途排空后不再新增，缓冲停止增长。
+参数由 `protocol.FlowHighWatermark` / `FlowLowWatermark` 给出，暂停兜底由 `protocol.FlowPauseTimeout` 给出：一条流暂停超过该时长即按中止语义关闭，防止后端卡死时永久占用缓冲和并发槽位。缓冲本身不设上限：它必须容纳 pause 生效前已经在路上的数据，而这个量由 work 连接 socket 缓冲和 BDP 决定。有界性由停走机制推出——在途排空后不再新增，缓冲停止增长。
 
 ## 9.9 TCP 多流复用时序
 

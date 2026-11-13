@@ -6,6 +6,7 @@ import (
 	"io"
 	"net"
 	"sync"
+	"time"
 
 	"github.com/zightch/frp/frps/pkg/protocol"
 	"github.com/zightch/frp/frps/pkg/streamflow"
@@ -31,6 +32,9 @@ type workMuxStream struct {
 	peerClosedOnce sync.Once
 	peerClosed     chan struct{}
 	peerErr        error
+
+	timerMu    sync.Mutex
+	pauseTimer *time.Timer
 }
 
 func newWorkMuxStream(id uint32, requestID uint32) *workMuxStream {
@@ -44,7 +48,29 @@ func newWorkMuxStream(id uint32, requestID uint32) *workMuxStream {
 
 // peerClose 处理对端的 stream.close。
 // 半关闭只结束该方向的数据，另一方向继续；不关闭 gate。
+// armPauseTimer 在流进入暂停后启动兜底计时。
+func (s *workMuxStream) armPauseTimer(delay time.Duration, onFire func()) {
+	s.timerMu.Lock()
+	defer s.timerMu.Unlock()
+	s.stopPauseTimerLocked()
+	s.pauseTimer = time.AfterFunc(delay, onFire)
+}
+
+func (s *workMuxStream) stopPauseTimer() {
+	s.timerMu.Lock()
+	defer s.timerMu.Unlock()
+	s.stopPauseTimerLocked()
+}
+
+func (s *workMuxStream) stopPauseTimerLocked() {
+	if s.pauseTimer != nil {
+		s.pauseTimer.Stop()
+		s.pauseTimer = nil
+	}
+}
+
 func (s *workMuxStream) peerClose(err error) {
+	s.stopPauseTimer()
 	s.peerClosedOnce.Do(func() {
 		s.peerErr = err
 		s.inbound.CloseWithError(err)
@@ -75,16 +101,20 @@ type workConnMux struct {
 
 	onClose        func()
 	onStreamServed func()
+
+	// pauseTimeout 是流保持暂停的最长时间，测试可覆盖。
+	pauseTimeout time.Duration
 }
 
 func newWorkConnMux(client *Client, state *sessionState, write func(protocol.Frame) error) *workConnMux {
 	return &workConnMux{
-		client:    client,
-		state:     state,
-		write:     write,
-		controlCh: make(chan protocol.Frame, workMuxControlQueue),
-		stopCh:    make(chan struct{}),
-		streams:   make(map[uint32]*workMuxStream),
+		client:       client,
+		state:        state,
+		write:        write,
+		controlCh:    make(chan protocol.Frame, workMuxControlQueue),
+		stopCh:       make(chan struct{}),
+		streams:      make(map[uint32]*workMuxStream),
+		pauseTimeout: protocol.FlowPauseTimeout,
 	}
 }
 
@@ -331,8 +361,16 @@ func (m *workConnMux) register(streamID uint32, requestID uint32) (*workMuxStrea
 	stream.inbound = streamflow.NewBuffer(
 		protocol.FlowHighWatermark,
 		protocol.FlowLowWatermark,
-		func() { m.enqueueControl(protocol.TypeStreamPause, streamID) },
-		func() { m.enqueueControl(protocol.TypeStreamResume, streamID) },
+		func() {
+			m.enqueueControl(protocol.TypeStreamPause, streamID)
+			stream.armPauseTimer(m.pauseTimeout, func() {
+				m.abortStream(streamID, protocol.CloseReasonIdleTimeout)
+			})
+		},
+		func() {
+			stream.stopPauseTimer()
+			m.enqueueControl(protocol.TypeStreamResume, streamID)
+		},
 	)
 
 	m.mu.Lock()
@@ -345,6 +383,23 @@ func (m *workConnMux) register(streamID uint32, requestID uint32) (*workMuxStrea
 	}
 	m.streams[streamID] = stream
 	return stream, nil
+}
+
+// abortStream 以中止语义结束一条流：发送 stream.close(flags=0) 并本地摘除。
+func (m *workConnMux) abortStream(streamID uint32, reason uint16) {
+	if _, err := m.stream(streamID); err != nil {
+		return
+	}
+	// 先本地摘除，保证写阻塞时也能释放缓冲和并发槽位。
+	m.unregister(streamID)
+	body, marshalErr := protocol.MarshalStreamClose(protocol.StreamClose{Reason: reason})
+	if marshalErr == nil {
+		_ = m.writeFrame(protocol.Frame{
+			Type:     protocol.TypeStreamClose,
+			StreamID: streamID,
+			Body:     body,
+		})
+	}
 }
 
 func (m *workConnMux) unregister(streamID uint32) {
