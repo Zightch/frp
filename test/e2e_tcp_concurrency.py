@@ -29,6 +29,13 @@ def parse_args() -> argparse.Namespace:
     parser.add_argument("--hold-seconds", type=float, default=5.0, help="How long to keep connections open.")
     parser.add_argument("--timeout", type=float, default=30.0, help="Per-connection timeout.")
     parser.add_argument("--output-dir", help="Directory used for logs and reports.")
+    parser.add_argument("--tls-cert", help="PEM certificate used to enable frpc TLS on the control port.")
+    parser.add_argument("--tls-key", help="PEM private key matching --tls-cert.")
+    parser.add_argument(
+        "--server-host",
+        default="127.0.0.1",
+        help="Host used by frpc to reach frps. Must match the certificate SAN when TLS is enabled.",
+    )
     parser.add_argument("--frps-bin", help="Existing frps binary path.")
     parser.add_argument("--frpc-bin", help="Existing frpc binary path.")
     return parser.parse_args()
@@ -70,6 +77,34 @@ def main() -> int:
         perf.init_sqlite_db(db_path)
         perf.write_frps_config(config_path, db_path, ports, "info")
 
+        if args.tls_cert:
+            if not args.tls_key:
+                raise ValueError("--tls-key is required with --tls-cert")
+            stage = "bootstrap schema for entry certificate"
+            print(f"[stage] {stage}")
+            bootstrap = perf.start_process(
+                name="frps-bootstrap",
+                command=[str(binaries["frps"])],
+                cwd=output_dir,
+                log_path=output_dir / "frps-bootstrap.log",
+            )
+            perf.wait_http_ready(
+                url=f"http://127.0.0.1:{ports.management}/readyz",
+                timeout_seconds=args.timeout,
+                processes=[bootstrap],
+            )
+            perf.wait_sqlite_schema(db_path, min(args.timeout, 15.0))
+            perf.terminate_process(bootstrap)
+
+            stage = "seed entry certificate"
+            print(f"[stage] {stage}")
+            perf.seed_entry_certificate(
+                db_path,
+                Path(args.tls_cert).resolve(),
+                Path(args.tls_key).resolve(),
+                "frpc_tls",
+            )
+
         stage = "start frps"
         print(f"[stage] {stage}")
         frps = perf.start_process(
@@ -95,9 +130,10 @@ def main() -> int:
             command=[
                 str(binaries["frpc"]),
                 "--server",
-                f"127.0.0.1:{ports.control}",
+                f"{args.server_host}:{ports.control}",
                 "--key",
                 token.token_value,
+                *(["--tls"] if args.tls_cert else []),
             ],
             cwd=repo_root / "frpc",
             log_path=frpc_log,

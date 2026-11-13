@@ -95,6 +95,7 @@ type workConnMux struct {
 
 	writeMu   sync.Mutex
 	controlCh chan protocol.Frame
+	framePool *streamflow.BufferPool
 	stopCh    chan struct{}
 	stopOnce  sync.Once
 
@@ -114,6 +115,7 @@ func newWorkConnMux(session *sessionState, write func(protocol.Frame) error) *wo
 		session:      session,
 		write:        write,
 		controlCh:    make(chan protocol.Frame, controlFrameQueue),
+		framePool:    streamflow.NewBufferPool(transport.MaxFramePayload),
 		stopCh:       make(chan struct{}),
 		streams:      make(map[uint32]*muxStream),
 		pauseTimeout: protocol.FlowPauseTimeout,
@@ -124,20 +126,26 @@ func newWorkConnMux(session *sessionState, write func(protocol.Frame) error) *wo
 func (m *workConnMux) start(readInto func([]byte) ([]byte, error)) {
 	go m.controlLoop()
 
-	buffer := make([]byte, transport.MaxFramePayload)
 	for {
+		buffer := m.framePool.Get()
 		data, err := readInto(buffer)
 		if err != nil {
+			m.framePool.Put(buffer)
 			m.closeWithError(err)
 			return
 		}
 		frame, err := protocol.ParseFrameInPlace(data)
 		if err != nil {
+			m.framePool.Put(buffer)
 			m.closeWithError(err)
 			return
 		}
-		if err := m.dispatch(frame); err != nil {
-			m.closeWithError(err)
+		owned, dispatchErr := m.dispatch(frame, buffer)
+		if !owned {
+			m.framePool.Put(buffer)
+		}
+		if dispatchErr != nil {
+			m.closeWithError(dispatchErr)
 			return
 		}
 	}
@@ -156,67 +164,69 @@ func (m *workConnMux) controlLoop() {
 	}
 }
 
-// dispatch 按 streamId 分发一帧。返回错误表示连接级协议错误。
-func (m *workConnMux) dispatch(frame protocol.Frame) error {
+// dispatch 按 streamId 分发一帧。
+// owned 为 true 表示 buffer 的所有权已转交给流缓冲，调用方不得再归还。
+// 返回错误表示连接级协议错误。
+func (m *workConnMux) dispatch(frame protocol.Frame, buffer []byte) (bool, error) {
 	switch frame.Type {
 	case protocol.TypeStreamOpened:
 		stream, err := m.stream(frame.StreamID)
 		if err != nil {
-			return err
+			return false, err
 		}
 		if frame.RequestID != stream.requestID {
-			return fmt.Errorf("stream.opened requestId %d does not match %d", frame.RequestID, stream.requestID)
+			return false, fmt.Errorf("stream.opened requestId %d does not match %d", frame.RequestID, stream.requestID)
 		}
 		select {
 		case stream.opened <- openedResult(frame):
 		default:
 		}
-		return nil
+		return false, nil
 
 	case protocol.TypeStreamData:
 		if frame.RequestID != 0 {
-			return fmt.Errorf("stream.data requestId must be zero")
+			return false, fmt.Errorf("stream.data requestId must be zero")
 		}
 		if len(frame.Body) == 0 {
-			return fmt.Errorf("stream.data body is empty")
+			return false, fmt.Errorf("stream.data body is empty")
 		}
 		stream, err := m.stream(frame.StreamID)
 		if err != nil {
-			return err
+			return false, err
 		}
-		// 读缓冲会被下一帧复用，这里必须持有自己的副本。
-		stream.inbound.Append(append([]byte(nil), frame.Body...))
-		return nil
+		// body 引用读缓冲，这里把缓冲所有权一起转交，避免整段复制。
+		stream.inbound.AppendOwned(frame.Body, func() { m.framePool.Put(buffer) })
+		return true, nil
 
 	case protocol.TypeStreamClose:
 		stream, err := m.stream(frame.StreamID)
 		if err != nil {
-			return err
+			return false, err
 		}
 		stream.peerClose(closeResult(frame))
-		return nil
+		return false, nil
 
 	case protocol.TypeStreamPause:
 		stream, err := m.stream(frame.StreamID)
 		if err != nil {
-			return err
+			return false, err
 		}
 		stream.gate.Pause()
-		return nil
+		return false, nil
 
 	case protocol.TypeStreamResume:
 		stream, err := m.stream(frame.StreamID)
 		if err != nil {
-			return err
+			return false, err
 		}
 		stream.gate.Resume()
-		return nil
+		return false, nil
 
 	case protocol.TypeError:
-		return fmt.Errorf("work connection received error frame")
+		return false, fmt.Errorf("work connection received error frame")
 
 	default:
-		return fmt.Errorf("unexpected work frame %s", frame.Type)
+		return false, fmt.Errorf("unexpected work frame %s", frame.Type)
 	}
 }
 

@@ -182,7 +182,7 @@ func relayPublicToMux(handle *tcpWorkConnHandle, stream *muxStream, publicStream
 // relayMuxToPublic 是接收方向：把 work 连接送来的数据写进公网连接。
 func relayMuxToPublic(handle *tcpWorkConnHandle, stream *muxStream, publicStream *publicStream, limitCtx context.Context, limiter ratepolicy.Limiter) error {
 	for {
-		chunk, err := stream.inbound.Read()
+		chunk, release, err := stream.inbound.ReadOwned()
 		if err != nil {
 			closeErr := closeTCPWrite(publicStream.Conn)
 			if closeErr != nil && !errors.Is(closeErr, net.ErrClosed) {
@@ -190,7 +190,11 @@ func relayMuxToPublic(handle *tcpWorkConnHandle, stream *muxStream, publicStream
 			}
 			return stream.peerErr
 		}
-		if writeErr := writePublicPayload(publicStream, limitCtx, limiter, chunk); writeErr != nil {
+		writeErr := writePublicPayload(publicStream, limitCtx, limiter, chunk)
+		if release != nil {
+			release()
+		}
+		if writeErr != nil {
 			return writeErr
 		}
 	}

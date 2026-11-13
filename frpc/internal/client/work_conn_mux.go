@@ -92,6 +92,7 @@ type workConnMux struct {
 
 	writeMu   sync.Mutex
 	controlCh chan protocol.Frame
+	framePool *streamflow.BufferPool
 	stopCh    chan struct{}
 	stopOnce  sync.Once
 
@@ -112,6 +113,7 @@ func newWorkConnMux(client *Client, state *sessionState, write func(protocol.Fra
 		state:        state,
 		write:        write,
 		controlCh:    make(chan protocol.Frame, workMuxControlQueue),
+		framePool:    streamflow.NewBufferPool(transport.MaxFramePayload),
 		stopCh:       make(chan struct{}),
 		streams:      make(map[uint32]*workMuxStream),
 		pauseTimeout: protocol.FlowPauseTimeout,
@@ -124,18 +126,24 @@ func (m *workConnMux) run(readInto func([]byte) ([]byte, error)) error {
 	go m.controlLoop()
 	defer m.close()
 
-	buffer := make([]byte, transport.MaxFramePayload)
 	for {
+		buffer := m.framePool.Get()
 		data, err := readInto(buffer)
 		if err != nil {
+			m.framePool.Put(buffer)
 			return err
 		}
 		frame, err := protocol.ParseFrameInPlace(data)
 		if err != nil {
+			m.framePool.Put(buffer)
 			return err
 		}
-		if err := m.dispatch(frame); err != nil {
-			return err
+		owned, dispatchErr := m.dispatch(frame, buffer)
+		if !owned {
+			m.framePool.Put(buffer)
+		}
+		if dispatchErr != nil {
+			return dispatchErr
 		}
 	}
 }
@@ -153,52 +161,54 @@ func (m *workConnMux) controlLoop() {
 	}
 }
 
-func (m *workConnMux) dispatch(frame protocol.Frame) error {
+// dispatch 按 streamId 分发一帧。
+// owned 为 true 表示 buffer 的所有权已转交给流缓冲，调用方不得再归还。
+func (m *workConnMux) dispatch(frame protocol.Frame, buffer []byte) (bool, error) {
 	switch frame.Type {
 	case protocol.TypeStreamOpen:
-		return m.handleOpen(frame)
+		return false, m.handleOpen(frame)
 
 	case protocol.TypeStreamData:
 		if frame.RequestID != 0 {
-			return fmt.Errorf("stream.data requestId must be zero")
+			return false, fmt.Errorf("stream.data requestId must be zero")
 		}
 		if len(frame.Body) == 0 {
-			return fmt.Errorf("stream.data body is empty")
+			return false, fmt.Errorf("stream.data body is empty")
 		}
 		stream, err := m.stream(frame.StreamID)
 		if err != nil {
-			return err
+			return false, err
 		}
-		// 读缓冲会被下一帧复用，这里必须持有自己的副本。
-		stream.inbound.Append(append([]byte(nil), frame.Body...))
-		return nil
+		// body 引用读缓冲，这里把缓冲所有权一起转交，避免整段复制。
+		stream.inbound.AppendOwned(frame.Body, func() { m.framePool.Put(buffer) })
+		return true, nil
 
 	case protocol.TypeStreamClose:
 		stream, err := m.stream(frame.StreamID)
 		if err != nil {
-			return err
+			return false, err
 		}
 		stream.peerClose(closeResult(frame))
-		return nil
+		return false, nil
 
 	case protocol.TypeStreamPause:
 		stream, err := m.stream(frame.StreamID)
 		if err != nil {
-			return err
+			return false, err
 		}
 		stream.gate.Pause()
-		return nil
+		return false, nil
 
 	case protocol.TypeStreamResume:
 		stream, err := m.stream(frame.StreamID)
 		if err != nil {
-			return err
+			return false, err
 		}
 		stream.gate.Resume()
-		return nil
+		return false, nil
 
 	default:
-		return fmt.Errorf("unexpected work frame %s", frame.Type)
+		return false, fmt.Errorf("unexpected work frame %s", frame.Type)
 	}
 }
 
@@ -293,7 +303,7 @@ func (m *workConnMux) relay(stream *workMuxStream, local *localStream) {
 // relayMuxToLocal 是接收方向：把 work 连接送来的数据写进本地后端连接。
 func relayMuxToLocal(stream *workMuxStream, local *localStream) error {
 	for {
-		chunk, err := stream.inbound.Read()
+		chunk, release, err := stream.inbound.ReadOwned()
 		if err != nil {
 			closeErr := closeTCPWrite(local.conn)
 			if closeErr != nil && !errors.Is(closeErr, net.ErrClosed) {
@@ -301,8 +311,12 @@ func relayMuxToLocal(stream *workMuxStream, local *localStream) error {
 			}
 			return stream.peerErr
 		}
-		if err := writeConnFull(local.conn, chunk); err != nil {
-			return err
+		writeErr := writeConnFull(local.conn, chunk)
+		if release != nil {
+			release()
+		}
+		if writeErr != nil {
+			return writeErr
 		}
 	}
 }

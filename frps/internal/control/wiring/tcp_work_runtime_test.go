@@ -173,7 +173,8 @@ func TestMuxPausesWhenInboundReachesWatermark(t *testing.T) {
 
 func TestMuxRejectsUnknownStream(t *testing.T) {
 	mux := newWorkConnMux(nil, func(protocol.Frame) error { return nil })
-	err := mux.dispatch(protocol.Frame{Type: protocol.TypeStreamData, StreamID: 9, Body: []byte("x")})
+	buffer := make([]byte, protocol.MaxDataBodyLen)
+	_, err := mux.dispatch(protocol.Frame{Type: protocol.TypeStreamData, StreamID: 9, Body: []byte("x")}, buffer)
 	if !errors.Is(err, errStreamUnknown) {
 		t.Fatalf("expected errStreamUnknown, got %v", err)
 	}
@@ -184,7 +185,8 @@ func TestMuxRejectsEmptyDataBody(t *testing.T) {
 	if _, err := mux.register(7, 1); err != nil {
 		t.Fatalf("register stream: %v", err)
 	}
-	if err := mux.dispatch(protocol.Frame{Type: protocol.TypeStreamData, StreamID: 7}); err == nil {
+	buffer := make([]byte, protocol.MaxDataBodyLen)
+	if _, err := mux.dispatch(protocol.Frame{Type: protocol.TypeStreamData, StreamID: 7}, buffer); err == nil {
 		t.Fatal("expected error for empty stream.data body")
 	}
 }

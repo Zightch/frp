@@ -16,13 +16,53 @@ import (
 // ErrClosed 表示缓冲或闸门已经关闭。
 var ErrClosed = errors.New("streamflow closed")
 
+// BufferPool 复用固定大小的读缓冲，避免每帧分配。
+type BufferPool struct {
+	size int
+	pool sync.Pool
+}
+
+// NewBufferPool 创建指定缓冲大小的池。
+func NewBufferPool(size int) *BufferPool {
+	if size <= 0 {
+		size = 1
+	}
+	p := &BufferPool{size: size}
+	p.pool.New = func() any {
+		return make([]byte, size)
+	}
+	return p
+}
+
+// Get 取一块缓冲。
+func (p *BufferPool) Get() []byte {
+	if p == nil {
+		return nil
+	}
+	return p.pool.Get().([]byte)
+}
+
+// Put 归还缓冲。
+func (p *BufferPool) Put(buffer []byte) {
+	if p == nil || buffer == nil {
+		return
+	}
+	p.pool.Put(buffer)
+}
+
+// entry 是一段待消费的数据及其缓冲归还动作。
+type entry struct {
+	data    []byte
+	release func()
+}
+
 // Buffer 是单流单方向的接收缓冲。
 type Buffer struct {
 	mu   sync.Mutex
 	cond *sync.Cond
 
-	chunks [][]byte
-	size   int
+	entries []entry
+	size    int
 
 	high int
 	low  int
@@ -49,18 +89,30 @@ func NewBuffer(high, low int, onPause, onResume func()) *Buffer {
 	return buffer
 }
 
-// Append 追加一段数据。永不阻塞。
+// Append 追加一段数据，缓冲归调用方所有，永不阻塞。
 func (b *Buffer) Append(payload []byte) {
+	b.AppendOwned(payload, nil)
+}
+
+// AppendOwned 追加一段数据并把缓冲所有权转移给缓冲。
+// release 在数据被消费或缓冲关闭后调用一次，可为 nil。
+func (b *Buffer) AppendOwned(payload []byte, release func()) {
 	if b == nil || len(payload) == 0 {
+		if release != nil {
+			release()
+		}
 		return
 	}
 
 	b.mu.Lock()
 	if b.closed {
 		b.mu.Unlock()
+		if release != nil {
+			release()
+		}
 		return
 	}
-	b.chunks = append(b.chunks, payload)
+	b.entries = append(b.entries, entry{data: payload, release: release})
 	b.size += len(payload)
 	triggerPause := !b.paused && b.high > 0 && b.size >= b.high
 	if triggerPause {
@@ -76,27 +128,39 @@ func (b *Buffer) Append(payload []byte) {
 
 // Read 取出下一段数据。缓冲为空时阻塞，直到有新数据或被关闭。
 func (b *Buffer) Read() ([]byte, error) {
+	data, release, err := b.ReadOwned()
+	if release != nil {
+		release()
+	}
+	return data, err
+}
+
+// ReadOwned 取出下一段数据及其缓冲归还动作。
+// 调用方消费完数据后必须调用 release（可能为 nil）。
+func (b *Buffer) ReadOwned() ([]byte, func(), error) {
 	if b == nil {
-		return nil, ErrClosed
+		return nil, nil, ErrClosed
 	}
 
 	b.mu.Lock()
-	for len(b.chunks) == 0 && !b.closed {
+	for len(b.entries) == 0 && !b.closed {
 		b.cond.Wait()
 	}
-	if len(b.chunks) == 0 {
+	if len(b.entries) == 0 {
 		err := b.err
 		b.mu.Unlock()
 		if err == nil {
 			err = ErrClosed
 		}
-		return nil, err
+		return nil, nil, err
 	}
 
-	chunk := b.chunks[0]
-	b.chunks[0] = nil
-	b.chunks = b.chunks[1:]
-	b.size -= len(chunk)
+	pending := b.entries[0]
+	b.entries[0] = entry{}
+	b.entries = b.entries[1:]
+	b.size -= len(pending.data)
+	chunk := pending.data
+	release := pending.release
 
 	triggerResume := b.paused && b.size <= b.low
 	if triggerResume {
@@ -107,7 +171,7 @@ func (b *Buffer) Read() ([]byte, error) {
 	if triggerResume {
 		b.call(b.onResume)
 	}
-	return chunk, nil
+	return chunk, release, nil
 }
 
 // Size 返回当前缓冲字节数。
@@ -144,6 +208,7 @@ func (b *Buffer) CloseWithError(err error) {
 	if err != nil {
 		b.err = err
 	}
+	// 已入队的数据仍会被消费完，由消费方负责归还缓冲。
 	b.cond.Broadcast()
 	b.mu.Unlock()
 }
