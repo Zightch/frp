@@ -57,8 +57,6 @@ const (
 	FlowHighWatermark = 512 * 1024
 	// FlowLowWatermark 缓冲排空到该值时发送 stream.resume。
 	FlowLowWatermark = FlowHighWatermark / 2
-	// MaxStreamsPerWorkConn 单条 work 连接允许承载的并发流上限，由 frps 执行。
-	MaxStreamsPerWorkConn = 64
 )
 
 // FlowPauseTimeout 是单条流允许保持暂停状态的最长时间。

@@ -202,7 +202,7 @@ func TestMuxRejectsEmptyDataBody(t *testing.T) {
 	}
 }
 
-func TestPoolPicksLeastLoadedConnAndCapsStreams(t *testing.T) {
+func TestPoolPicksLeastLoadedConn(t *testing.T) {
 	pool := newTCPWorkConnPool()
 	handles := make([]*tcpWorkConnHandle, 0, 2)
 	for i := 0; i < 2; i++ {
@@ -242,6 +242,32 @@ func TestPoolPicksLeastLoadedConnAndCapsStreams(t *testing.T) {
 	pool.Release(first)
 	if got := first.ActiveStreams(); got != before-1 {
 		t.Fatalf("expected one released stream slot, got %d want %d", got, before-1)
+	}
+}
+
+func TestPoolAllowsUnboundedStreamsOnOneConn(t *testing.T) {
+	pool := newTCPWorkConnPool()
+	mux := newWorkConnMux(nil, func(protocol.Frame) error { return nil })
+	handle, err := newTCPWorkConnHandle(&fakeRelayConn{}, mux)
+	if err != nil {
+		t.Fatalf("new handle: %v", err)
+	}
+	if err := pool.Register(handle); err != nil {
+		t.Fatalf("register: %v", err)
+	}
+
+	const streams = 300
+	for i := 0; i < streams; i++ {
+		got, ok := pool.Acquire()
+		if !ok {
+			t.Fatalf("acquire %d failed: single conn must accept unbounded streams", i+1)
+		}
+		if got != handle {
+			t.Fatalf("acquire %d returned a different connection", i+1)
+		}
+	}
+	if active := handle.ActiveStreams(); active != streams {
+		t.Fatalf("unexpected active streams: got %d want %d", active, streams)
 	}
 }
 

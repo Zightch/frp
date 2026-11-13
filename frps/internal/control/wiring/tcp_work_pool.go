@@ -7,7 +7,6 @@ import (
 	"sync"
 	"time"
 
-	"github.com/zightch/frp/frps/pkg/protocol"
 	"github.com/zightch/frp/frps/pkg/transport"
 )
 
@@ -75,15 +74,11 @@ func (h *tcpWorkConnHandle) closeConn() {
 	})
 }
 
-// reserveSlot 在连接仍有并发流余量时占一个槽位。
-func (h *tcpWorkConnHandle) reserveSlot(limit int) bool {
+// reserveSlot 为一条新流占位。单连接并发流不设上限。
+func (h *tcpWorkConnHandle) reserveSlot() {
 	h.mu.Lock()
 	defer h.mu.Unlock()
-	if h.activeStreams >= limit {
-		return false
-	}
 	h.activeStreams++
-	return true
 }
 
 func (h *tcpWorkConnHandle) releaseSlot() int {
@@ -105,7 +100,8 @@ func (h *tcpWorkConnHandle) ActiveStreams() int {
 }
 
 // tcpWorkConnPool 维护会话内所有可承载流的 work 连接。
-// 没有 idle / busy 两个集合：一条连接只要活跃流未达上限就可以继续承载新流。
+// 没有 idle / busy 两个集合，单条连接的并发流也不设上限：
+// 选连接时只看活跃流数，取最少的那条，起轮转作用。
 type tcpWorkConnPool struct {
 	mu    sync.Mutex
 	conns map[string]*tcpWorkConnHandle
@@ -151,7 +147,7 @@ func (p *tcpWorkConnPool) Acquire() (*tcpWorkConnHandle, bool) {
 	return p.acquireLocked()
 }
 
-// AcquireWait 等待一条仍有并发流余量的连接。
+// AcquireWait 等待池里出现可用连接。
 func (p *tcpWorkConnPool) AcquireWait(timeout time.Duration) (*tcpWorkConnHandle, bool) {
 	if timeout <= 0 {
 		return p.Acquire()
@@ -181,7 +177,7 @@ func (p *tcpWorkConnPool) AcquireWait(timeout time.Duration) (*tcpWorkConnHandle
 	}
 }
 
-// acquireLocked 选择活跃流最少且仍有余量的连接，并把该连接移到队尾做轮转。
+// acquireLocked 选择活跃流最少的连接，并把该连接移到队尾做轮转。
 func (p *tcpWorkConnPool) acquireLocked() (*tcpWorkConnHandle, bool) {
 	bestIndex := -1
 	bestActive := 0
@@ -197,9 +193,6 @@ func (p *tcpWorkConnPool) acquireLocked() (*tcpWorkConnHandle, bool) {
 		default:
 		}
 		active := handle.ActiveStreams()
-		if active >= protocol.MaxStreamsPerWorkConn {
-			continue
-		}
 		if bestIndex < 0 || active < bestActive {
 			bestIndex = index
 			bestActive = active
@@ -211,9 +204,10 @@ func (p *tcpWorkConnPool) acquireLocked() (*tcpWorkConnHandle, bool) {
 
 	id := p.order[bestIndex]
 	handle := p.conns[id]
-	if handle == nil || !handle.reserveSlot(protocol.MaxStreamsPerWorkConn) {
+	if handle == nil {
 		return nil, false
 	}
+	handle.reserveSlot()
 
 	p.order = append(append(p.order[:bestIndex:bestIndex], p.order[bestIndex+1:]...), id)
 	return handle, true

@@ -72,7 +72,7 @@ read 4-byte length
 - `tcp work connection` 承载 `tcp.work.*`、`stream.open`、`stream.opened`、`stream.data`、`stream.close`。建链成功后继续使用业务帧，不再切换到原始字节转发。
 - `control connection` 上的控制帧必须优先发送，避免配置同步、心跳和关闭语义被饿死。
 - `udp.data` 和 `stream.data` 单帧 body 最大 `64 KiB`。
-- 同一条 `tcp work connection` 可以并发承载多条 TCP 流，单连接并发上限见 `MaxStreamsPerWorkConn`。
+- 同一条 `tcp work connection` 可以并发承载任意多条 TCP 流，单连接不设并发上限；`frps` 选连接时取活跃流最少的一条。
 
 ## 4. 业务帧格式
 

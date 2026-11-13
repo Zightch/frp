@@ -261,7 +261,7 @@ sequenceDiagram
 - listener 绑定失败直接记录真实 bind 错误，隧道状态只保留 `启用 / 禁用 / 异常`；异常原因会带上占用端口的进程名和 PID，同 PID 标注“本进程”。
 - 巡检 `runtime_scan_poll` 到达时对未监听隧道重新绑定；`TunnelRetryTracker` 以 `runtime_scan_poll` 为基准做指数退避，上限 1 分钟；配置版本变化立即重置退避。
 - `frps` 当前不会再把 TCP 业务字节写回 `control connection`；`control connection` 上只剩 `config.push/config.ack`、heartbeat、UDP 和少量错误帧。
-- `frps` 为每个在线 session 维护 `tcp work connection` 连接集合；公网 TCP accept 先选一条活跃流最少且未达上限的连接，拿不到就直接关闭该公网连接，不保留悬挂 stream。
+- `frps` 为每个在线 session 维护 `tcp work connection` 连接集合；公网 TCP accept 先选一条活跃流最少的连接，拿不到就直接关闭该公网连接，不保留悬挂 stream。单连接并发流不设上限。
 - 单端口 TCP / UDP 隧道在 `frps` 数据面执行限速策略，`frpc` 不执行限速，`config.push` 不下发限速字段。
 - `frps` 在中继路径上按方向累加连接字节数：TCP 两个方向各一个计数器，UDP 按数据报 payload 长度累加；计数只用于管理面展示，不参与转发判定。
 - 诊断面按 1 秒读取一次运行时连接快照，用相邻两次计数差计算每条连接、每条隧道和每个分组的吞吐。

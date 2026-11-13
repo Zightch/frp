@@ -83,7 +83,7 @@ frps -> start listeners
 
 - listener 只在对应 `config.ack` 后启动
 - `frps` 为在线 session 维持 `tcp work connection` 池，每条连接可并发承载多条流
-- 公网连接进入后，`frps` 选择活跃流最少且未达上限的连接，再分配 `streamId`
+- 公网连接进入后，`frps` 选择活跃流最少的连接，再分配 `streamId`；单连接并发流不设上限
 - `frps` 在该 work conn 上发送 `stream.open`
 - `frpc` 返回 `stream.opened`
 - 成功建链后，两个方向用 `stream.data` / `stream.close` 转发

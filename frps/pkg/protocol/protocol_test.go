@@ -509,7 +509,4 @@ func TestFlowControlWatermarksAreConsistent(t *testing.T) {
 	if FlowHighWatermark < MaxDataBodyLen {
 		t.Fatalf("high watermark %d should hold at least one full frame", FlowHighWatermark)
 	}
-	if MaxStreamsPerWorkConn <= 0 {
-		t.Fatalf("unexpected max streams per work conn: %d", MaxStreamsPerWorkConn)
-	}
 }
