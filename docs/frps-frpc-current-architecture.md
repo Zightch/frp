@@ -114,7 +114,8 @@ flowchart TB
 - `internal/storage`：包装已打开的 `*sql.DB` / `*sql.Tx`，提供统一查询、执行、事务接口。
 - `pkg/protocol`：定义业务帧、消息类型、错误码、隧道结构和编解码，并承接跨端共享纯规则 `ComputeAuthProof`（HMAC-SHA512）。
 - `pkg/streamflow`：提供单流单方向的接收缓冲和暂停闸门，供两端 work connection mux 共用。
-- `pkg/transport`：定义 4 字节长度前缀帧读写、超时和最大帧限制。
+- `pkg/transport`：只负责帧定界，定义 4 字节长度前缀的读长度、读帧体、写帧、超时和最大帧限制；不认识业务头。
+- `pkg/framebuf`：按业务 body 档位池化读取业务帧（`64 B` 到 `64 KiB` 九档，实际缓冲为档位加 `protocol.HeaderLen`），供两端 work connection mux 共用；传输层与业务格式的分界在这一层。
 - `pkg/ratepolicy`：令牌桶实现，供 `frps` 数据面执行限速。
 - `pkg/observe`：各层 `ObserveState()` 返回的观测态 DTO，属于生产代码的对外投影。
 - `pkg/testsupport`：只保留断言 / 不变量辅助（`InvariantCheckInput`、`InvariantViolation`、`CloneObservedState`），对 `pkg/observe` 做类型别名；`pkg/transport/transporttest` 承接 `ScriptedFrameIO` 假 FrameIO；`internal/control/bind/bindtest` 承接可编排的 `ScriptedListenerFactory` 假 listener 世界；`internal/testhooks` 承接故障注入。三者都只被测试和 `cmd/stabilitymatrix` 调度，不进入 `cmd/frps` / `cmd/frpc` 的依赖图。
@@ -445,6 +446,7 @@ erDiagram
 - `frps/pkg/protocol/{protocol,messages,codec*}.go`
 - `frps/pkg/streamflow/`
 - `frps/pkg/transport/transport.go`
+- `frps/pkg/framebuf/`
 - `frps/pkg/ratepolicy/`
 - `frps/pkg/observe/types.go`
 - `frps/pkg/tap/`

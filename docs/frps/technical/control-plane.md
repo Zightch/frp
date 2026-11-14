@@ -108,6 +108,7 @@ session loop 和 runtime IO。session 写锁仍在 wiring 的 session 适配层�
 
 - `pkg/transport` 负责长度前缀收发
 - `pkg/protocol` 负责业务帧解析
+- `pkg/framebuf` 负责按业务 body 档位池化读取业务帧
 超时不在 `config.json` 中配置，统一来自数据库 `timeout_settings`，由 WebUI「系统设置 → 超时设置」热更新。默认值：
 
 - 读写超时 `5s`

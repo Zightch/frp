@@ -16,40 +16,6 @@ import (
 // ErrClosed 表示缓冲或闸门已经关闭。
 var ErrClosed = errors.New("streamflow closed")
 
-// BufferPool 复用固定大小的读缓冲，避免每帧分配。
-type BufferPool struct {
-	size int
-	pool sync.Pool
-}
-
-// NewBufferPool 创建指定缓冲大小的池。
-func NewBufferPool(size int) *BufferPool {
-	if size <= 0 {
-		size = 1
-	}
-	p := &BufferPool{size: size}
-	p.pool.New = func() any {
-		return make([]byte, size)
-	}
-	return p
-}
-
-// Get 取一块缓冲。
-func (p *BufferPool) Get() []byte {
-	if p == nil {
-		return nil
-	}
-	return p.pool.Get().([]byte)
-}
-
-// Put 归还缓冲。
-func (p *BufferPool) Put(buffer []byte) {
-	if p == nil || buffer == nil {
-		return
-	}
-	p.pool.Put(buffer)
-}
-
 // entry 是一段待消费的数据及其缓冲归还动作。
 type entry struct {
 	data    []byte

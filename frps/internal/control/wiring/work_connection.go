@@ -7,6 +7,7 @@ import (
 
 	controlprotocolerrors "github.com/zightch/frp/frps/internal/control/protocol/errors"
 	controlframeio "github.com/zightch/frp/frps/internal/control/protocol/frameio"
+	"github.com/zightch/frp/frps/pkg/framebuf"
 	"github.com/zightch/frp/frps/pkg/protocol"
 )
 
@@ -132,8 +133,8 @@ func (s *Server) registerTCPWorkConn(session *sessionState, conn net.Conn) (*tcp
 		return nil, err
 	}
 
-	go mux.start(func(buffer []byte) ([]byte, error) {
-		return controlframeio.ReadFrameInto(s.frames, conn, 0, buffer, s.frameContext(conn, session))
+	go mux.start(func() ([]byte, func(), error) {
+		return framebuf.ReadFrameFrom(s.frames, conn, 0, s.frameContext(conn, session))
 	})
 	return handle, nil
 }

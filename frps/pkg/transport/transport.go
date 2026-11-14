@@ -15,85 +15,70 @@ const (
 	MaxFramePayload  = 65 * 1024
 	// smallFrameWriteThreshold keeps one small frame in a single Write call.
 	smallFrameWriteThreshold = 8 * 1024
-	// 12 is the business frame header size; larger headers use net.Buffers.
-	smallFrameWriteBufferSize = LengthPrefixSize + 12 + smallFrameWriteThreshold
+	// smallHeaderLimit 是能和长度前缀合成一次写的头部上限。
+	// 它只是写路径的合并阈值，不表示业务头长度。
+	smallHeaderLimit = 64
 )
 
 var smallFrameWritePool = sync.Pool{
 	New: func() any {
-		return make([]byte, smallFrameWriteBufferSize)
+		return make([]byte, smallFrameWriteThreshold)
 	},
 }
 
 var (
-	ErrEmptyFrame     = errors.New("frame payload is empty")
-	ErrFrameTooLarge  = errors.New("frame payload exceeds maximum")
-	ErrBufferTooSmall = errors.New("frame buffer is smaller than maximum payload")
+	ErrEmptyFrame    = errors.New("frame payload is empty")
+	ErrFrameTooLarge = errors.New("frame payload exceeds maximum")
 )
 
-func ReadFrame(conn net.Conn, timeout time.Duration) ([]byte, error) {
+// ReadFrameLength reads the length prefix and returns the payload length.
+// When timeout > 0 it arms the read deadline and leaves it armed, so the
+// ReadFrameBody that follows shares the same window. Any error path clears it.
+func ReadFrameLength(conn net.Conn, timeout time.Duration) (int, error) {
 	if conn == nil {
-		return nil, fmt.Errorf("connection is nil")
+		return 0, fmt.Errorf("connection is nil")
 	}
 
 	var lengthPrefix [LengthPrefixSize]byte
 	if err := setReadDeadline(conn, timeout); err != nil {
-		return nil, err
+		return 0, err
 	}
 	if _, err := io.ReadFull(conn, lengthPrefix[:]); err != nil {
 		clearReadDeadline(conn, timeout)
-		return nil, err
+		return 0, err
 	}
 
 	length := framePayloadLength(lengthPrefix[:])
 	if length > MaxFramePayload {
 		clearReadDeadline(conn, timeout)
-		return nil, ErrFrameTooLarge
+		return 0, ErrFrameTooLarge
 	}
-
-	frame := make([]byte, int(length))
-	if _, err := io.ReadFull(conn, frame); err != nil {
-		clearReadDeadline(conn, timeout)
-		return nil, err
-	}
-
-	clearReadDeadline(conn, timeout)
-	return frame, nil
+	return int(length), nil
 }
 
-// ReadFrameInto reads one frame into buffer and returns the populated slice.
-// buffer must be at least MaxFramePayload bytes so any valid frame fits without
-// a fresh allocation.
-func ReadFrameInto(conn net.Conn, timeout time.Duration, buffer []byte) ([]byte, error) {
+// ReadFrameBody reads exactly len(dst) payload bytes and clears the read
+// deadline armed by ReadFrameLength.
+func ReadFrameBody(conn net.Conn, timeout time.Duration, dst []byte) error {
 	if conn == nil {
-		return nil, fmt.Errorf("connection is nil")
+		return fmt.Errorf("connection is nil")
 	}
-	if len(buffer) < MaxFramePayload {
-		return nil, ErrBufferTooSmall
-	}
-
-	var lengthPrefix [LengthPrefixSize]byte
-	if err := setReadDeadline(conn, timeout); err != nil {
-		return nil, err
-	}
-	if _, err := io.ReadFull(conn, lengthPrefix[:]); err != nil {
+	if _, err := io.ReadFull(conn, dst); err != nil {
 		clearReadDeadline(conn, timeout)
-		return nil, err
+		return err
 	}
-
-	length := framePayloadLength(lengthPrefix[:])
-	if length > MaxFramePayload {
-		clearReadDeadline(conn, timeout)
-		return nil, ErrFrameTooLarge
-	}
-
-	frame := buffer[:int(length)]
-	if _, err := io.ReadFull(conn, frame); err != nil {
-		clearReadDeadline(conn, timeout)
-		return nil, err
-	}
-
 	clearReadDeadline(conn, timeout)
+	return nil
+}
+
+func ReadFrame(conn net.Conn, timeout time.Duration) ([]byte, error) {
+	length, err := ReadFrameLength(conn, timeout)
+	if err != nil {
+		return nil, err
+	}
+	frame := make([]byte, length)
+	if err := ReadFrameBody(conn, timeout, frame); err != nil {
+		return nil, err
+	}
 	return frame, nil
 }
 
@@ -134,8 +119,10 @@ func WriteFrameVectored(conn net.Conn, header []byte, body []byte, timeout time.
 	return nil
 }
 
+// writeFramePayload joins small frames into one pooled buffer so they leave in
+// a single Write call; larger frames use net.Buffers without copying.
 func writeFramePayload(conn net.Conn, lengthPrefix, header, body []byte) error {
-	if len(header) <= 12 && len(body) > 0 && len(body) <= smallFrameWriteThreshold {
+	if total := LengthPrefixSize + len(header) + len(body); total <= smallFrameWriteThreshold {
 		buffer := smallFrameWritePool.Get().([]byte)
 		defer smallFrameWritePool.Put(buffer)
 
@@ -145,8 +132,9 @@ func writeFramePayload(conn net.Conn, lengthPrefix, header, body []byte) error {
 		return writeFull(conn, buffer[:offset])
 	}
 
-	if len(header) <= 12 {
-		var head [LengthPrefixSize + 12]byte
+	// 小头和长度前缀在栈上拼成一块，把 writev 项数压到两项。
+	if len(header) <= smallHeaderLimit {
+		var head [LengthPrefixSize + smallHeaderLimit]byte
 		offset := copy(head[:], lengthPrefix)
 		offset += copy(head[offset:], header)
 		buffers := net.Buffers{head[:offset]}

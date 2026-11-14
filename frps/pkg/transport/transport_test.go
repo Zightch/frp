@@ -154,51 +154,44 @@ func TestWriteFrameRejectsPayloadAboveMax(t *testing.T) {
 	}
 }
 
-func TestReadFrameIntoReusesBuffer(t *testing.T) {
+func TestReadFrameLengthThenBody(t *testing.T) {
 	client, server := net.Pipe()
 	defer client.Close()
 	defer server.Close()
 
-	first := []byte("first-frame")
-	second := []byte("second-frame")
+	payload := []byte("payload")
+	go func() { _ = WriteFrame(client, payload, time.Second) }()
 
-	errCh := make(chan error, 1)
-	go func() {
-		if err := WriteFrame(client, first, time.Second); err != nil {
-			errCh <- err
-			return
-		}
-		errCh <- WriteFrame(client, second, time.Second)
-	}()
-
-	buffer := make([]byte, MaxFramePayload)
-	gotFirst, err := ReadFrameInto(server, time.Second, buffer)
+	length, err := ReadFrameLength(server, time.Second)
 	if err != nil {
-		t.Fatalf("read first frame: %v", err)
+		t.Fatalf("read length: %v", err)
 	}
-	if !bytes.Equal(gotFirst, first) {
-		t.Fatalf("unexpected first frame: %v", gotFirst)
+	if length != len(payload) {
+		t.Fatalf("unexpected length: %d", length)
 	}
-	gotSecond, err := ReadFrameInto(server, time.Second, buffer)
-	if err != nil {
-		t.Fatalf("read second frame: %v", err)
+	buffer := make([]byte, length)
+	if err := ReadFrameBody(server, time.Second, buffer); err != nil {
+		t.Fatalf("read body: %v", err)
 	}
-	if !bytes.Equal(gotSecond, second) {
-		t.Fatalf("unexpected second frame: %v", gotSecond)
-	}
-	if err := <-errCh; err != nil {
-		t.Fatalf("write frames: %v", err)
+	if !bytes.Equal(buffer, payload) {
+		t.Fatalf("unexpected payload: %v", buffer)
 	}
 }
 
-func TestReadFrameIntoRejectsSmallBuffer(t *testing.T) {
+func TestReadFrameLengthRejectsPayloadAboveMax(t *testing.T) {
 	client, server := net.Pipe()
 	defer client.Close()
 	defer server.Close()
 
-	_, err := ReadFrameInto(server, time.Second, make([]byte, MaxFramePayload-1))
-	if !errors.Is(err, ErrBufferTooSmall) {
-		t.Fatalf("expected ErrBufferTooSmall, got %v", err)
+	go func() {
+		var prefix [LengthPrefixSize]byte
+		binary.LittleEndian.PutUint32(prefix[:], uint32(MaxFramePayload))
+		_, _ = client.Write(prefix[:])
+	}()
+
+	_, err := ReadFrameLength(server, time.Second)
+	if !errors.Is(err, ErrFrameTooLarge) {
+		t.Fatalf("expected ErrFrameTooLarge, got %v", err)
 	}
 }
 

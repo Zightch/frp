@@ -63,6 +63,7 @@ go test -p 1 -parallel 1 -tags testhooks ./...
 - `pkg/protocol`
 - `pkg/streamflow`
 - `pkg/transport`
+- `pkg/framebuf`
 
 ### 2.2 Python e2e
 

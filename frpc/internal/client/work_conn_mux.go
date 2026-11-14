@@ -10,7 +10,6 @@ import (
 
 	"github.com/zightch/frp/frps/pkg/protocol"
 	"github.com/zightch/frp/frps/pkg/streamflow"
-	"github.com/zightch/frp/frps/pkg/transport"
 )
 
 var errWorkConnMuxClosed = errors.New("tcp work connection mux closed")
@@ -92,7 +91,6 @@ type workConnMux struct {
 
 	writeMu   sync.Mutex
 	controlCh chan protocol.Frame
-	framePool *streamflow.BufferPool
 	stopCh    chan struct{}
 	stopOnce  sync.Once
 
@@ -113,7 +111,6 @@ func newWorkConnMux(client *Client, state *sessionState, write func(protocol.Fra
 		state:        state,
 		write:        write,
 		controlCh:    make(chan protocol.Frame, workMuxControlQueue),
-		framePool:    streamflow.NewBufferPool(transport.MaxFramePayload),
 		stopCh:       make(chan struct{}),
 		streams:      make(map[uint32]*workMuxStream),
 		pauseTimeout: protocol.FlowPauseTimeout,
@@ -121,26 +118,24 @@ func newWorkConnMux(client *Client, state *sessionState, write func(protocol.Fra
 }
 
 // run 启动读循环与控制帧写入协程，返回连接级错误。
-// readInto 把下一帧读进给定缓冲，缓冲会被逐帧复用。
-func (m *workConnMux) run(readInto func([]byte) ([]byte, error)) error {
+// readFrame 读入下一帧及其右尺寸缓冲，release 在处理完这一帧后归还缓冲。
+func (m *workConnMux) run(readFrame func() ([]byte, func(), error)) error {
 	go m.controlLoop()
 	defer m.close()
 
 	for {
-		buffer := m.framePool.Get()
-		data, err := readInto(buffer)
+		data, release, err := readFrame()
 		if err != nil {
-			m.framePool.Put(buffer)
 			return err
 		}
 		frame, err := protocol.ParseFrameInPlace(data)
 		if err != nil {
-			m.framePool.Put(buffer)
+			release()
 			return err
 		}
-		owned, dispatchErr := m.dispatch(frame, buffer)
+		owned, dispatchErr := m.dispatch(frame, release)
 		if !owned {
-			m.framePool.Put(buffer)
+			release()
 		}
 		if dispatchErr != nil {
 			return dispatchErr
@@ -162,8 +157,9 @@ func (m *workConnMux) controlLoop() {
 }
 
 // dispatch 按 streamId 分发一帧。
-// owned 为 true 表示 buffer 的所有权已转交给流缓冲，调用方不得再归还。
-func (m *workConnMux) dispatch(frame protocol.Frame, buffer []byte) (bool, error) {
+// release 归还这一帧占用的读缓冲；owned 为 true 表示所有权已转交给流缓冲，
+// 调用方不得再调用 release。
+func (m *workConnMux) dispatch(frame protocol.Frame, release func()) (bool, error) {
 	switch frame.Type {
 	case protocol.TypeStreamOpen:
 		return false, m.handleOpen(frame)
@@ -181,7 +177,7 @@ func (m *workConnMux) dispatch(frame protocol.Frame, buffer []byte) (bool, error
 			return false, nil
 		}
 		// body 引用读缓冲，这里把缓冲所有权一起转交，避免整段复制。
-		stream.inbound.AppendOwned(frame.Body, func() { m.framePool.Put(buffer) })
+		stream.inbound.AppendOwned(frame.Body, release)
 		return true, nil
 
 	case protocol.TypeStreamClose:

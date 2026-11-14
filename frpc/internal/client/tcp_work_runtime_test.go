@@ -21,8 +21,8 @@ func startWorkMux(t *testing.T, client *Client, state *sessionState, conn net.Co
 	})
 	done := make(chan error, 1)
 	go func() {
-		done <- mux.run(func(buffer []byte) ([]byte, error) {
-			return client.readWorkFrameInto(conn, state, buffer)
+		done <- mux.run(func() ([]byte, func(), error) {
+			return client.readWorkFrameOwned(conn, state)
 		})
 	}()
 	return mux, done

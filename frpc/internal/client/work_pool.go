@@ -118,8 +118,8 @@ func (c *Client) serveTCPWorkConn(ctx context.Context, state *sessionState, conn
 	})
 	mux.onStreamServed = func() { health.recordSuccess() }
 
-	err := mux.run(func(buffer []byte) ([]byte, error) {
-		return c.readWorkFrameInto(conn, state, buffer)
+	err := mux.run(func() ([]byte, func(), error) {
+		return c.readWorkFrameOwned(conn, state)
 	})
 	if ctx.Err() != nil {
 		return

@@ -58,13 +58,3 @@ type VectoredFrameIO interface {
 func (RealFrameIO) WriteFrameVectored(conn net.Conn, header, body []byte, timeout time.Duration, _ FrameContext) error {
 	return WriteFrameVectored(conn, header, body, timeout)
 }
-
-// SlicedFrameIO 是可选能力：把帧读进调用方提供的缓冲，返回其中的切片。
-// 返回的切片引用该缓冲，调用方复用缓冲前必须先处理完这一帧。
-type SlicedFrameIO interface {
-	ReadFrameInto(conn net.Conn, timeout time.Duration, buffer []byte, context FrameContext) ([]byte, error)
-}
-
-func (RealFrameIO) ReadFrameInto(conn net.Conn, timeout time.Duration, buffer []byte, _ FrameContext) ([]byte, error) {
-	return ReadFrameInto(conn, timeout, buffer)
-}

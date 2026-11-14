@@ -87,7 +87,7 @@ frpc/
 - `config_push_validation.go`
 - `remote_error.go`
 
-共享协议、流控和传输层复用 `frps/pkg/protocol`、`frps/pkg/streamflow` 与 `frps/pkg/transport`。
+共享协议、流控、传输和数据面读缓冲复用 `frps/pkg/protocol`、`frps/pkg/streamflow`、`frps/pkg/transport` 与 `frps/pkg/framebuf`。
 
 ## 5. 当前运行方式
 

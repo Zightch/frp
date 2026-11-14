@@ -9,9 +9,11 @@ import (
 	"testing"
 	"time"
 
+	"github.com/zightch/frp/frps/pkg/framebuf"
 	"github.com/zightch/frp/frps/pkg/protocol"
 	"github.com/zightch/frp/frps/pkg/ratepolicy"
 	"github.com/zightch/frp/frps/pkg/tap"
+	"github.com/zightch/frp/frps/pkg/transport"
 )
 
 func TestRelayPublicToMuxWritesFramedPayload(t *testing.T) {
@@ -172,7 +174,7 @@ func TestMuxPausesWhenInboundReachesWatermark(t *testing.T) {
 
 func TestMuxIgnoresFramesForClosedStream(t *testing.T) {
 	mux := newWorkConnMux(nil, func(protocol.Frame) error { return nil })
-	buffer := make([]byte, protocol.MaxDataBodyLen)
+	release := func() {}
 
 	// 流刚结束时对端仍可能有在途帧，这类帧应被忽略而不是打掉连接。
 	for _, frameType := range []protocol.Type{
@@ -181,7 +183,7 @@ func TestMuxIgnoresFramesForClosedStream(t *testing.T) {
 		protocol.TypeStreamPause,
 		protocol.TypeStreamResume,
 	} {
-		owned, err := mux.dispatch(protocol.Frame{Type: frameType, StreamID: 9, Body: []byte("x")}, buffer)
+		owned, err := mux.dispatch(protocol.Frame{Type: frameType, StreamID: 9, Body: []byte("x")}, release)
 		if err != nil {
 			t.Fatalf("%s for unknown stream should be ignored, got %v", frameType, err)
 		}
@@ -196,10 +198,46 @@ func TestMuxRejectsEmptyDataBody(t *testing.T) {
 	if _, err := mux.register(7, 1); err != nil {
 		t.Fatalf("register stream: %v", err)
 	}
-	buffer := make([]byte, protocol.MaxDataBodyLen)
-	if _, err := mux.dispatch(protocol.Frame{Type: protocol.TypeStreamData, StreamID: 7}, buffer); err == nil {
+	if _, err := mux.dispatch(protocol.Frame{Type: protocol.TypeStreamData, StreamID: 7}, func() {}); err == nil {
 		t.Fatal("expected error for empty stream.data body")
 	}
+}
+
+func TestMuxStreamDataKeepsFrameSizedBuffer(t *testing.T) {
+	server, peer := net.Pipe()
+	defer server.Close()
+	defer peer.Close()
+
+	mux := newWorkConnMux(nil, func(protocol.Frame) error { return nil })
+	t.Cleanup(func() { mux.closeWithError(nil) })
+
+	stream, err := mux.register(7, 1)
+	if err != nil {
+		t.Fatalf("register stream: %v", err)
+	}
+	go mux.start(func() ([]byte, func(), error) {
+		return framebuf.ReadFrameOwned(server, 0)
+	})
+
+	body := []byte("tiny")
+	wire, err := protocol.Frame{Type: protocol.TypeStreamData, StreamID: 7, Body: body}.MarshalBinary()
+	if err != nil {
+		t.Fatalf("marshal frame: %v", err)
+	}
+	go func() { _ = transport.WriteFrame(peer, wire, time.Second) }()
+
+	chunk, release, err := stream.inbound.ReadOwned()
+	if err != nil {
+		t.Fatalf("read inbound: %v", err)
+	}
+	if string(chunk) != string(body) {
+		t.Fatalf("unexpected payload: %q", chunk)
+	}
+	// 小帧不得在流缓冲里背着一块整帧长缓冲，否则水位按 payload 计数会放大占用。
+	if classCap := cap(chunk); classCap >= 1024 {
+		t.Fatalf("stream data kept a %d-byte buffer", classCap)
+	}
+	release()
 }
 
 func TestPoolPicksLeastLoadedConn(t *testing.T) {

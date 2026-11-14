@@ -31,15 +31,6 @@ func ServerContext(conn net.Conn, session SessionContext) Context {
 	}
 }
 
-// ReadFrameInto 优先把帧读进调用方缓冲，避免为整帧分配新内存。
-// 返回的字节切片引用 buffer，处理完这一帧后才能复用 buffer。
-func ReadFrameInto(frames transport.FrameIO, conn net.Conn, timeout time.Duration, buffer []byte, context Context) ([]byte, error) {
-	if sliced, ok := frames.(transport.SlicedFrameIO); ok {
-		return sliced.ReadFrameInto(conn, timeout, buffer, context)
-	}
-	return frames.ReadFrame(conn, timeout, context)
-}
-
 func ReadFrame(frames transport.FrameIO, conn net.Conn, timeout time.Duration, context Context) (protocol.Frame, error) {
 	frameBytes, err := frames.ReadFrame(conn, timeout, context)
 	if err != nil {

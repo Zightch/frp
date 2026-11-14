@@ -11,6 +11,7 @@ import (
 	"time"
 
 	appconfig "github.com/zightch/frp/frpc/internal/config"
+	"github.com/zightch/frp/frps/pkg/framebuf"
 	"github.com/zightch/frp/frps/pkg/observe"
 	"github.com/zightch/frp/frps/pkg/protocol"
 	"github.com/zightch/frp/frps/pkg/transport"
@@ -250,12 +251,10 @@ func (c *Client) writeMessageWithState(conn net.Conn, state *sessionState, write
 	return c.frameIO.WriteFrame(conn, frameBytes, c.readTimeout, c.frameContext(conn, state))
 }
 
-// readWorkFrameInto 把一帧读进调用方缓冲，避免整帧分配。
-func (c *Client) readWorkFrameInto(conn net.Conn, state *sessionState, buffer []byte) ([]byte, error) {
-	if sliced, ok := c.frameIO.(transport.SlicedFrameIO); ok {
-		return sliced.ReadFrameInto(conn, 0, buffer, c.frameContext(conn, state))
-	}
-	return c.frameIO.ReadFrame(conn, 0, c.frameContext(conn, state))
+// readWorkFrameOwned 读入一帧，缓冲按业务 body 档位取用。
+// 调用方处理完这一帧后必须调用 release。
+func (c *Client) readWorkFrameOwned(conn net.Conn, state *sessionState) ([]byte, func(), error) {
+	return framebuf.ReadFrameFrom(c.frameIO, conn, 0, c.frameContext(conn, state))
 }
 
 // writeWorkFrame 写数据面帧：不设单帧写超时，并避免整帧复制。

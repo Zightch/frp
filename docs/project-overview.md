@@ -152,7 +152,7 @@ External clients
 │   ├── internal/storage/
 │   ├── internal/system/
 │   ├── internal/tlscerts/
-│   ├── pkg/                  # protocol / streamflow / transport / ratepolicy / observe / tap / testsupport
+│   ├── pkg/                  # protocol / streamflow / transport / framebuf / ratepolicy / observe / tap / testsupport
 │   ├── webui/
 │   └── data/                 # 本地运行数据（不入库）
 ├── frpc/
