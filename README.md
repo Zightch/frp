@@ -83,7 +83,7 @@ WebUI 是这个项目面向管理员的主要入口。
 
 ## 构建与打包
 
-仓库根目录已经提供 `Makefile`，可以直接构建：
+仓库根目录提供 `Makefile`，在 cmd、PowerShell 5/7、Git Bash 和 WSL 下用法一致：
 
 ```powershell
 make init
@@ -94,15 +94,19 @@ make package
 可选变量：
 
 - `PLATFORM=windows|linux`
-- `ARCH=amd64|arm_hf|arm64`
+- `ARCH=amd64|arm64|arm_hf|arm`
+
+支持的组合固定为 `windows/amd64`、`linux/amd64`、`linux/arm64`、`linux/arm_hf`、`linux/arm`，其它组合直接报错。`linux/arm_hf` 对应 `GOARCH=arm GOARM=7`，`linux/arm` 对应 `GOARCH=arm GOARM=5`。
 
 默认规则：
 
 - `make` / `make all` 只构建，产物输出到 `build/frp-<PLATFORM>-<ARCH>/`
-- `make package` 会额外生成归档，Windows 为 `.zip`，其他平台为 `.tar.gz`
-- `.tar.gz` 内的目录、`frpc`、`frps` 权限固定为 `755`，其他普通文件固定为 `644`，不受构建主机权限影响
-- `PLATFORM` 不传时默认当前本机平台
-- `ARCH` 不传时按平台默认值：Windows 为 `amd64`，Linux 为 `amd64`；Linux 还可选 `arm_hf`、`arm64`
+- `make package` 额外生成归档，Windows 为 `.zip`，其他平台为 `.tar.gz`
+- 归档由 `scripts/package/main.go` 生成，不依赖构建主机的 `zip`、`tar`、`xcopy` 或 `Compress-Archive`
+- 归档内只有 `frps`、`frpc` 是 `755`，目录 `755`，其他文件 `644`；Windows 解压工具通常忽略权限位
+- `PLATFORM` 不传时取 `go env GOHOSTOS`
+- `ARCH` 不传时取 `go env GOARCH`；`GOARCH=arm` 时按 `GOARM` 选 `arm_hf`（7）或 `arm`（非 7）
+- `make clean` 只清理当前目标，`make distclean` 清空 `build/`
 
 ## 版本号
 
