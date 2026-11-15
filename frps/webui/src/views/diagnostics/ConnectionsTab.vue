@@ -129,8 +129,8 @@ function connectionDuration(openedAtMs: number): string {
       <div class="summary">
         <span><b>{{ tunnels.length }}</b> 条隧道</span>
         <span><b>{{ allConnections.length }}</b> 个连接</span>
-        <span class="summary-up">↑ {{ formatRate(totalToBackend) }}</span>
-        <span class="summary-down">↓ {{ formatRate(totalToClient) }}</span>
+        <span class="summary-to-backend">送入后端 {{ formatRate(totalToBackend) }}</span>
+        <span class="summary-to-client">送回客户端 {{ formatRate(totalToClient) }}</span>
       </div>
     </div>
 
@@ -147,7 +147,7 @@ function connectionDuration(openedAtMs: number): string {
             <span class="tunnel-name">全部隧道</span>
             <span class="tunnel-count">{{ allConnections.length }}</span>
           </span>
-          <span class="tunnel-meta">↑ {{ formatRate(totalToBackend) }} · ↓ {{ formatRate(totalToClient) }}</span>
+          <span class="tunnel-meta">送入 {{ formatRate(totalToBackend) }} · 送回 {{ formatRate(totalToClient) }}</span>
         </button>
 
         <button
@@ -165,7 +165,7 @@ function connectionDuration(openedAtMs: number): string {
             {{ tunnel.protocol }} · {{ formatPortSpan(tunnel.remote_start, tunnel.remote_end) }}
           </span>
           <span class="tunnel-meta">
-            ↑ {{ formatRate(tunnel.to_backend_bps) }} · ↓ {{ formatRate(tunnel.to_client_bps) }}
+            送入 {{ formatRate(tunnel.to_backend_bps) }} · 送回 {{ formatRate(tunnel.to_client_bps) }}
           </span>
         </button>
 
@@ -207,11 +207,11 @@ function connectionDuration(openedAtMs: number): string {
           <el-table-column label="已持续" width="100" align="right">
             <template #default="{ row }">{{ connectionDuration(row.opened_at_ms) }}</template>
           </el-table-column>
-          <el-table-column label="上行 / 下行" min-width="150" align="right">
+          <el-table-column label="送入后端 / 送回客户端" min-width="170" align="right">
             <template #default="{ row }">
               <span class="rate-cell">
-                <span>↑ {{ formatRate(row.to_backend_bps) }}</span>
-                <span>↓ {{ formatRate(row.to_client_bps) }}</span>
+                <span>送入 {{ formatRate(row.to_backend_bps) }}</span>
+                <span>送回 {{ formatRate(row.to_client_bps) }}</span>
               </span>
             </template>
           </el-table-column>
@@ -247,7 +247,7 @@ function connectionDuration(openedAtMs: number): string {
               <span>{{ connectionDuration(connection.opened_at_ms) }}</span>
             </div>
             <div class="mobile-card-row">
-              <span class="mobile-card-label">上行 / 下行</span>
+              <span class="mobile-card-label">送入后端 / 送回客户端</span>
               <span>{{ formatRate(connection.to_backend_bps) }} / {{ formatRate(connection.to_client_bps) }}</span>
             </div>
             <div class="mobile-card-actions">
@@ -285,14 +285,14 @@ function connectionDuration(openedAtMs: number): string {
         <el-descriptions-item label="已持续">
           {{ connectionDuration(detailConnection.opened_at_ms) }}
         </el-descriptions-item>
-        <el-descriptions-item label="上行 / 下行">
+        <el-descriptions-item label="送入 / 送回速率">
           {{ formatRate(detailConnection.to_backend_bps) }} /
           {{ formatRate(detailConnection.to_client_bps) }}
         </el-descriptions-item>
-        <el-descriptions-item label="送入后端">
+        <el-descriptions-item label="累计送入后端">
           {{ formatBytes(detailConnection.bytes_to_backend) }}
         </el-descriptions-item>
-        <el-descriptions-item label="送回客户端">
+        <el-descriptions-item label="累计送回客户端">
           {{ formatBytes(detailConnection.bytes_to_client) }}
         </el-descriptions-item>
       </el-descriptions>
@@ -336,10 +336,10 @@ function connectionDuration(openedAtMs: number): string {
   color: var(--el-text-color-primary);
   font-weight: 600;
 }
-.summary-up {
+.summary-to-backend {
   color: var(--el-color-primary);
 }
-.summary-down {
+.summary-to-client {
   color: var(--el-color-success);
 }
 .workspace {

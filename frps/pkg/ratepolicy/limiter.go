@@ -41,6 +41,14 @@ type bucketWaiter struct {
 	notify  chan struct{}
 }
 
+// LimiterSpec 描述一条隧道的限速参数。
+//
+// 方向口径全项目统一，定义见 docs/frps/design/rate-policy.md §10：
+//   - Downlink：公网客户端 -> frps -> frpc -> 本地服务
+//   - Uplink：本地服务 -> frpc -> frps -> 公网客户端
+//
+// 注意：运行诊断页不使用“上行 / 下行”字样，统一显示为
+// “送入后端”（对应 Downlink）和“送回客户端”（对应 Uplink）。
 type LimiterSpec struct {
 	Mode     Mode
 	PolicyID uint32
@@ -49,6 +57,7 @@ type LimiterSpec struct {
 	Uplink   BucketConfig
 }
 
+// TunnelLimiters 是一条隧道两个方向各自持有的限速器，方向含义同 LimiterSpec。
 type TunnelLimiters struct {
 	Downlink Limiter
 	Uplink   Limiter

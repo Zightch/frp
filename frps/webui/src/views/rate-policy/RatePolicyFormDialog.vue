@@ -133,6 +133,10 @@ async function handleSubmit() {
         </el-select>
       </el-form-item>
 
+      <p class="rate-direction-hint">
+        下行 = 公网客户端 → 本地服务；上行 = 本地服务 → 公网客户端。
+      </p>
+
       <el-divider content-position="left">下行速率</el-divider>
       <el-form-item prop="downlink_value">
         <div class="rate-input-group">
@@ -190,6 +194,13 @@ async function handleSubmit() {
 
 .full-width {
   width: 100%;
+}
+
+.rate-direction-hint {
+  margin: 0 0 var(--el-component-size-small, 8px);
+  color: var(--el-text-color-secondary);
+  font-size: 12px;
+  line-height: 1.5;
 }
 
 .rate-input-group {

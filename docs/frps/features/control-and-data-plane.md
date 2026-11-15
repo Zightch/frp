@@ -112,6 +112,7 @@ frps -> start listeners
 - UDP 按每个数据报的 payload 长度累加。
 - 计数器挂在运行时 `Stream` / `UDPSession` 上，只被诊断面读取。
 - 诊断面每秒读取一次运行时连接快照，用相邻两次计数差算出每条连接、每条隧道和每个分组的吞吐。
+- 诊断面不使用“上行 / 下行”字样：`to_backend`（客户端到后端）显示为“送入后端”，`to_client`（后端到客户端）显示为“送回客户端”。这两个方向与限速策略的 `downlink` / `uplink` 一一对应，定义见 `docs/frps/design/rate-policy.md` §10。
 
 ## 抓包
 

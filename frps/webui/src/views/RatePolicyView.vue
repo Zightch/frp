@@ -370,11 +370,11 @@ async function handleUnbindTunnel(tunnel: TunnelBinding) {
                 </span>
               </span>
               <span class="policy-info-item">
-                <span class="policy-info-label">下行</span>
+                <span class="policy-info-label" title="公网客户端 → 本地服务">下行</span>
                 <span class="policy-info-value">{{ formatRate(selectedPolicy.downlink_value, selectedPolicy.downlink_unit) }}</span>
               </span>
               <span class="policy-info-item">
-                <span class="policy-info-label">上行</span>
+                <span class="policy-info-label" title="本地服务 → 公网客户端">上行</span>
                 <span class="policy-info-value">{{ formatRate(selectedPolicy.uplink_value, selectedPolicy.uplink_unit) }}</span>
               </span>
               <span class="policy-info-item">

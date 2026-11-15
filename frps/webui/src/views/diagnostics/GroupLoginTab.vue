@@ -38,10 +38,10 @@ function loginDuration(group: DiagnosticsGroup): string {
       <el-table-column prop="remote_addr" label="客户端地址" min-width="160" />
       <el-table-column prop="tunnel_count" label="隧道数" width="90" align="right" />
       <el-table-column prop="connection_count" label="连接数" width="90" align="right" />
-      <el-table-column label="上行" width="120" align="right">
+      <el-table-column label="送入后端" width="130" align="right">
         <template #default="{ row }">{{ formatRate(row.to_backend_bps) }}</template>
       </el-table-column>
-      <el-table-column label="下行" width="120" align="right">
+      <el-table-column label="送回客户端" width="130" align="right">
         <template #default="{ row }">{{ formatRate(row.to_client_bps) }}</template>
       </el-table-column>
     </el-table>
@@ -67,7 +67,7 @@ function loginDuration(group: DiagnosticsGroup): string {
           <span>{{ group.tunnel_count }} / {{ group.connection_count }}</span>
         </div>
         <div class="group-card-row">
-          <span class="group-card-label">上行 / 下行</span>
+          <span class="group-card-label">送入后端 / 送回客户端</span>
           <span>
             {{ formatRate(group.to_backend_bps) }} / {{ formatRate(group.to_client_bps) }}
           </span>

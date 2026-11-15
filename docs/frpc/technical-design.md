@@ -245,7 +245,7 @@ server.hello -> tcp work pool target
 - 本地读写失败
 - work pool 暂时没有可分配的 work conn
 
-每个活跃本地 stream 保存一个 `net.Conn` 和一个流控状态：上行接收缓冲（跨水位回 `stream.pause` / `stream.resume`）和下行暂停闸门（收到 `stream.pause` 时停读本地连接）。数据面承载体是共享的 work conn，按 `streamId` 区分。
+每个活跃本地 stream 保存一个 `net.Conn` 和一个流控状态：下行接收缓冲（跨水位回 `stream.pause` / `stream.resume`）和上行暂停闸门（收到 `stream.pause` 时停读本地连接）。数据面承载体是共享的 work conn，按 `streamId` 区分。方向口径与 `docs/frps/design/rate-policy.md` §10 一致：下行 = 公网客户端 → 本地服务，上行 = 本地服务 → 公网客户端。
 
 ### 5.1 work pool 补池节流
 

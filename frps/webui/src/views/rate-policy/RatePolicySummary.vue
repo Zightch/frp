@@ -26,11 +26,11 @@ const emit = defineEmits<{
 
     <div class="summary-grid">
       <div class="summary-item">
-        <span>下行速率</span>
+        <span title="公网客户端 → 本地服务">下行速率</span>
         <strong>{{ formatRate(policy.downlink_value, policy.downlink_unit) }}</strong>
       </div>
       <div class="summary-item">
-        <span>上行速率</span>
+        <span title="本地服务 → 公网客户端">上行速率</span>
         <strong>{{ formatRate(policy.uplink_value, policy.uplink_unit) }}</strong>
       </div>
     </div>

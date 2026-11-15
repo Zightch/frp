@@ -96,6 +96,8 @@
 - `downlink = {value, unit}`
 - `uplink = {value, unit}`
 
+方向定义与 `docs/frps/design/rate-policy.md` §10 一致：`downlink` 是公网客户端到本地服务，`uplink` 是本地服务到公网客户端。
+
 约束固定为：
 
 - `unit` 只允许 `K / M / G`
