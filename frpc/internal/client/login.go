@@ -101,7 +101,6 @@ func (c *Client) login(conn net.Conn, credentials appconfig.Credentials) (net.Co
 		return nil, nil, err
 	}
 	c.markSessionActive()
-	c.reconnect.reset()
 
 	return conn, state, nil
 }

@@ -21,12 +21,14 @@ func main() {
 		key         string
 		tlsEnabled  bool
 		showVersion bool
+		debug       bool
 	)
 
 	flag.StringVar(&server, "server", "", "frps control server address, for example 1.2.3.4:7000")
 	flag.StringVar(&key, "key", "", "proxy group login key, composed as client_id + client_secret")
 	flag.BoolVar(&tlsEnabled, "tls", false, "enable TLS after transport hello for this proxy group")
 	flag.BoolVar(&showVersion, "version", false, "print version and exit")
+	flag.BoolVar(&debug, "debug", false, "print detailed runtime diagnostics")
 	flag.Parse()
 
 	if showVersion {
@@ -44,7 +46,7 @@ func main() {
 		os.Exit(1)
 	}
 
-	logger := newLogger()
+	logger := newLogger(debug)
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt)
 	defer stop()
 
@@ -55,15 +57,19 @@ func main() {
 	}
 }
 
-func newLogger() *slog.Logger {
+func newLogger(debug bool) *slog.Logger {
 	level := slog.LevelInfo
-	switch strings.ToLower(strings.TrimSpace(os.Getenv("FRPC_LOG_LEVEL"))) {
-	case "debug":
+	if debug {
 		level = slog.LevelDebug
-	case "warn":
-		level = slog.LevelWarn
-	case "error":
-		level = slog.LevelError
+	} else {
+		switch strings.ToLower(strings.TrimSpace(os.Getenv("FRPC_LOG_LEVEL"))) {
+		case "debug":
+			level = slog.LevelDebug
+		case "warn":
+			level = slog.LevelWarn
+		case "error":
+			level = slog.LevelError
+		}
 	}
 
 	return slog.New(newCompactHandler(os.Stderr, level))

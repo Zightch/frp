@@ -42,9 +42,8 @@ type groupSlot struct {
 
 // GroupSlotClaim describes the authenticated result of claiming a group slot.
 type GroupSlotClaim struct {
-	Accepted          bool
-	ReplacedSessionID uint64
-	OccupiedEndpoint  string
+	Accepted         bool
+	OccupiedEndpoint string
 }
 
 // Supervisor owns session agents, runtime handles, group slots, and cancellation.
@@ -308,6 +307,11 @@ func (s *Supervisor) ReserveGroupSlotWithRemoteEndpoint(groupID int64, sessionID
 
 // ClaimAuthenticatedGroupSlot atomically accepts a free slot or replaces a stale
 // session authenticated with the same client identity.
+// ClaimAuthenticatedGroupSlot 为一次成功认证的登录认领分组槽位。
+//
+// 槽位被占用就拒绝，不区分 client_id：每个分组同时只允许一条在线会话，
+// 第二条登录（包括同一个 client_id 的重连）一律回 1107。旧会话退出时
+// ReleaseGroupSlot 会释放槽位，重连才有位置。
 func (s *Supervisor) ClaimAuthenticatedGroupSlot(groupID int64, sessionID uint64, clientID [16]byte, remoteEndpoint string) GroupSlotClaim {
 	if s == nil || groupID <= 0 || sessionID == 0 {
 		return GroupSlotClaim{}
@@ -315,8 +319,7 @@ func (s *Supervisor) ClaimAuthenticatedGroupSlot(groupID int64, sessionID uint64
 
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	occupied, ok := s.groupSlots[groupID]
-	if ok && occupied.clientID != clientID {
+	if occupied, ok := s.groupSlots[groupID]; ok {
 		return GroupSlotClaim{OccupiedEndpoint: occupied.remoteEndpoint}
 	}
 	s.groupSlots[groupID] = groupSlot{
@@ -324,11 +327,7 @@ func (s *Supervisor) ClaimAuthenticatedGroupSlot(groupID int64, sessionID uint64
 		clientID:       clientID,
 		remoteEndpoint: remoteEndpoint,
 	}
-	claim := GroupSlotClaim{Accepted: true}
-	if ok {
-		claim.ReplacedSessionID = occupied.sessionID
-	}
-	return claim
+	return GroupSlotClaim{Accepted: true}
 }
 
 func (s *Supervisor) ReleaseGroupSlot(groupID int64, sessionID uint64) {

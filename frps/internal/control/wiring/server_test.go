@@ -1434,7 +1434,7 @@ func TestServerRejectsInvalidToken(t *testing.T) {
 	}
 }
 
-func TestServerSameClientReconnectReplacesStaleSession(t *testing.T) {
+func TestServerSameClientLoginRejectedWhileOnline(t *testing.T) {
 	var tokenID [16]byte
 	copy(tokenID[:], []byte("token-id-1234567"))
 
@@ -1540,35 +1540,33 @@ func TestServerSameClientReconnectReplacesStaleSession(t *testing.T) {
 		Body:      authFinishBody,
 	})
 
-	helloFrame := readMessage(t, secondClientConn)
-	if helloFrame.Type != protocol.TypeServerHello || helloFrame.RequestID != 3 {
-		t.Fatalf("unexpected reconnect login frame: %#v", helloFrame)
+	errorFrame := readMessage(t, secondClientConn)
+	if errorFrame.Type != protocol.TypeError {
+		t.Fatalf("expected error frame for duplicate login, got %s", errorFrame.Type.String())
 	}
-	hello, err := protocol.UnmarshalServerHello(helloFrame.Body)
+	errorBody, err := protocol.UnmarshalErrorBody(errorFrame.Body)
 	if err != nil {
-		t.Fatalf("unmarshal server hello: %v", err)
+		t.Fatalf("unmarshal error body: %v", err)
 	}
-	configFrame := readMessage(t, secondClientConn)
-	if configFrame.Type != protocol.TypeConfigPush {
-		t.Fatalf("expected replacement config.push, got %#v", configFrame)
+	if errorBody.ErrorCode != protocol.ErrorCodeAuthClientLimitReached {
+		t.Fatalf("unexpected error code: %d", errorBody.ErrorCode)
 	}
 
+	// 第一条会话必须保持在线：同 client_id 的第二条登录不抢占槽位。
 	select {
 	case <-firstDone:
-	case <-time.After(2 * time.Second):
-		t.Fatal("stale first session did not exit after authenticated reconnect")
+		t.Fatal("first session exited after duplicate login")
+	case <-time.After(100 * time.Millisecond):
 	}
-	state := server.ObserveState()
-	if got := state.GroupSlots[1]; got != hello.SessionID {
-		t.Fatalf("expected replacement session to own group slot: got=%d want=%d", got, hello.SessionID)
+	if got := server.ObserveState().GroupSlots[1]; got == 0 {
+		t.Fatal("group slot was released by duplicate login")
 	}
-	assertSessionHeartbeatStillWorks(t, secondClientConn)
 
 	_ = secondClientConn.Close()
 	select {
 	case <-secondDone:
 	case <-time.After(2 * time.Second):
-		t.Fatal("replacement server connection did not exit")
+		t.Fatal("rejected server connection did not exit")
 	}
 
 	_ = firstConn.Close()

@@ -35,7 +35,6 @@ type Client struct {
 	frameIO        transport.FrameIO
 	buildTLSConfig func(string) (*tls.Config, error)
 
-	reconnect reconnectBackoff
 	// reconnectSleep is overridable in tests; nil uses a real timer.
 	reconnectSleep func(context.Context, time.Duration) bool
 
@@ -82,10 +81,9 @@ func (c *Client) Run(ctx context.Context) error {
 			return nil
 		}
 
-		wait, class := c.reconnect.next(err)
-		c.noteReconnect()
-		c.logReconnectAttempt(attempt, class, wait, err)
-		if !c.waitReconnect(ctx, wait) {
+		// 每次失败后起一个 5s 的一次性定时器：不累积退避，也不并发重试。
+		c.noteReconnect(attempt, reconnectDelay, err)
+		if !c.waitReconnect(ctx, reconnectDelay) {
 			return nil
 		}
 	}

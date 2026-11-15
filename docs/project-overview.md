@@ -17,7 +17,7 @@
 - `proxy_group` 登录 `key` 固定为 `32` 位小写 hex `client_id` 加 `64` 位小写 hex `client_secret`。
 - `frpc` 登录采用无条件 challenge + HMAC-SHA512 proof；challenge 阶段不查数据库，失败统一返回 `1110 auth_failed` 并在返回前随机延迟。
 - 一个 `proxy_group` 固定只允许 `1` 个在线 `frpc`。
-- 相同 `client_id` 的 `frpc` 重连会接管尚未完成掉线清理的旧 session；同 `proxy_group` 中不同 `client_id` 的后登录者会收到 `1107 auth_client_limit_reached`，`frpc` 按冲突退避重试，不退出进程。
+- 同一 `proxy_group` 同时只允许一条在线会话；槽位被占用时后登录者一律收到 `1107 auth_client_limit_reached`（相同 `client_id` 也不例外），`frpc` 按冲突退避重试，不退出进程。
 - 登录成功后由 `frps` 下发首次 `config.push`，`frpc` 回 `config.ack`。
 - `server.hello` 当前会同时下发 `tcp work pool` 参数和会话级 `work secret`。
 - `frpc` 登录成功后会预热固定数量的 idle `tcp work connection`。
@@ -125,7 +125,7 @@ External clients
 - 同一条 `tcp work connection` 按 `streamId` 并发承载多条流；流结束时只释放该流槽位，连接继续服务其他流。
 - TCP/UDP 范围映射都按相同偏移规则计算目标本地端口。
 - `frpc` 不做本地 UDP idle timer，只接受 `frps` 的 `udp.close`。
-- `frpc` 普通断线从 `1s` 起按倍数退避，上限 `60s`，带 jitter；冲突 `30s` 到 `60s`，证书 / 协议 / 终态远端错误 `5min`。同一轮只输出一次“重连 frps 中...”，每次 attempt 另有一条带等待时长的日志。
+- `frpc` 断线后固定 `5s` 重试，不做指数退避：每次失败起一个一次性定时器，成功即结束。一次断线只输出一行「重连 frps 中...」，后续 attempt 只在 `--debug` 下可见。
 - ACL、限速、抓包等权威治理能力默认收敛在 `frps`；`frpc` 只保留转发执行所需最小状态。
 
 ## 5. 当前仓库结构

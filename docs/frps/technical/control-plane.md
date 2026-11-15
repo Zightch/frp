@@ -155,8 +155,8 @@ frps -> start listeners
 8. 统一失败路径先随机等待 `[auth_fail_delay_min, auth_fail_delay_max]`，再返回 `1110 auth_failed`
 9. proof 正确后判断分组禁用（`1103`）
 10. 以 `group_id + client_id + session_id` 认领单 `proxy_group` 单客户端槽位
-11. 如果槽位属于相同 `client_id`，则原子切换到新 session 并关闭旧 session
-12. 如果槽位属于不同 `client_id`，则返回 `1107 auth_client_limit_reached`，错误消息尽量携带当前在线 `frpc` 的 `ip:port`，并立即结束登录
+11. 该分组的槽位已被占用时返回 `1107 auth_client_limit_reached`，错误消息尽量携带当前在线 `frpc` 的 `ip:port`，并立即结束登录；不区分 `client_id`
+12. 旧会话退出时释放本组槽位，之后的新登录才能认领；不同 `proxy_group` 的槽位互相独立
 13. 返回 `server.hello` 并下发首次 `config.push`
 
 ## 运行态巡检与重试

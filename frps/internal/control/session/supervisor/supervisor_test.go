@@ -142,30 +142,36 @@ func TestSupervisorReserveGroupSlotWithRemoteEndpoint(t *testing.T) {
 	}
 }
 
-func TestSupervisorAuthenticatedReconnectReplacesOnlySameClient(t *testing.T) {
+func TestSupervisorAuthenticatedLoginRejectsOccupiedSlot(t *testing.T) {
 	s := New(controlsession.NoopExecutor{})
 	defer s.Shutdown()
 
 	firstClientID := [16]byte{1}
 	secondClientID := [16]byte{2}
 	first := s.ClaimAuthenticatedGroupSlot(1, 11, firstClientID, "203.0.113.10:7000")
-	if !first.Accepted || first.ReplacedSessionID != 0 {
+	if !first.Accepted {
 		t.Fatalf("unexpected first claim: %#v", first)
 	}
-	reconnect := s.ClaimAuthenticatedGroupSlot(1, 12, firstClientID, "203.0.113.10:7001")
-	if !reconnect.Accepted || reconnect.ReplacedSessionID != 11 {
-		t.Fatalf("unexpected reconnect claim: %#v", reconnect)
-	}
 
-	// Delayed cleanup from the replaced session must not clear the new slot.
-	s.ReleaseGroupSlot(1, 11)
-	if got := s.Snapshot(nil).GroupSlots[1]; got != 12 {
-		t.Fatalf("stale release removed replacement slot: %#v", s.Snapshot(nil).GroupSlots)
+	// 同 client_id 的第二条登录同样拒绝：槽位只属于已在线的那条会话。
+	sameClient := s.ClaimAuthenticatedGroupSlot(1, 12, firstClientID, "203.0.113.10:7001")
+	if sameClient.Accepted || sameClient.OccupiedEndpoint != "203.0.113.10:7000" {
+		t.Fatalf("unexpected same-client claim: %#v", sameClient)
 	}
 
 	conflict := s.ClaimAuthenticatedGroupSlot(1, 13, secondClientID, "203.0.113.11:7000")
-	if conflict.Accepted || conflict.OccupiedEndpoint != "203.0.113.10:7001" {
+	if conflict.Accepted || conflict.OccupiedEndpoint != "203.0.113.10:7000" {
 		t.Fatalf("unexpected different-client claim: %#v", conflict)
+	}
+
+	// 旧会话退出释放槽位之后，新连接才能登录。
+	s.ReleaseGroupSlot(1, 11)
+	if got := s.Snapshot(nil).GroupSlots[1]; got != 0 {
+		t.Fatalf("expected released slot to be empty, got %#v", s.Snapshot(nil).GroupSlots)
+	}
+	after := s.ClaimAuthenticatedGroupSlot(1, 12, firstClientID, "203.0.113.10:7001")
+	if !after.Accepted {
+		t.Fatalf("unexpected claim after release: %#v", after)
 	}
 }
 

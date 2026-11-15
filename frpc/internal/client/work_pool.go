@@ -93,14 +93,14 @@ func (c *Client) openAndServeTCPWorkConn(ctx context.Context, state *sessionStat
 	conn, err := c.openTCPWorkConn(ctx, state)
 	if err != nil {
 		if ctx.Err() == nil {
-			c.noteWorkPoolFailure(health, err)
+			c.noteWorkPoolFailure(state, health, "dial", err)
 		}
 		return
 	}
 	if err := state.registerTCPWorkConn(conn); err != nil {
 		_ = conn.Close()
 		if ctx.Err() == nil {
-			c.noteWorkPoolFailure(health, err)
+			c.noteWorkPoolFailure(state, health, "register", err)
 		}
 		return
 	}
@@ -124,16 +124,16 @@ func (c *Client) serveTCPWorkConn(ctx context.Context, state *sessionState, conn
 	if ctx.Err() != nil {
 		return
 	}
-	c.noteWorkPoolFailure(health, err)
+	c.noteWorkPoolFailure(state, health, "serve", err)
 	c.notifyTCPWorkPoolWake(ctx, state.removeTCPWorkConn(conn), wakeCh)
 }
 
-func (c *Client) noteWorkPoolFailure(health *workPoolHealth, err error) {
+func (c *Client) noteWorkPoolFailure(state *sessionState, health *workPoolHealth, stage string, err error) {
 	failures, delay, stepped := health.recordFailure(err)
 	if !stepped {
 		return
 	}
-	c.logWorkPoolBackoff(failures, delay, err)
+	c.logWorkPoolBackoff(state, stage, failures, delay, err)
 }
 
 func (c *Client) notifyTCPWorkPoolWake(ctx context.Context, removed bool, wakeCh chan struct{}) {

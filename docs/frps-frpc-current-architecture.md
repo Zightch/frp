@@ -162,7 +162,7 @@ flowchart TB
 
 - `cmd/frpc/main.go`：接收 `--server`、`--key`、`--tls` 和 `--version`，日志级别通过 `FRPC_LOG_LEVEL` 控制。
 - `internal/config`：校验 server 地址，按固定长度解析 `key` 为 `client_id` 和 `client_secret`。
-- `internal/client.Client`：连接 `frps`、登录、按失败类别退避重连（普通失败 `1s` 到 `60s`，冲突 `30s` 到 `60s`，证书 / 协议 / 终态远端错误 `5min`），启动读循环和心跳循环；`ObserveState()` 返回 `pkg/observe` 观测态。
+- `internal/client.Client`：连接 `frps`、登录、失败后固定 `5s` 重试（一次性定时器，不退避），启动读循环和心跳循环；`ObserveState()` 返回 `pkg/observe` 观测态。
 - `sessionState`：保存配置快照、活跃本地 TCP / UDP 运行态、心跳间隔、已确认配置版本、恢复模式和写锁。
 - `targets.go`：统一 tunnel 查找、本地 target 解析和 range 端口换算。
 - `work_conn.go` / `work_pool.go` / `tcp_work_pool.go`：承接 `tcp work connection` 的建连、注册和池化。
@@ -214,9 +214,10 @@ sequenceDiagram
 - `transport.client_hello` 必须在 `auth.begin` 前到达；服务端只记录 `client_id`，此阶段不查分组、不升级 TLS。
 - challenge 阶段不查数据库；token 无效、分组不存在和 proof 错误统一返回 `1110 auth_failed`，并在 `auth_fail_delay_min_ms .. auth_fail_delay_max_ms` 间随机延迟。
 - 控制端口 TLS 由全局 `frpc_tls` 入口证书决定，握手发生在首帧之前；`frpc --tls` 与服务端状态不一致时在传输层直接失败。
-- `frps` 内存中的 `groupSlots` 固定表示每个 `proxy_group` 只有一个已登录客户端槽位；相同 `client_id` 认证后的重连会原子接管残留 session，不同 `client_id` 才收到 `1107 auth_client_limit_reached`。
-- `ClaimAuthenticatedGroupSlot` 先于 `AttachSession`，`AttachSession` 只接受已持有槽位的 session；这是替换陈旧 session 的唯一路径。
+- `frps` 内存中的 `groupSlots` 固定表示每个 `proxy_group` 只有一个已登录客户端槽位；槽位被占用时第二条登录一律收到 `1107 auth_client_limit_reached`，相同 `client_id` 也不例外。
+- `ClaimAuthenticatedGroupSlot` 先于 `AttachSession`，`AttachSession` 只接受已持有槽位的 session；旧会话退出时 `ReleaseGroupSlot` 释放槽位，之后重连才能登录。
 - 该拒绝错误当前会尽量携带当前在线 `frpc` 的 `ip:port`，便于直接定位占用者。
+- 槽位判定只发生在 proof 校验通过之后：key 错误一律按 `1110 auth_failed` 拒绝，不会进入槽位检查，因此也无法用错误 key 探测某个分组是否在线。
 - 管理面命中运行态字段且 `proxy_group` 在线时，会复用现有 `config.push / config.ack` 主动推进整组热重载。
 - 数据库当前只承担持久化配置层；`LoadGroupRuntime` 会在登录时把 `proxy_groups` / `tunnels` / 限速绑定投影成 `GroupRuntime` / `ConfigSnapshot`，之后 `frps` / `frpc` 只消费内存快照。
 

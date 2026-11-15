@@ -142,7 +142,7 @@ func TestClientRunSession(t *testing.T) {
 	}
 }
 
-func TestClientRunWaitsAfterTerminalRemoteError(t *testing.T) {
+func TestClientRunRetriesWithFixedDelay(t *testing.T) {
 	credentials := testCredentials(t)
 	logBuffer := &bytes.Buffer{}
 	client := New(
@@ -203,11 +203,11 @@ func TestClientRunWaitsAfterTerminalRemoteError(t *testing.T) {
 	if dialCount != 1 {
 		t.Fatalf("expected one dial attempt, got %d", dialCount)
 	}
-	if wait < 30*time.Second || wait > 60*time.Second {
-		t.Fatalf("expected conflict backoff in [30s, 60s], got %s", wait)
+	if wait != reconnectDelay {
+		t.Fatalf("expected fixed reconnect delay %s, got %s", reconnectDelay, wait)
 	}
-	if !strings.Contains(logBuffer.String(), "重连 frps 第1次") {
-		t.Fatalf("expected reconnect attempt log, got %q", logBuffer.String())
+	if !strings.Contains(logBuffer.String(), "重连 frps 中...") {
+		t.Fatalf("expected one reconnect log, got %q", logBuffer.String())
 	}
 
 	select {

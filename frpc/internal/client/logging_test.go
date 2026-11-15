@@ -2,6 +2,7 @@ package client
 
 import (
 	"bytes"
+	"io"
 	"log/slog"
 	"strings"
 	"testing"
@@ -11,24 +12,39 @@ import (
 
 func TestNoteReconnectLogsOnlyOncePerReconnectCycle(t *testing.T) {
 	buffer := &bytes.Buffer{}
-	logger := slog.New(slog.NewTextHandler(buffer, &slog.HandlerOptions{Level: slog.LevelDebug}))
+	logger := slog.New(slog.NewTextHandler(buffer, &slog.HandlerOptions{Level: slog.LevelInfo}))
 	client := New(testConfig(), logger, "test-client")
 
-	client.noteReconnect()
-	client.noteReconnect()
+	client.noteReconnect(1, reconnectDelay, io.EOF)
+	client.noteReconnect(2, reconnectDelay, io.EOF)
+	client.noteReconnect(3, reconnectDelay, io.EOF)
 
 	got := buffer.String()
 	if strings.Count(got, "重连 frps 中...") != 1 {
 		t.Fatalf("expected one reconnect log, got %q", got)
 	}
-	if strings.Contains(got, "重连失败") {
-		t.Fatalf("did not expect reconnect failure logs, got %q", got)
+	if strings.Contains(got, "第2次") || strings.Contains(got, "等待=") || strings.Contains(got, "error=") {
+		t.Fatalf("expected attempt details to stay silent at info level, got %q", got)
 	}
 
 	client.markSessionActive()
-	client.noteReconnect()
+	client.noteReconnect(4, reconnectDelay, io.EOF)
 	if strings.Count(buffer.String(), "重连 frps 中...") != 2 {
 		t.Fatalf("expected reconnect cycle to log again after recovery, got %q", buffer.String())
+	}
+}
+
+func TestNoteReconnectLogsAttemptDetailsAtDebug(t *testing.T) {
+	buffer := &bytes.Buffer{}
+	logger := slog.New(slog.NewTextHandler(buffer, &slog.HandlerOptions{Level: slog.LevelDebug}))
+	client := New(testConfig(), logger, "test-client")
+
+	client.noteReconnect(1, reconnectDelay, io.EOF)
+	client.noteReconnect(2, reconnectDelay, io.EOF)
+
+	got := buffer.String()
+	if !strings.Contains(got, "重连 frps 第2次") {
+		t.Fatalf("expected attempt detail at debug level, got %q", got)
 	}
 }
 

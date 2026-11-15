@@ -85,8 +85,8 @@ python test/e2e_tcp_perf_matrix.py
 
 当前固定语义：
 
-- 相同 `client_id` 重连会接管服务端尚未清理的旧 session
-- 如果同 `proxy_group` 已有不同 `client_id` 的在线 `frpc`，后登录客户端会被 `frps` 直接拒绝
+- 槽位被占用时后登录客户端会被 `frps` 直接拒绝，相同 `client_id` 也不例外
+- 旧会话退出释放槽位后，新的登录才能成功
 - 错误消息会带当前在线 `frpc` 的 `ip:port`
 - 该场景下 `frpc` 按 `30s` 到 `60s` 冲突退避重试，不退出进程
 

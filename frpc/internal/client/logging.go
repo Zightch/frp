@@ -40,7 +40,11 @@ func (c *Client) markSessionActive() {
 	c.connectState = connectionStateActive
 }
 
-func (c *Client) noteReconnect() {
+// noteReconnect 在进入重连状态时记录一次。
+//
+// 一次断线只输出一行；后续 attempt 只在 --debug 下输出。连接成功时
+// markSessionActive 会把状态复位，下一次断线再输出一行。
+func (c *Client) noteReconnect(attempt uint64, wait time.Duration, err error) {
 	if c == nil {
 		return
 	}
@@ -50,46 +54,41 @@ func (c *Client) noteReconnect() {
 	c.connectState = connectionStateReconnecting
 	c.logMu.Unlock()
 
-	if alreadyReconnecting {
-		return
+	// 常规模式只留一句状态；次数、等待时长和错误都属于过程信息，走 debug。
+	if !alreadyReconnecting {
+		c.infof("client", "重连 frps 中...")
 	}
-	c.infof("client", "重连 frps 中...")
+	c.debugf("client", "重连 frps 第%d次 等待=%s 下次最早=%s error=%v",
+		attempt,
+		wait,
+		time.Now().Add(wait).Format("15:04:05"),
+		err,
+	)
 }
 
 func (c *Client) errorf(source, format string, args ...any) {
 	c.logf(slog.LevelError, source, format, args...)
 }
 
-func (c *Client) logReconnectAttempt(attempt uint64, class reconnectErrorClass, wait time.Duration, err error) {
+// logWorkPoolBackoff 记录一次补池失败。
+//
+// 补池失败是软错误：会话还在，池子按退避自己重试，成功一条就清零。
+// 正常运行时它不该占日志，所以只在 --debug 下输出；需要排查时
+// 带上阶段（dial / register / serve）和池子当前状态。
+func (c *Client) logWorkPoolBackoff(state *sessionState, stage string, failures int, delay time.Duration, err error) {
 	if c == nil {
 		return
 	}
-	nextAt := time.Now().Add(wait).Format("15:04:05")
-	if class == reconnectClassDeterministic {
-		c.errorf("client", "重连 frps 第%d次 处置=需要人工处理 等待=%s 下次最早=%s error=%v",
-			attempt,
-			wait,
-			nextAt,
-			err,
-		)
-		return
+	target, idle := 0, 0
+	if state != nil {
+		target = int(state.tcpWorkPoolTargetValue())
+		idle = state.tcpWorkConnCount()
 	}
-	c.infof("client", "重连 frps 第%d次 类别=%s 等待=%s 下次最早=%s error=%v",
-		attempt,
-		class,
-		wait,
-		nextAt,
-		err,
-	)
-}
-
-// logWorkPoolBackoff 在补池退避等级上升时打印一次，用于判断客户端到底多久敲一次门。
-func (c *Client) logWorkPoolBackoff(failures int, delay time.Duration, err error) {
-	if c == nil {
-		return
-	}
-	c.infof("workpool", "工作连接补池失败 连续%d次 退避%s 下次最早=%s error=%v",
+	c.debugf("workpool", "补池失败 阶段=%s 连续%d次 目标=%d 现有=%d 退避=%s 下次最早=%s error=%v",
+		stage,
 		failures,
+		target,
+		idle,
 		delay,
 		time.Now().Add(delay).Format("15:04:05"),
 		err,
