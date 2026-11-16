@@ -23,13 +23,18 @@ const emit = defineEmits<{
 }>()
 
 const selectedTunnelId = ref<number | null>(null)
+const targetFilter = ref('')
 const tunnels = computed(() => props.connections?.tunnels ?? [])
 const allConnections = computed(() => props.connections?.connections ?? [])
+const targetQuery = computed(() => targetFilter.value.trim().toLowerCase())
 const visibleConnections = computed(() => {
-  if (selectedTunnelId.value === null) {
-    return allConnections.value
-  }
-  return allConnections.value.filter(item => item.tunnel_id === selectedTunnelId.value)
+  const query = targetQuery.value
+  return allConnections.value.filter(item => {
+    if (selectedTunnelId.value !== null && item.tunnel_id !== selectedTunnelId.value) {
+      return false
+    }
+    return query === '' || item.target_addr.toLowerCase().includes(query)
+  })
 })
 const selectedTunnel = computed(
   () => tunnels.value.find(tunnel => tunnel.tunnel_id === selectedTunnelId.value) ?? null
@@ -52,6 +57,7 @@ watch(
   () => props.selectedGroupId,
   () => {
     selectedTunnelId.value = null
+    targetFilter.value = ''
   }
 )
 
@@ -176,27 +182,37 @@ function connectionDuration(openedAtMs: number): string {
         <template #header>
           <div class="section-header">
             <span class="section-title">{{ selectedTunnel?.name ?? '全部连接' }}</span>
-            <el-select
-              v-if="isMobile"
-              v-model="mobileTunnel"
-              placeholder="全部隧道"
-              size="small"
-              clearable
-              class="tunnel-select"
-            >
-              <el-option
-                v-for="tunnel in tunnels"
-                :key="tunnel.tunnel_id"
-                :label="tunnel.name"
-                :value="tunnel.tunnel_id"
+            <div class="section-tools">
+              <el-select
+                v-if="isMobile"
+                v-model="mobileTunnel"
+                placeholder="全部隧道"
+                size="small"
+                clearable
+                class="tunnel-select"
+              >
+                <el-option
+                  v-for="tunnel in tunnels"
+                  :key="tunnel.tunnel_id"
+                  :label="tunnel.name"
+                  :value="tunnel.tunnel_id"
+                />
+              </el-select>
+              <el-input
+                v-model="targetFilter"
+                placeholder="按内网目标筛选"
+                size="small"
+                clearable
+                class="target-filter"
               />
-            </el-select>
-            <span v-else class="section-meta">{{ visibleConnections.length }} 个连接</span>
+              <span class="section-meta">{{ visibleConnections.length }} 个连接</span>
+            </div>
           </div>
         </template>
 
         <el-table v-if="!isMobile" :data="visibleConnections" stripe class="section-table">
           <el-table-column prop="client_addr" label="客户端" min-width="150" fixed="left" />
+          <el-table-column prop="target_addr" label="内网目标" min-width="160" />
           <el-table-column
             v-if="selectedTunnelId === null"
             prop="tunnel_name"
@@ -241,6 +257,10 @@ function connectionDuration(openedAtMs: number): string {
                 #{{ connection.connection_id }} · {{ connection.tunnel_name }}
               </span>
               <span class="mobile-card-meta">{{ connection.client_addr }}</span>
+            </div>
+            <div class="mobile-card-row">
+              <span class="mobile-card-label">内网目标</span>
+              <span>{{ connection.target_addr }}</span>
             </div>
             <div class="mobile-card-row">
               <span class="mobile-card-label">已持续</span>
@@ -411,6 +431,14 @@ function connectionDuration(openedAtMs: number): string {
 .section-title {
   font-weight: 600;
   color: var(--el-text-color-primary);
+}
+.section-tools {
+  display: flex;
+  align-items: center;
+  gap: var(--spacing-sm);
+}
+.target-filter {
+  width: 200px;
 }
 .section-meta {
   color: var(--el-text-color-secondary);
