@@ -50,8 +50,8 @@
 
 ### 2.1 `cmd/frpc`
 
-- 读取 `--server`、`--key`、`--version`
-- 校验配置
+- 读取 `--server`、`--key`、`--tls`、`--debug`、`--version`
+- 调用 `config.Validate` 校验配置并取得解析后的凭据
 - 初始化日志
 - 处理 `Ctrl+C`
 
@@ -59,7 +59,7 @@
 
 负责：
 
-- 校验 `server`
+- 校验 `server`：合法 `host:port`，host 非空，端口 1–65535
 - 校验 `key` 长度和字符集
 - 把 `key` 解析为：
   - `ClientID [16]byte`
@@ -70,6 +70,8 @@
 - 总长度必须是 `96` 个 hex 字符
 - 必须全为小写
 
+`Config.Validate` 是配置校验的唯一入口，同时返回解析后的 `Credentials`。`Client.Run` 直接使用这份凭据，不再二次校验或解析 `key`。
+
 ### 2.3 `internal/client`
 
 当前已按职责拆成：
@@ -79,6 +81,7 @@
   - `runOnce`
   - `runSession`
   - 通用帧读写
+  - `config.push` 应用与 `config.ack`
 - `login.go`
   - 登录握手
   - 首次 `config.push` 应用
@@ -86,59 +89,64 @@
   - `sessionState`
   - `readLoop`
   - `heartbeatLoop`
+  - 快照替换与新旧快照对比
 - `work_conn.go`
   - `tcp work connection` 建连与握手
+- `work_conn_mux.go`
+  - 单条 work conn 上按 `streamId` 多流复用
+  - `stream.data` / `stream.close` 中继
+  - `closeTCPWrite` 半关闭辅助
 - `work_pool.go`
   - work pool 维持与补池
+- `work_pool_retry.go`
+  - 补池失败退避
+  - 不可自愈错误判定
 - `tcp_work_pool.go`
   - work conn 连接集合（多流共享，无 idle / busy 之分）
-- `tcp_work_runtime.go`
-  - work conn 上的 `stream.open` 建链和 `stream.data` / `stream.close` 中继
+- `stream_registry.go`
+  - 本地 TCP stream 注册表
+  - `prepareLocalTCPStream` 建链辅助
+  - 本地 stream 关闭
 - `targets.go`
   - tunnel 查找
-  - TCP/UDP 共用端口偏移换算
-- `tcp_bridge.go`
-  - 本地 TCP stream registry 和建链辅助
+  - 本地目标解析
 - `udp_bridge.go`
   - `udp.*`
+- `config_push_validation.go`
+  - `config.push` 结构与字段校验
+- `remote_error.go`
+  - 远端 `error` 帧解析
+  - 是否可重试的判定
+- `reconnect.go`
+  - 固定 `5s` 重连间隔
 - `runtime_info.go`
   - 主机名
   - OS
   - 架构
+- `logging.go`
+  - 日志输出
+  - 重连状态记录
+
+共享协议、流控、传输和数据面读缓冲复用 `frps/pkg/protocol`、`frps/pkg/streamflow`、`frps/pkg/transport` 与 `frps/pkg/framebuf`。
 
 ## 3. 控制连接设计
 
 ### 3.1 登录
 
-当前登录流程：
+登录报文与时序见 [协议 §6.4](../protocol.md#64-authfinish)、[§6.6](../protocol.md#66-登录时序)。`frpc` 侧的职责是：
 
-```text
-connect
-opt 带 --tls
-   -> TLS client handshake
-end
--> transport.client_hello(client_id)
--> auth.begin(client_id, runtime info)
-<- auth.challenge(salt, token)
--> auth.finish(token, HMAC-SHA512(client_secret_hash, salt))
-<- server.hello
-<- config.push
--> config.ack
-```
-
-当前关键点：
-
-- `client_secret_hash = sha256(client_secret)`
-- challenge proof 通过 `protocol.ComputeAuthProof` 计算，算法为 HMAC-SHA512
-- `--tls` 表示客户端按 TLS 连接控制端口，必须与服务端全局 `frpc_tls` 状态一致
-- TLS 握手发生在发送任何业务帧之前；控制连接和 worker 连接使用同一模式
-- 模式错配在传输层直接失败，不发送 `1053/1054` 业务错误帧；TLS 证书和协议错误保留原始错误
-- 登录阶段读取超时固定为 `15s`；其他控制帧仍使用 `5s` 默认读超时
-- 登录成功后立刻应用首次配置
+- 从 `key` 取得 `client_id` 和 `client_secret`
+- 计算 `client_secret_hash = sha256(client_secret)`
+- 通过 `protocol.ComputeAuthProof` 计算 challenge proof，算法为 HMAC-SHA512
+- 带 `--tls` 时，TLS handshake 在 `transport.client_hello` 之前完成；work 连接同样在 `tcp.work.hello` 之前完成 TLS
+- 控制连接和 worker 连接使用同一 TLS 模式；模式错配在传输层直接失败，不发送业务错误帧；TLS 证书和协议错误保留原始错误
+- 登录阶段读取超时固定为 `15s`；其他控制帧使用 `5s` 默认读超时
+- 收到 `server.hello` 后创建 `sessionState`，写入 `sessionID`、心跳间隔和 TCP work pool 参数
+- 随后应用首次 `config.push` 并回 `config.ack`
 - 同一 `proxy_group` 同时只允许一条在线会话：槽位被占用时，第二条登录（包括相同 `client_id` 的重连）一律返回 `1107 auth_client_limit_reached`
+- 该错误固定 `retryable=false`，消息携带当前在线 `frpc` 的 `ip:port`；`frpc` 收到后不退出进程
+- 任何控制会话失败（含 `1107`）后固定 `5s` 重试，不退避、不抖动
 - 旧会话退出时释放槽位，之后重连才能登录
-- 该错误当前固定 `retryable=false`，并在消息里携带当前在线 `frpc` 的 `ip:port`
-- `frpc` 收到这类非重试远端错误后按冲突退避等待 `30s` 到 `60s` 重试，不退出进程
 
 ### 3.2 会话状态
 
@@ -190,34 +198,12 @@ max(3 * heartbeat_interval, 5s)
 6. 返回 `config.ack`
 7. 更新 `lastAckedConfigVersion`
 
-当前边界：
+当前约束：
 
-- 配置会在登录阶段和同一控制连接后续在线热重载阶段重复接收，仍只消费整组完整快照
-- 服务端会按“整组冻结 + 整组全量重建”推进热重载，因此 `frpc` 首版不要求保留未受影响 tunnel 的活动本地连接
-- `config.ack` 只能表示“本地清理和运行态替换已经完成”，不能表示“先答应，后异步切换”
+- 配置会在登录阶段和同一控制连接后续在线热重载阶段重复接收，每次都只消费整组完整快照
+- 本地清理和运行态替换完成后才返回 `config.ack(status=ok)`，不会先答应再异步切换
 - tunnel 名称和端口映射字段都属于当前执行快照的一部分；它们会参与热重载对比，并直接影响 `frpc` 日志
-
-### 4.1 当前在线整组配置热重载规则
-
-当前已固定为下面的行为：
-
-- `frpc` 登录完成后仍可能再次收到新的 `config.push`；每次仍然是整组完整快照，而不是单 tunnel 增量事件
-- `frpc` 会在本地对比旧快照和新快照，识别哪些 tunnel 是新增、删除或替换
-- 首版仍按整组冻结处理，不承诺保留旧连接；本地活跃 TCP/UDP 运行态会在返回 `config.ack(status=ok)` 前先全部清理
-
-当前时序固定为：
-
-1. 收到新的整组 `config.push`。
-2. 对比旧快照和新快照，形成新增 / 删除 / 替换分类，供本地清理和后续日志使用。
-3. 关闭当前 `proxy_group` 全部活动本地 TCP stream。
-4. 关闭当前 `proxy_group` 全部活动本地 UDP session。
-5. 原子替换当前运行态快照。
-6. 返回 `config.ack(status=ok)`。
-
-端口范围在 `frpc` 侧的热重载判定固定为“按 tunnel 整体替换”：
-
-- 只要 `remoteStart / remoteEnd / localStart / localEnd` 之一变化，就不能把该 range tunnel 当成“部分不变”。
-- 例如旧配置 `1000-2000 -> 3000-4000` 改成新配置 `1500-2500 -> 3000-4000` 时，`1500-2000` 虽然仍位于新旧公网范围交集，但由于 `offset = remotePort - remoteStart` 的基准变化，该交集上的 `localPort` 计算结果也会整体变化，因此必须视为整 tunnel 替换。
+- 服务端侧的整组热重载规则和范围变更判定见 [协议 §8.3.1](../protocol.md#831-在线整组热重载约定)、[§8.4.1](../protocol.md#841-范围变更在热重载中的判定)
 
 ## 5. TCP 设计
 
@@ -245,7 +231,7 @@ server.hello -> tcp work pool target
 - 本地读写失败
 - work pool 暂时没有可分配的 work conn
 
-每个活跃本地 stream 保存一个 `net.Conn` 和一个流控状态：下行接收缓冲（跨水位回 `stream.pause` / `stream.resume`）和上行暂停闸门（收到 `stream.pause` 时停读本地连接）。数据面承载体是共享的 work conn，按 `streamId` 区分。方向口径与 `docs/frps/design/rate-policy.md` §10 一致：下行 = 公网客户端 → 本地服务，上行 = 本地服务 → 公网客户端。
+每个活跃本地 stream 保存一个 `net.Conn` 和一个流控状态：下行接收缓冲（跨水位回 `stream.pause` / `stream.resume`）和上行暂停判断（收到 `stream.pause` 时停读本地连接）。数据面承载体是共享的 work conn，按 `streamId` 区分。方向定义与 `docs/frps/design/rate-policy.md` §10 一致：下行 = 公网客户端 → 本地服务，上行 = 本地服务 → 公网客户端。
 
 ### 5.1 work pool 补池节流
 
@@ -283,14 +269,11 @@ udp.open
   - 本地不可恢复读写错误
   - 控制连接结束
 
+生命周期规则见 [协议 §10.5](../protocol.md#105-udp-生命周期约定)。
+
 ## 7. 范围映射设计
 
-TCP/UDP 共用同一套端口换算：
-
-```text
-offset = remotePort - remoteStart
-localPort = localStart + offset
-```
+TCP/UDP 共用同一套端口换算，规则见 [协议 §8.4](../protocol.md#84-端口范围执行约定)。
 
 `frpc` 只依赖：
 
@@ -298,7 +281,7 @@ localPort = localStart + offset
 - `stream.open.remotePort`
 - `udp.open.remotePort`
 
-不依赖 listener 创建顺序，也不依赖额外的子 tunnel id。
+它按消息里的实际 `remotePort` 计算本地端口，不依赖 listener 创建顺序，也不依赖额外的子 tunnel id。
 
 ## 8. 重连设计
 
@@ -314,13 +297,11 @@ localPort = localStart + offset
 - 关闭控制连接
 - 关闭所有本地 TCP stream
 - 关闭所有本地 UDP session
-- 按失败类别等待后重连
+- 固定等待 `5s` 后重连
 
-## 9. 当前扩展边界
+## 9. 当前职责范围
 
-后续如果继续扩展，必须保持下面边界：
-
-- ACL、限速、抓包仍放在 `frps`，不要下沉到 `frpc`
-- 本地配置持久化不是当前默认方向
-- 如果以后补在线热更新，应在当前快照替换机制上扩展，而不是新增第二套配置来源
-- 如果以后补更复杂 UDP 策略，仍要维持“`frps` 是生命周期裁决方”的主边界
+- ACL、限速、抓包都在 `frps` 执行，`frpc` 不实现。
+- `frpc` 不做本地配置持久化，只有当前运行时快照一套配置来源。
+- 在线热更新只使用当前整组快照替换机制，没有第二套配置来源。
+- UDP 会话生命周期由 `frps` 裁决，`frpc` 不做本地 idle timer。

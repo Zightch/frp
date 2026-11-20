@@ -9,7 +9,6 @@ import (
 	"sync/atomic"
 	"time"
 
-	"github.com/zightch/frp/frps/pkg/observe"
 	"github.com/zightch/frp/frps/pkg/protocol"
 )
 
@@ -25,14 +24,11 @@ type sessionState struct {
 	activeStreams          atomic.Uint32
 	activeUDPSessions      atomic.Uint32
 	sessionID              uint64
-	connID                 string
-	recoveryMode           observe.RecoveryMode
 	workPoolTarget         uint16
 	workSecret             [32]byte
 
 	snapshotMu sync.RWMutex
 	snapshot   protocol.ConfigPush
-	lastReload configReloadSummary
 
 	streamMu sync.Mutex
 	streams  map[uint32]*localStream
@@ -42,12 +38,9 @@ type sessionState struct {
 }
 
 type configReloadSummary struct {
-	addedTunnels      int
-	removedTunnels    int
-	replacedTunnels   int
-	unchangedTunnels  int
-	closedStreams     int
-	closedUDPSessions int
+	addedTunnels    int
+	removedTunnels  int
+	replacedTunnels int
 }
 
 func newSessionState(heartbeatIntervalMs uint32) *sessionState {
@@ -99,10 +92,9 @@ func (s *sessionState) snapshotValue() protocol.ConfigPush {
 func (s *sessionState) applyReloadedSnapshot(snapshot protocol.ConfigPush) configReloadSummary {
 	previous := s.snapshotValue()
 	summary := summarizeConfigReload(previous, snapshot)
-	summary.closedStreams = s.closeAllStreams()
-	summary.closedUDPSessions = s.closeAllUDPSessions()
+	s.closeAllStreams()
+	s.closeAllUDPSessions()
 	s.snapshotMu.Lock()
-	s.lastReload = summary
 	s.snapshot = snapshot
 	s.snapshotMu.Unlock()
 	return summary
@@ -121,9 +113,7 @@ func summarizeConfigReload(previous, next protocol.ConfigPush) configReloadSumma
 			summary.addedTunnels++
 			continue
 		}
-		if sameTunnelExecution(previousTunnel, tunnel) {
-			summary.unchangedTunnels++
-		} else {
+		if !sameTunnelExecution(previousTunnel, tunnel) {
 			summary.replacedTunnels++
 		}
 		delete(previousByID, tunnel.TunnelID)
@@ -189,9 +179,7 @@ func (c *Client) readLoop(ctx context.Context, conn net.Conn, state *sessionStat
 				return err
 			}
 		case protocol.TypeStreamOpen:
-			if err := c.handleStreamOpen(conn, state, frame); err != nil {
-				return err
-			}
+			return fmt.Errorf("stream.open must be sent on a tcp work connection")
 		case protocol.TypeUDPOpen:
 			if err := c.handleUDPOpen(conn, state, frame); err != nil {
 				return err
@@ -247,11 +235,10 @@ func (c *Client) heartbeatLoop(ctx context.Context, conn net.Conn, state *sessio
 	}
 }
 
-func (s *sessionState) setIdentity(sessionID uint64, connID string) {
+func (s *sessionState) setIdentity(sessionID uint64) {
 	s.snapshotMu.Lock()
 	defer s.snapshotMu.Unlock()
 	s.sessionID = sessionID
-	s.connID = connID
 }
 
 func (s *sessionState) setTCPWorkConfig(poolTarget uint16, secret [32]byte) {
@@ -299,35 +286,4 @@ func (s *sessionState) closeAllTCPWorkConns() {
 		return
 	}
 	s.tcpWork.CloseAll()
-}
-
-func (s *sessionState) setRecoveryMode(mode observe.RecoveryMode) {
-	s.snapshotMu.Lock()
-	defer s.snapshotMu.Unlock()
-	s.recoveryMode = mode
-}
-
-func (s *sessionState) observeState(attempt uint64) observe.ClientObservedState {
-	s.snapshotMu.RLock()
-	defer s.snapshotMu.RUnlock()
-	return observe.ClientObservedState{
-		Attempt:                attempt,
-		ConnID:                 s.connID,
-		SessionID:              s.sessionID,
-		SnapshotVersion:        s.snapshot.ConfigVersion,
-		SnapshotGeneratedAtMs:  s.snapshot.GeneratedAtMs,
-		SnapshotTunnelCount:    len(s.snapshot.Tunnels),
-		LastAckedConfigVersion: s.lastAckedConfigVersion.Load(),
-		ActiveStreams:          s.activeStreams.Load(),
-		ActiveUDPSessions:      s.activeUDPSessions.Load(),
-		RecoveryMode:           s.recoveryMode,
-		LastReload: observe.ReloadSummaryObservedState{
-			AddedTunnels:      s.lastReload.addedTunnels,
-			RemovedTunnels:    s.lastReload.removedTunnels,
-			ReplacedTunnels:   s.lastReload.replacedTunnels,
-			UnchangedTunnels:  s.lastReload.unchangedTunnels,
-			ClosedStreams:     s.lastReload.closedStreams,
-			ClosedUDPSessions: s.lastReload.closedUDPSessions,
-		},
-	}
 }

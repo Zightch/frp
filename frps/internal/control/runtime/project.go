@@ -20,18 +20,3 @@ func ScopedRuntimeLogger(base Logger, session SessionStateProjectionTarget, grou
 type SessionStateProjectionTarget interface {
 	SessionID() uint64
 }
-
-// SupervisorOperator defines the interface for supervisor operations.
-type SupervisorOperator interface {
-	// Group slot management
-	ReserveGroupSlot(groupID int64, sessionID uint64) bool
-	ReleaseGroupSlot(groupID int64, sessionID uint64)
-
-	// Session access
-	ActiveSession(groupID int64) (*ActiveSession, bool)
-	ActiveRuntimeGroups(exclude SessionStateProjectionTarget) []RuntimeGroupSnapshot
-
-	// Session lifecycle
-	DetachRuntime(sessionID uint64)
-	DispatchBySessionID(sessionID uint64, event Event) bool
-}

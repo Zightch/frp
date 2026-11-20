@@ -54,7 +54,7 @@ SQLite / MySQL
 - 默认值
 - JSON 配置读取
 - 监听地址、日志格式、数据库配置校验
-- 不保存运行时超时；超时设置由 `internal/settings/timeouts` 从数据库加载
+- 不保存运行时超时；超时设置由 `internal/settings/timeouts` 的字段表驱动，从数据库加载
 - 相对路径解析
 
 ### `internal/auth`
@@ -68,7 +68,7 @@ SQLite / MySQL
 
 - HTTP server
 - 路由注册
-- 管理会话中间件
+- 管理会话中间件（`httpx.SessionGuard`）
 - `proxy_group` / 隧道 / 证书资产 / 诊断 API
 - WebUI 静态资源托管
 
@@ -88,13 +88,14 @@ SQLite / MySQL
 
 ### `internal/control`
 
-- 根包只保留 app/api 入口 facade
+- 根目录不提供 Go 入口；`internal/app` 直接使用 `internal/control/wiring` 组装控制面 server
 - `protocol` 负责控制连接握手、认证、frame IO、错误回复和配置同步协议语义
 - `session` 负责纯会话状态机、agent、supervisor 和 group slot
 - `runtime` 负责 listener、TCP/UDP 数据面、runtime scan、恢复、issue 和观测投影
 - `domain/runtime` 负责 `GroupRuntime`、`ConfigSnapshot` 和 desired/applied 转换
 - `repo` 负责 SQL row 到运行时模型的投影
-- `wiring` 负责业务拼装、work connection 多流复用、运行态刷新和白盒场景测试
+- `bind` 负责 listener 绑定 seam
+- `wiring` 负责业务拼装、work connection 多流复用、运行态刷新和白盒场景测试；直接使用 `control/repo`、`control/bind` 和 `control/domain/runtime` 的类型
 
 ### `internal/app`
 
@@ -114,11 +115,12 @@ SQLite / MySQL
 - SQL 抽象
 - 事务包装
 - SQLite / MySQL 驱动注册
+- 行解码与时间解析：`RowString` / `RowInt64` / `ParseTimestamp`
 
 ### `pkg/streamflow`
 
 - 单流单方向接收缓冲
-- 暂停 / 恢复闸门
+- 暂停 / 恢复信号
 - 两端 work connection mux 共用
 
 ### `pkg/transport`

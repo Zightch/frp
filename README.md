@@ -53,7 +53,7 @@ WebUI 是这个项目面向管理员的主要入口。
 
 ## 当前已经具备的能力
 
-项目当前已经形成了一个可运行的最小闭环：
+项目当前已经形成了可运行的最小链路：
 
 - 服务端托管配置，客户端上线后自动领取。
 - 管理密钥初始化、登录、会话恢复和认证重置。
@@ -108,6 +108,8 @@ make package
 - `ARCH` 不传时取 `go env GOARCH`；`GOARCH=arm` 时按 `GOARM` 选 `arm_hf`（7）或 `arm`（非 7）
 - `make clean` 只清理当前目标，`make distclean` 清空 `build/`
 
+归档工具的测试见 `scripts/package`。
+
 ## 版本号
 
 `frps` 和 `frpc` 的版本号由构建时注入，源码默认值是 `dev`。
@@ -116,7 +118,7 @@ make package
 
 ```make
 GIT_DESCRIBE := $(shell git describe --tags --always --dirty)
-VERSION ?= $(GIT_DESCRIBE)
+APP_VERSION := $(if $(strip $(VERSION)),$(strip $(VERSION)),$(if $(strip $(GIT_DESCRIBE)),$(strip $(GIT_DESCRIBE)),dev))
 GO_LDFLAGS := -X main.version=$(APP_VERSION)
 ```
 

@@ -82,18 +82,18 @@ func (r *SQLRepository) loadGroupRuntime(ctx context.Context, query string, arg 
 
 func (r *SQLRepository) decodeGroupRuntimeRow(ctx context.Context, row storage.Row) (GroupRuntime, error) {
 	group := GroupRuntime{
-		Name: strings.TrimSpace(rowString(row, "name")),
+		Name: strings.TrimSpace(storage.RowString(row, "name")),
 	}
 
 	var err error
-	if group.ID, err = rowInt64(row, "id"); err != nil {
+	if group.ID, err = storage.RowInt64(row, "id"); err != nil {
 		return GroupRuntime{}, fmt.Errorf("decode group id: %w", err)
 	}
-	if group.Enabled, err = rowBool(row, "enabled"); err != nil {
+	if group.Enabled, err = storage.RowBool(row, "enabled"); err != nil {
 		return GroupRuntime{}, fmt.Errorf("decode group enabled: %w", err)
 	}
-	group.EffectiveIP = decodeStoredEffectiveIP(rowString(row, "effective_ip"))
-	if group.ClientSecretHash, err = decodeHex32(rowString(row, "client_secret_hash")); err != nil {
+	group.EffectiveIP = decodeStoredEffectiveIP(storage.RowString(row, "effective_ip"))
+	if group.ClientSecretHash, err = decodeHex32(storage.RowString(row, "client_secret_hash")); err != nil {
 		return GroupRuntime{}, fmt.Errorf("decode group client secret hash: %w", err)
 	}
 
@@ -170,7 +170,7 @@ ORDER BY t.id
 func (r *SQLRepository) decodeTunnelRow(row storage.Row) (protocol.TunnelEntry, error) {
 	var tunnel protocol.TunnelEntry
 
-	id, err := rowInt64(row, "id")
+	id, err := storage.RowInt64(row, "id")
 	if err != nil {
 		return tunnel, fmt.Errorf("id: %w", err)
 	}
@@ -178,33 +178,33 @@ func (r *SQLRepository) decodeTunnelRow(row storage.Row) (protocol.TunnelEntry, 
 		return tunnel, fmt.Errorf("id %d is out of wire range", id)
 	}
 
-	remoteStart, err := rowInt64(row, "remote_start")
+	remoteStart, err := storage.RowInt64(row, "remote_start")
 	if err != nil {
 		return tunnel, fmt.Errorf("remote_start: %w", err)
 	}
-	remoteEnd, err := rowInt64(row, "remote_end")
+	remoteEnd, err := storage.RowInt64(row, "remote_end")
 	if err != nil {
 		return tunnel, fmt.Errorf("remote_end: %w", err)
 	}
-	localStart, err := rowInt64(row, "local_start")
+	localStart, err := storage.RowInt64(row, "local_start")
 	if err != nil {
 		return tunnel, fmt.Errorf("local_start: %w", err)
 	}
-	localEnd, err := rowInt64(row, "local_end")
+	localEnd, err := storage.RowInt64(row, "local_end")
 	if err != nil {
 		return tunnel, fmt.Errorf("local_end: %w", err)
 	}
-	enabled, err := rowBool(row, "enabled")
+	enabled, err := storage.RowBool(row, "enabled")
 	if err != nil {
 		return tunnel, fmt.Errorf("enabled: %w", err)
 	}
 
-	proto, err := decodeTunnelProtocol(rowString(row, "protocol"))
+	proto, err := decodeTunnelProtocol(storage.RowString(row, "protocol"))
 	if err != nil {
 		return tunnel, err
 	}
 	flags, err := decodeTunnelFlags(
-		strings.TrimSpace(rowString(row, "remote_type")),
+		strings.TrimSpace(storage.RowString(row, "remote_type")),
 		enabled,
 		remoteStart,
 		remoteEnd,
@@ -214,7 +214,7 @@ func (r *SQLRepository) decodeTunnelRow(row storage.Row) (protocol.TunnelEntry, 
 	if err != nil {
 		return tunnel, err
 	}
-	host, err := protocol.ParseHost(rowString(row, "local_host"))
+	host, err := protocol.ParseHost(storage.RowString(row, "local_host"))
 	if err != nil {
 		return tunnel, fmt.Errorf("local_host: %w", err)
 	}
@@ -228,7 +228,7 @@ func (r *SQLRepository) decodeTunnelRow(row storage.Row) (protocol.TunnelEntry, 
 	revisionUpdatedAt = latestTime(revisionUpdatedAt, rowTime(row, "rate_policy_updated_at"))
 
 	tunnel = protocol.TunnelEntry{
-		TunnelName:  strings.TrimSpace(rowString(row, "name")),
+		TunnelName:  strings.TrimSpace(storage.RowString(row, "name")),
 		TunnelID:    uint32(id),
 		Protocol:    proto,
 		TunnelFlags: flags,
@@ -247,7 +247,7 @@ func (r *SQLRepository) decodeTunnelRow(row storage.Row) (protocol.TunnelEntry, 
 func decodeTunnelRatePolicyRow(row storage.Row) (protocol.TunnelRatePolicy, error) {
 	var policy protocol.TunnelRatePolicy
 
-	policyID, err := rowInt64(row, "rate_policy_id")
+	policyID, err := storage.RowInt64(row, "rate_policy_id")
 	if err != nil {
 		return policy, fmt.Errorf("rate_policy_id: %w", err)
 	}
@@ -258,15 +258,15 @@ func decodeTunnelRatePolicyRow(row storage.Row) (protocol.TunnelRatePolicy, erro
 		return policy, fmt.Errorf("rate_policy_id %d is out of wire range", policyID)
 	}
 
-	mode, err := decodeTunnelRatePolicyMode(rowString(row, "rate_policy_mode"))
+	mode, err := decodeTunnelRatePolicyMode(storage.RowString(row, "rate_policy_mode"))
 	if err != nil {
 		return policy, fmt.Errorf("rate_policy_mode: %w", err)
 	}
-	downlinkBPS, err := rowInt64(row, "rate_policy_downlink_bps")
+	downlinkBPS, err := storage.RowInt64(row, "rate_policy_downlink_bps")
 	if err != nil {
 		return policy, fmt.Errorf("rate_policy_downlink_bps: %w", err)
 	}
-	uplinkBPS, err := rowInt64(row, "rate_policy_uplink_bps")
+	uplinkBPS, err := storage.RowInt64(row, "rate_policy_uplink_bps")
 	if err != nil {
 		return policy, fmt.Errorf("rate_policy_uplink_bps: %w", err)
 	}

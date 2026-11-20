@@ -1,6 +1,6 @@
 # frpc 功能文档
 
-## 1. 当前功能边界
+## 1. 当前功能范围
 
 `frpc` 当前支持：
 
@@ -25,33 +25,21 @@
 当前命令：
 
 ```text
-frpc --server 1.2.3.4:7000 --key <key> [--tls]
+frpc --server 1.2.3.4:7000 --key <key> [--tls] [--debug]
+frpc --version
 ```
 
 当前要求：
 
-- `server` 必填
-- `key` 必填
-- `server` 必须能被 `net.SplitHostPort` 解析
-- `key` 必须是 `96` 位小写 hex
+- `server` 必填，必须是合法的 `host:port`，host 非空，端口 1–65535
+- `key` 必填，必须是 `96` 位小写 hex
 - `--tls` 表示客户端按 TLS 连接控制端口 `7000`；服务端 `frpc_tls` 是否启用必须与之一致
+- `--debug` 输出详细运行信息；未指定时日志级别由 `FRPC_LOG_LEVEL` 控制
+- `--version` 打印版本后退出，不建立连接
 
 ## 3. 登录功能
 
-当前登录过程：
-
-1. 从 `key` 里截取 `client_id` 和 `client_secret`
-2. 如果命令包含 `--tls`，先在同一 TCP 连接上完成 TLS handshake
-3. 发送 `transport.client_hello`
-4. 发送 `auth.begin`
-5. 接收 `auth.challenge`，取出 `salt` 和 `token`
-6. 本地计算：
-   - `client_secret_hash = sha256(client_secret)`
-   - `proof = HMAC-SHA512(client_secret_hash, salt)`
-7. 发送 `auth.finish(token, proof)`
-8. 接收 `server.hello`
-9. 接收首次 `config.push`
-10. 回 `config.ack`
+当前 `frpc` 用 `key` 完成 challenge/response 登录：带 `--tls` 时先在同一 TCP 连接上完成 TLS handshake，再在 TLS 内交换登录帧；登录成功后收到 `server.hello` 和首次 `config.push`。登录协议细节见 [§6.4](../protocol.md#64-authfinish)、[§6.6](../protocol.md#66-登录时序)。
 
 TLS 是控制端口的统一行为：服务端启用 `frpc_tls` 时，所有 `frpc` 连接（控制连接和 worker 连接）都必须在发送任何业务帧之前完成 TLS；未启用时所有连接保持明文。登录阶段读取超时固定为 `15s`，覆盖服务端的失败随机延迟。
 
@@ -65,9 +53,10 @@ TLS 是控制端口的统一行为：服务端启用 `frpc_tls` 时，所有 `fr
 当前失败后行为：
 
 - 输出错误
-- 失败后固定等待 `5s` 再试：每次失败起一个一次性定时器，连接成功或进程退出即结束，不做指数退避
-- 一次断线只在进入重连状态时输出一行「重连 frps 中...」，后续 attempt 只在 `--debug` 下可见
-- 登录失败不直接退出，进程保持运行并持续重试
+- 登录失败不直接退出，进程保持运行并按固定 `5s` 重试
+- 一次断线只输出一行「重连 frps 中...」，重试细节只在 `--debug` 下可见
+
+重试间隔和日志级别的约定见 [技术设计 §1.1](technical-design.md#11-项目原则)。
 
 ## 4. 配置接收功能
 
@@ -85,6 +74,8 @@ TLS 是控制端口的统一行为：服务端启用 `frpc_tls` 时，所有 `fr
 - 同一控制连接后续仍可能再次收到新的整组 `config.push`
 - tunnel 名称和端口映射字段属于当前执行快照的一部分，会参与热重载替换判定
 - 当前不接收 ACL、限速、抓包等仅在 `frps` 生效的运行时策略
+
+服务端侧的整组热重载规则见 [协议 §8.3.1](../protocol.md#831-在线整组热重载约定)。
 
 ## 5. TCP 转发功能
 
@@ -117,25 +108,20 @@ TLS 是控制端口的统一行为：服务端启用 `frpc_tls` 时，所有 `fr
 5. 本地回包时用同一 `sessionId` 回发给 `frps`
 6. 收到 `udp.close` 后释放本地 UDP session
 
-当前固定边界：
+当前行为约束：
 
 - 不做本地 idle timer
 - 不主动按本地时间清理空闲 UDP session
-- 生命周期由 `frps` 裁决
+- 生命周期由 `frps` 裁决，规则见 [协议 §10.5](../protocol.md#105-udp-生命周期约定)
 
 ## 7. 范围映射功能
 
-当前 TCP/UDP 范围映射都按固定偏移规则执行：
-
-```text
-offset = remotePort - remoteStart
-localPort = localStart + offset
-```
+TCP/UDP 范围映射都按消息里的实际 `remotePort` 计算本地端口，规则见 [协议 §8.4](../protocol.md#84-端口范围执行约定)。
 
 当前要求：
 
 - `remotePort` 必须落在当前 tunnel 范围内
-- 计算后的 `localPort` 必须不超出本地范围
+- 计算后的本地端口必须不超出本地范围
 
 ## 8. 重连功能
 
@@ -149,7 +135,7 @@ localPort = localStart + offset
 
 - 清理本地 TCP stream
 - 清理本地 UDP session
-- 固定等待 `5s` 后重新连接（一次性定时器，不退避）
+- 固定等待 `5s` 后重新连接，不退避
 - 重新登录并重新同步配置
 
 当前例外：
@@ -172,7 +158,7 @@ localPort = localStart + offset
 
 ## 9. 当前不实现的能力
 
-下面这些内容当前不能算作 `frpc` 已支持：
+下面这些内容当前都不属于 `frpc`：
 
 - 本地缓存复杂配置
 - 多服务端接入
@@ -181,4 +167,4 @@ localPort = localStart + offset
 - 本地规则系统
 - 增量配置协议
 
-这些能力如果后续开始实现，必须先更新本文档。
+新增这些能力时同步更新本文档。

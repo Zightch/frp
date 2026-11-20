@@ -13,7 +13,9 @@ import (
 	"testing"
 	"time"
 
+	controlbind "github.com/zightch/frp/frps/internal/control/bind"
 	"github.com/zightch/frp/frps/internal/control/bind/bindtest"
+	controlrepo "github.com/zightch/frp/frps/internal/control/repo"
 	"github.com/zightch/frp/frps/internal/system"
 	"github.com/zightch/frp/frps/internal/testhooks"
 	"github.com/zightch/frp/frps/pkg/protocol"
@@ -41,13 +43,13 @@ func TestServerScenarioRejectsInitialInvalidEffectiveIPWithoutLeakingSessionStat
 	server := NewServer(
 		Options{
 			Repository: stubRepository{
-				group: GroupRuntime{
+				group: controlrepo.GroupRuntime{
 					ID:               1,
 					Name:             "group-a",
 					Enabled:          true,
 					EffectiveIP:      "127.0.0.2",
 					ClientSecretHash: tokenHash,
-					Snapshot: ConfigSnapshot{
+					Snapshot: controlrepo.ConfigSnapshot{
 						Version:       99,
 						GeneratedAtMs: 1234,
 						Tunnels: []protocol.TunnelEntry{
@@ -159,13 +161,13 @@ func TestServerScenarioRecoversEmptyConfigOnlyAfterAckThenListenerBind(t *testin
 
 	tcpPort := freeTCPPort(t)
 	repo := &mutableRepository{
-		group: GroupRuntime{
+		group: controlrepo.GroupRuntime{
 			ID:               1,
 			Name:             "group-a",
 			Enabled:          true,
 			EffectiveIP:      "127.0.0.1",
 			ClientSecretHash: tokenHash,
-			Snapshot: ConfigSnapshot{
+			Snapshot: controlrepo.ConfigSnapshot{
 				Version:       1,
 				GeneratedAtMs: 100,
 				Tunnels: []protocol.TunnelEntry{
@@ -220,7 +222,7 @@ func TestServerScenarioRecoversEmptyConfigOnlyAfterAckThenListenerBind(t *testin
 	waitForIdleConfig(t, active.session)
 
 	repo.group.EffectiveIP = "127.0.0.2"
-	repo.group.Snapshot = ConfigSnapshot{
+	repo.group.Snapshot = controlrepo.ConfigSnapshot{
 		Version:       2,
 		GeneratedAtMs: 200,
 		Tunnels: []protocol.TunnelEntry{
@@ -414,17 +416,17 @@ func TestServerScenarioReconnectAfterEmptyConfigClearsOldRuntimeIssueAndListener
 	}
 
 	port := uint16(freeTCPPort(t))
-	initialListenKey := ListenKey{Protocol: "tcp", IP: "127.0.0.1", Port: port}
-	recoveredListenKey := ListenKey{Protocol: "tcp", IP: "127.0.0.2", Port: port}
+	initialListenKey := controlbind.ListenKey{Protocol: "tcp", IP: "127.0.0.1", Port: port}
+	recoveredListenKey := controlbind.ListenKey{Protocol: "tcp", IP: "127.0.0.2", Port: port}
 	listenerFactory := bindtest.NewScriptedListenerFactory()
 	repo := &mutableRepository{
-		group: GroupRuntime{
+		group: controlrepo.GroupRuntime{
 			ID:               1,
 			Name:             "group-a",
 			Enabled:          true,
 			EffectiveIP:      "127.0.0.1",
 			ClientSecretHash: tokenHash,
-			Snapshot: ConfigSnapshot{
+			Snapshot: controlrepo.ConfigSnapshot{
 				Version:       1,
 				GeneratedAtMs: 100,
 				Tunnels: []protocol.TunnelEntry{
@@ -479,7 +481,7 @@ func TestServerScenarioReconnectAfterEmptyConfigClearsOldRuntimeIssueAndListener
 	firstSessionID := firstSession.SessionID
 
 	repo.group.EffectiveIP = "127.0.0.2"
-	repo.group.Snapshot = ConfigSnapshot{
+	repo.group.Snapshot = controlrepo.ConfigSnapshot{
 		Version:       2,
 		GeneratedAtMs: 200,
 		Tunnels: []protocol.TunnelEntry{
@@ -624,17 +626,17 @@ func TestServerScenarioReconnectAfterPendingRecoveryPushDropsOldPendingConfig(t 
 	}
 
 	port := uint16(freeTCPPort(t))
-	initialListenKey := ListenKey{Protocol: "tcp", IP: "127.0.0.1", Port: port}
-	recoveredListenKey := ListenKey{Protocol: "tcp", IP: "127.0.0.2", Port: port}
+	initialListenKey := controlbind.ListenKey{Protocol: "tcp", IP: "127.0.0.1", Port: port}
+	recoveredListenKey := controlbind.ListenKey{Protocol: "tcp", IP: "127.0.0.2", Port: port}
 	listenerFactory := bindtest.NewScriptedListenerFactory()
 	repo := &mutableRepository{
-		group: GroupRuntime{
+		group: controlrepo.GroupRuntime{
 			ID:               1,
 			Name:             "group-a",
 			Enabled:          true,
 			EffectiveIP:      "127.0.0.1",
 			ClientSecretHash: tokenHash,
-			Snapshot: ConfigSnapshot{
+			Snapshot: controlrepo.ConfigSnapshot{
 				Version:       1,
 				GeneratedAtMs: 100,
 				Tunnels: []protocol.TunnelEntry{
@@ -686,7 +688,7 @@ func TestServerScenarioReconnectAfterPendingRecoveryPushDropsOldPendingConfig(t 
 	})
 
 	repo.group.EffectiveIP = "127.0.0.2"
-	repo.group.Snapshot = ConfigSnapshot{
+	repo.group.Snapshot = controlrepo.ConfigSnapshot{
 		Version:       2,
 		GeneratedAtMs: 200,
 		Tunnels: []protocol.TunnelEntry{
@@ -868,17 +870,17 @@ func TestServerScenarioKeepsEffectiveIPRuntimeIssueAcrossHighFrequencyEmptyAndFu
 	}
 
 	port := uint16(freeTCPPort(t))
-	initialListenKey := ListenKey{Protocol: "tcp", IP: "127.0.0.1", Port: port}
-	recoveredListenKey := ListenKey{Protocol: "tcp", IP: "127.0.0.2", Port: port}
+	initialListenKey := controlbind.ListenKey{Protocol: "tcp", IP: "127.0.0.1", Port: port}
+	recoveredListenKey := controlbind.ListenKey{Protocol: "tcp", IP: "127.0.0.2", Port: port}
 	listenerFactory := bindtest.NewScriptedListenerFactory()
 	repo := &mutableRepository{
-		group: GroupRuntime{
+		group: controlrepo.GroupRuntime{
 			ID:               1,
 			Name:             "group-a",
 			Enabled:          true,
 			EffectiveIP:      "127.0.0.1",
 			ClientSecretHash: tokenHash,
-			Snapshot: ConfigSnapshot{
+			Snapshot: controlrepo.ConfigSnapshot{
 				Version:       1,
 				GeneratedAtMs: 100,
 				Tunnels: []protocol.TunnelEntry{
@@ -939,7 +941,7 @@ func TestServerScenarioKeepsEffectiveIPRuntimeIssueAcrossHighFrequencyEmptyAndFu
 	}
 
 	repo.group.EffectiveIP = "127.0.0.2"
-	repo.group.Snapshot = ConfigSnapshot{
+	repo.group.Snapshot = controlrepo.ConfigSnapshot{
 		Version:       2,
 		GeneratedAtMs: 200,
 		Tunnels: []protocol.TunnelEntry{

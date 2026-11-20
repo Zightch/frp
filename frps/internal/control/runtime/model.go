@@ -8,7 +8,6 @@ import (
 	controllistener "github.com/zightch/frp/frps/internal/control/runtime/listener"
 	controlruntimestate "github.com/zightch/frp/frps/internal/control/runtime/state"
 	controlsession "github.com/zightch/frp/frps/internal/control/session"
-	"github.com/zightch/frp/frps/pkg/protocol"
 	"github.com/zightch/frp/frps/pkg/observe"
 )
 
@@ -33,11 +32,6 @@ type RuntimeGroupSnapshot struct {
 	Snapshot ConfigSnapshot
 }
 
-// FilterTunnelsByID filters tunnels by the given tunnel IDs.
-func FilterTunnelsByID(tunnels []protocol.TunnelEntry, tunnelIDs map[uint32]struct{}) []protocol.TunnelEntry {
-	return controldomainruntime.FilterTunnelsByID(tunnels, tunnelIDs)
-}
-
 // ActiveRuntimeTunnelIDs returns the active runtime tunnel IDs for the session.
 func (s SessionSnapshot) ActiveRuntimeTunnelIDs() map[uint32]struct{} {
 	if s.Runtime.Frozen {
@@ -56,7 +50,7 @@ func (s SessionSnapshot) ActiveRuntimeGroup() (RuntimeGroupSnapshot, bool) {
 	group := s.Config.Group
 	config := s.Config.RuntimeObservedConfig()
 	snapshot := config.Snapshot
-	snapshot.Tunnels = FilterTunnelsByID(snapshot.Tunnels, activeTunnelIDs)
+	snapshot.Tunnels = controldomainruntime.FilterTunnelsByID(snapshot.Tunnels, activeTunnelIDs)
 	if len(snapshot.Tunnels) == 0 {
 		return RuntimeGroupSnapshot{}, false
 	}
@@ -67,16 +61,6 @@ func (s SessionSnapshot) ActiveRuntimeGroup() (RuntimeGroupSnapshot, bool) {
 		Group:    group,
 		Snapshot: snapshot,
 	}, true
-}
-
-// ListenerAddr extracts the bind IP and port from a net.Addr.
-func ListenerAddr(addr net.Addr) (string, uint16) {
-	return controlruntimestate.ListenerAddr(addr)
-}
-
-// ObserveRuntimeListeners builds a list of observed listeners from TCP and UDP listener maps.
-func ObserveRuntimeListeners(tcp map[uint32][]net.Listener, udp map[uint32][]controlbind.UDPListener) []ObservedListener {
-	return controlruntimestate.ObserveRuntimeListeners(tcp, udp)
 }
 
 // CloseStartedTunnelListeners closes the given TCP and UDP listeners.

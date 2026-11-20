@@ -18,6 +18,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/zightch/frp/frps/internal/api/groupconfig"
 	authn "github.com/zightch/frp/frps/internal/auth"
 	"github.com/zightch/frp/frps/internal/dbschema"
 	"github.com/zightch/frp/frps/internal/storage"
@@ -28,8 +29,8 @@ import (
 func TestHealthEndpoint(t *testing.T) {
 	server, err := NewServer(
 		Options{
-			Addr:              "127.0.0.1:7080",
-			Auth:              newTestAuthManager(t, false),
+			Addr: "127.0.0.1:7080",
+			Auth: newTestAuthManager(t, false),
 		},
 		slog.New(slog.NewTextHandler(io.Discard, nil)),
 		"test",
@@ -75,9 +76,9 @@ func TestAuthInitializationLoginAndSessionEndpoints(t *testing.T) {
 
 	server, err := NewServer(
 		Options{
-			Addr:              "127.0.0.1:7080",
-			Store:             store,
-			Auth:              manager,
+			Addr:  "127.0.0.1:7080",
+			Store: store,
+			Auth:  manager,
 		},
 		slog.New(slog.NewTextHandler(io.Discard, nil)),
 		"test",
@@ -297,9 +298,9 @@ func TestAuthLoginRequiresExplicitTakeoverWhenAdministratorOccupied(t *testing.T
 
 	server, err := NewServer(
 		Options{
-			Addr:              "127.0.0.1:7080",
-			Store:             store,
-			Auth:              manager,
+			Addr:  "127.0.0.1:7080",
+			Store: store,
+			Auth:  manager,
 		},
 		slog.New(slog.NewTextHandler(io.Discard, nil)),
 		"test",
@@ -362,9 +363,9 @@ func TestAuthTakeoverPageBecomesStaleAfterAdministratorLogsOut(t *testing.T) {
 
 	server, err := NewServer(
 		Options{
-			Addr:              "127.0.0.1:7080",
-			Store:             store,
-			Auth:              manager,
+			Addr:  "127.0.0.1:7080",
+			Store: store,
+			Auth:  manager,
 		},
 		slog.New(slog.NewTextHandler(io.Discard, nil)),
 		"test",
@@ -422,9 +423,9 @@ func TestAuthOnlyOneWaitingPageCanTakeOverObservedAdministrator(t *testing.T) {
 
 	server, err := NewServer(
 		Options{
-			Addr:              "127.0.0.1:7080",
-			Store:             store,
-			Auth:              manager,
+			Addr:  "127.0.0.1:7080",
+			Store: store,
+			Auth:  manager,
 		},
 		slog.New(slog.NewTextHandler(io.Discard, nil)),
 		"test",
@@ -511,9 +512,9 @@ func TestAuthStateResetsAfterAuthFileDeletion(t *testing.T) {
 
 	server, err := NewServer(
 		Options{
-			Addr:              "127.0.0.1:7080",
-			Store:             store,
-			Auth:              manager,
+			Addr:  "127.0.0.1:7080",
+			Store: store,
+			Auth:  manager,
 		},
 		slog.New(slog.NewTextHandler(io.Discard, nil)),
 		"test",
@@ -620,9 +621,9 @@ func TestManagementKeySmokeFlow(t *testing.T) {
 
 	server, err := NewServer(
 		Options{
-			Addr:              "127.0.0.1:7080",
-			Store:             store,
-			Auth:              manager,
+			Addr:  "127.0.0.1:7080",
+			Store: store,
+			Auth:  manager,
 		},
 		slog.New(slog.NewTextHandler(io.Discard, nil)),
 		"test",
@@ -757,7 +758,7 @@ func TestManagementKeySmokeFlow(t *testing.T) {
 	if item["effective_ip"] != "0.0.0.0" {
 		t.Fatalf("unexpected effective_ip in create response: %#v", item)
 	}
-	if item["status"] != proxyGroupStatusEnabled {
+	if item["status"] != groupconfig.ProxyGroupStatusEnabled {
 		t.Fatalf("unexpected create status: %#v", item)
 	}
 
@@ -802,8 +803,8 @@ func TestProxyGroupEffectiveIPCRUDValidation(t *testing.T) {
 
 	server, err := NewServer(
 		Options{
-			Addr:              "127.0.0.1:7080",
-			Store:             store,
+			Addr:  "127.0.0.1:7080",
+			Store: store,
 			Network: staticSnapshotReader{
 				snapshot: system.Snapshot{
 					AvailableIPs: []system.IPAddress{
@@ -845,7 +846,7 @@ func TestProxyGroupEffectiveIPCRUDValidation(t *testing.T) {
 	if item["effective_ip"] != "127.0.0.1" {
 		t.Fatalf("unexpected create effective_ip: %#v", item)
 	}
-	if item["status"] != proxyGroupStatusEnabled {
+	if item["status"] != groupconfig.ProxyGroupStatusEnabled {
 		t.Fatalf("unexpected create status: %#v", item)
 	}
 
@@ -885,7 +886,7 @@ func TestProxyGroupEffectiveIPCRUDValidation(t *testing.T) {
 	if updatedItem["enabled"] != false {
 		t.Fatalf("unexpected update enabled flag: %#v", updatedItem)
 	}
-	if updatedItem["status"] != proxyGroupStatusDisabled {
+	if updatedItem["status"] != groupconfig.ProxyGroupStatusDisabled {
 		t.Fatalf("unexpected update status: %#v", updatedItem)
 	}
 
@@ -909,7 +910,7 @@ func TestProxyGroupEffectiveIPCRUDValidation(t *testing.T) {
 	if listItem["effective_ip"] != "any" {
 		t.Fatalf("unexpected list effective_ip: %#v", listItem)
 	}
-	if listItem["status"] != proxyGroupStatusDisabled {
+	if listItem["status"] != groupconfig.ProxyGroupStatusDisabled {
 		t.Fatalf("unexpected list status: %#v", listItem)
 	}
 
@@ -936,7 +937,7 @@ func TestProxyGroupEffectiveIPCRUDValidation(t *testing.T) {
 	if resetItem["effective_ip"] != "any" {
 		t.Fatalf("unexpected credential rotation effective_ip: %#v", resetItem)
 	}
-	if resetItem["status"] != proxyGroupStatusDisabled {
+	if resetItem["status"] != groupconfig.ProxyGroupStatusDisabled {
 		t.Fatalf("unexpected credential rotation status: %#v", resetItem)
 	}
 }
@@ -947,8 +948,8 @@ func TestProxyGroupPatchAllowsPartialUpdateAndRejectsEmptyPatch(t *testing.T) {
 
 	server, err := NewServer(
 		Options{
-			Addr:              "127.0.0.1:7080",
-			Store:             store,
+			Addr:  "127.0.0.1:7080",
+			Store: store,
 			Network: staticSnapshotReader{
 				snapshot: system.Snapshot{
 					AvailableIPs: []system.IPAddress{
@@ -1023,7 +1024,7 @@ func TestProxyGroupPatchAllowsPartialUpdateAndRejectsEmptyPatch(t *testing.T) {
 	if updatedItem["enabled"] != true {
 		t.Fatalf("unexpected preserved enabled: %#v", updatedItem)
 	}
-	if updatedItem["status"] != proxyGroupStatusEnabled {
+	if updatedItem["status"] != groupconfig.ProxyGroupStatusEnabled {
 		t.Fatalf("unexpected preserved status: %#v", updatedItem)
 	}
 }
@@ -1035,8 +1036,8 @@ func TestManagementMutationsRefreshAffectedGroups(t *testing.T) {
 
 	server, err := NewServer(
 		Options{
-			Addr:              "127.0.0.1:7080",
-			Store:             store,
+			Addr:  "127.0.0.1:7080",
+			Store: store,
 			Network: staticSnapshotReader{
 				snapshot: system.Snapshot{
 					AvailableIPs: []system.IPAddress{
@@ -1204,8 +1205,8 @@ func TestRatePolicyCRUDAndBindings(t *testing.T) {
 
 	server, err := NewServer(
 		Options{
-			Addr:              "127.0.0.1:7080",
-			Store:             store,
+			Addr:  "127.0.0.1:7080",
+			Store: store,
 			Network: staticSnapshotReader{
 				snapshot: system.Snapshot{
 					AvailableIPs: []system.IPAddress{
@@ -1510,8 +1511,8 @@ func TestRatePolicyMutationsRefreshAffectedGroups(t *testing.T) {
 
 	server, err := NewServer(
 		Options{
-			Addr:              "127.0.0.1:7080",
-			Store:             store,
+			Addr:  "127.0.0.1:7080",
+			Store: store,
 			Network: staticSnapshotReader{
 				snapshot: system.Snapshot{
 					AvailableIPs: []system.IPAddress{
@@ -1713,8 +1714,8 @@ func TestDeletingTunnelOrProxyGroupCleansRatePolicyBindings(t *testing.T) {
 
 	server, err := NewServer(
 		Options{
-			Addr:              "127.0.0.1:7080",
-			Store:             store,
+			Addr:  "127.0.0.1:7080",
+			Store: store,
 			Network: staticSnapshotReader{
 				snapshot: system.Snapshot{
 					AvailableIPs: []system.IPAddress{
@@ -1899,8 +1900,8 @@ func TestTunnelStatusesIncludeEnabledDisabledAndAbnormal(t *testing.T) {
 
 	server, err := NewServer(
 		Options{
-			Addr:              "127.0.0.1:7080",
-			Store:             store,
+			Addr:  "127.0.0.1:7080",
+			Store: store,
 			Network: staticSnapshotReader{
 				snapshot: system.Snapshot{
 					AvailableIPs: []system.IPAddress{
@@ -1948,13 +1949,13 @@ func TestTunnelStatusesIncludeEnabledDisabledAndAbnormal(t *testing.T) {
 		statuses[item["name"].(string)] = item
 	}
 
-	if statuses["disabled-a"]["status"] != tunnelStatusDisabled {
+	if statuses["disabled-a"]["status"] != groupconfig.TunnelStatusDisabled {
 		t.Fatalf("unexpected disabled-a status: %#v", statuses["disabled-a"])
 	}
-	if statuses["enabled-a"]["status"] != tunnelStatusEnabled {
+	if statuses["enabled-a"]["status"] != groupconfig.TunnelStatusEnabled {
 		t.Fatalf("unexpected enabled-a status: %#v", statuses["enabled-a"])
 	}
-	if statuses["abnormal-a"]["status"] != tunnelStatusAbnormal {
+	if statuses["abnormal-a"]["status"] != groupconfig.TunnelStatusAbnormal {
 		t.Fatalf("unexpected abnormal-a status: %#v", statuses["abnormal-a"])
 	}
 	if statuses["abnormal-a"]["status_reason"] != runtime.issues[5] {
@@ -1968,9 +1969,9 @@ func TestProxyGroupCreateAllowsSpecialIPv6WithoutSnapshot(t *testing.T) {
 
 	server, err := NewServer(
 		Options{
-			Addr:              "127.0.0.1:7080",
-			Store:             store,
-			Auth:              manager,
+			Addr:  "127.0.0.1:7080",
+			Store: store,
+			Auth:  manager,
 		},
 		slog.New(slog.NewTextHandler(io.Discard, nil)),
 		"test",
@@ -2001,7 +2002,7 @@ func TestProxyGroupCreateAllowsSpecialIPv6WithoutSnapshot(t *testing.T) {
 	if item["effective_ip"] != "::" {
 		t.Fatalf("unexpected create effective_ip: %#v", item)
 	}
-	if item["status"] != proxyGroupStatusEnabled {
+	if item["status"] != groupconfig.ProxyGroupStatusEnabled {
 		t.Fatalf("unexpected create status: %#v", item)
 	}
 
@@ -2025,7 +2026,7 @@ func TestProxyGroupCreateAllowsSpecialIPv6WithoutSnapshot(t *testing.T) {
 	if listItem["effective_ip"] != "::" {
 		t.Fatalf("unexpected list effective_ip: %#v", listItem)
 	}
-	if listItem["status"] != proxyGroupStatusEnabled {
+	if listItem["status"] != groupconfig.ProxyGroupStatusEnabled {
 		t.Fatalf("unexpected list status: %#v", listItem)
 	}
 }
@@ -2043,10 +2044,10 @@ func TestProxyGroupStatusBecomesAbnormalWhenEffectiveIPLeavesSnapshot(t *testing
 
 	server, err := NewServer(
 		Options{
-			Addr:              "127.0.0.1:7080",
-			Store:             store,
-			Network:           reader,
-			Auth:              manager,
+			Addr:    "127.0.0.1:7080",
+			Store:   store,
+			Network: reader,
+			Auth:    manager,
 		},
 		slog.New(slog.NewTextHandler(io.Discard, nil)),
 		"test",
@@ -2074,7 +2075,7 @@ func TestProxyGroupStatusBecomesAbnormalWhenEffectiveIPLeavesSnapshot(t *testing
 	if !ok {
 		t.Fatalf("unexpected create payload: %#v", created.JSON)
 	}
-	if item["status"] != proxyGroupStatusEnabled {
+	if item["status"] != groupconfig.ProxyGroupStatusEnabled {
 		t.Fatalf("unexpected create status: %#v", item)
 	}
 
@@ -2101,10 +2102,10 @@ func TestProxyGroupStatusBecomesAbnormalWhenEffectiveIPLeavesSnapshot(t *testing
 	if !ok {
 		t.Fatalf("unexpected list item payload: %#v", items[0])
 	}
-	if listItem["status"] != proxyGroupStatusAbnormal {
+	if listItem["status"] != groupconfig.ProxyGroupStatusAbnormal {
 		t.Fatalf("unexpected abnormal status: %#v", listItem)
 	}
-	if listItem["status_reason"] != proxyGroupStatusReasonMissingLocalIP {
+	if listItem["status_reason"] != groupconfig.ProxyGroupStatusReasonMissingLocalIP {
 		t.Fatalf("unexpected abnormal reason: %#v", listItem)
 	}
 }
@@ -2122,10 +2123,10 @@ func TestProxyGroupPatchAllowsDisableWhenStoredEffectiveIPIsStale(t *testing.T) 
 
 	server, err := NewServer(
 		Options{
-			Addr:              "127.0.0.1:7080",
-			Store:             store,
-			Network:           reader,
-			Auth:              manager,
+			Addr:    "127.0.0.1:7080",
+			Store:   store,
+			Network: reader,
+			Auth:    manager,
 		},
 		slog.New(slog.NewTextHandler(io.Discard, nil)),
 		"test",
@@ -2185,7 +2186,7 @@ func TestProxyGroupPatchAllowsDisableWhenStoredEffectiveIPIsStale(t *testing.T) 
 	if updatedItem["enabled"] != false {
 		t.Fatalf("unexpected updated enabled: %#v", updatedItem)
 	}
-	if updatedItem["status"] != proxyGroupStatusDisabled {
+	if updatedItem["status"] != groupconfig.ProxyGroupStatusDisabled {
 		t.Fatalf("unexpected disabled status: %#v", updatedItem)
 	}
 }
@@ -2196,8 +2197,8 @@ func TestLocalIPsEndpoint(t *testing.T) {
 
 	server, err := NewServer(
 		Options{
-			Addr:              "127.0.0.1:7080",
-			Store:             store,
+			Addr:  "127.0.0.1:7080",
+			Store: store,
 			Network: staticSnapshotReader{
 				snapshot: system.Snapshot{
 					AvailableIPs: []system.IPAddress{
@@ -2266,9 +2267,9 @@ func TestLocalIPsEndpointReturnsUnavailableWithoutSnapshot(t *testing.T) {
 
 	server, err := NewServer(
 		Options{
-			Addr:              "127.0.0.1:7080",
-			Store:             store,
-			Auth:              manager,
+			Addr:  "127.0.0.1:7080",
+			Store: store,
+			Auth:  manager,
 		},
 		slog.New(slog.NewTextHandler(io.Discard, nil)),
 		"test",
@@ -2293,9 +2294,9 @@ func TestLocalIPsEndpointReturnsUnavailableWithoutSnapshot(t *testing.T) {
 func TestWebUIHandlerServesStaticFilesAndSPAFallback(t *testing.T) {
 	server, err := NewServer(
 		Options{
-			Addr:              "127.0.0.1:7080",
-			Auth:              newTestAuthManager(t, false),
-			WebUIDistDir:      newTestWebUIDist(t),
+			Addr:         "127.0.0.1:7080",
+			Auth:         newTestAuthManager(t, false),
+			WebUIDistDir: newTestWebUIDist(t),
 		},
 		slog.New(slog.NewTextHandler(io.Discard, nil)),
 		"test",
@@ -2341,10 +2342,10 @@ func TestWebUIHandlerServesStaticFilesAndSPAFallback(t *testing.T) {
 func TestWebUIHandlerSupportsConfiguredPathPrefix(t *testing.T) {
 	server, err := NewServer(
 		Options{
-			Addr:              "127.0.0.1:7080",
-			Auth:              newTestAuthManager(t, false),
-			WebUIDistDir:      newTestWebUIDist(t),
-			WebUIPathPrefix:   "/ops/frps",
+			Addr:            "127.0.0.1:7080",
+			Auth:            newTestAuthManager(t, false),
+			WebUIDistDir:    newTestWebUIDist(t),
+			WebUIPathPrefix: "/ops/frps",
 		},
 		slog.New(slog.NewTextHandler(io.Discard, nil)),
 		"test",
@@ -2426,9 +2427,9 @@ func TestWebUIHandlerSupportsConfiguredPathPrefix(t *testing.T) {
 func TestNewServerFallsBackWhenWebUIDistDirMissing(t *testing.T) {
 	server, err := NewServer(
 		Options{
-			Addr:              "127.0.0.1:7080",
-			Auth:              newTestAuthManager(t, false),
-			WebUIDistDir:      filepath.Join(t.TempDir(), "missing-dist"),
+			Addr:         "127.0.0.1:7080",
+			Auth:         newTestAuthManager(t, false),
+			WebUIDistDir: filepath.Join(t.TempDir(), "missing-dist"),
 		},
 		slog.New(slog.NewTextHandler(io.Discard, nil)),
 		"test",
@@ -2458,9 +2459,9 @@ func TestNewServerFallsBackWhenWebUIIndexMissing(t *testing.T) {
 
 	server, err := NewServer(
 		Options{
-			Addr:              "127.0.0.1:7080",
-			Auth:              newTestAuthManager(t, false),
-			WebUIDistDir:      distDir,
+			Addr:         "127.0.0.1:7080",
+			Auth:         newTestAuthManager(t, false),
+			WebUIDistDir: distDir,
 		},
 		slog.New(slog.NewTextHandler(io.Discard, nil)),
 		"test",
@@ -2487,9 +2488,9 @@ func TestNewServerRejectsInvalidWebUIDistPath(t *testing.T) {
 
 	_, err := NewServer(
 		Options{
-			Addr:              "127.0.0.1:7080",
-			Auth:              newTestAuthManager(t, false),
-			WebUIDistDir:      distPath,
+			Addr:         "127.0.0.1:7080",
+			Auth:         newTestAuthManager(t, false),
+			WebUIDistDir: distPath,
 		},
 		slog.New(slog.NewTextHandler(io.Discard, nil)),
 		"test",
@@ -2858,9 +2859,16 @@ func (r *recordingTunnelRuntimeStatusReader) TunnelRuntimeIssues() map[int64]str
 	return issues
 }
 
+func boolToInt(value bool) int {
+	if value {
+		return 1
+	}
+	return 0
+}
+
 func insertProxyGroup(t *testing.T, store *storage.SQL, id int64, name, tokenID, tokenHash, effectiveIP string, enabled bool) {
 	t.Helper()
-	now := schemaTimestamp()
+	now := time.Now().UTC().Format(storage.TimestampLayout)
 	if _, err := store.Exec(
 		`INSERT INTO proxy_groups (id, name, client_id, client_secret_hash, effective_ip, enabled, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
 		id,
@@ -2878,7 +2886,7 @@ func insertProxyGroup(t *testing.T, store *storage.SQL, id int64, name, tokenID,
 
 func insertTunnel(t *testing.T, store *storage.SQL, id int64, groupID int64, name, protocol string, remoteStart, remoteEnd int64, enabled bool) {
 	t.Helper()
-	now := schemaTimestamp()
+	now := time.Now().UTC().Format(storage.TimestampLayout)
 	remoteType := "single"
 	if remoteStart != remoteEnd {
 		remoteType = "range"

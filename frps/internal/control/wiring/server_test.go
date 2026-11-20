@@ -15,6 +15,7 @@ import (
 	"testing"
 	"time"
 
+	controlrepo "github.com/zightch/frp/frps/internal/control/repo"
 	controlruntime "github.com/zightch/frp/frps/internal/control/runtime"
 	controlsession "github.com/zightch/frp/frps/internal/control/session"
 	"github.com/zightch/frp/frps/internal/system"
@@ -38,13 +39,13 @@ func TestServerAuthenticateAndHeartbeat(t *testing.T) {
 	server := NewServer(
 		Options{
 			Repository: stubRepository{
-				group: GroupRuntime{
+				group: controlrepo.GroupRuntime{
 					ID:               1,
 					Name:             "group-a",
 					Enabled:          true,
 					EffectiveIP:      system.AnyIPv4,
 					ClientSecretHash: tokenHash,
-					Snapshot: ConfigSnapshot{
+					Snapshot: controlrepo.ConfigSnapshot{
 						Version:       99,
 						GeneratedAtMs: 1234,
 						Tunnels: []protocol.TunnelEntry{
@@ -203,13 +204,13 @@ func TestServerForwardsTCPStream(t *testing.T) {
 	server := NewServer(
 		Options{
 			Repository: stubRepository{
-				group: GroupRuntime{
+				group: controlrepo.GroupRuntime{
 					ID:               1,
 					Name:             "group-a",
 					Enabled:          true,
 					EffectiveIP:      system.AnyIPv4,
 					ClientSecretHash: tokenHash,
-					Snapshot: ConfigSnapshot{
+					Snapshot: controlrepo.ConfigSnapshot{
 						Version:       99,
 						GeneratedAtMs: 1234,
 						Tunnels: []protocol.TunnelEntry{
@@ -366,13 +367,13 @@ func TestServerForwardsPublicUDPDatagramsAndReusesSession(t *testing.T) {
 	server := NewServer(
 		Options{
 			Repository: stubRepository{
-				group: GroupRuntime{
+				group: controlrepo.GroupRuntime{
 					ID:               1,
 					Name:             "group-a",
 					Enabled:          true,
 					EffectiveIP:      system.AnyIPv4,
 					ClientSecretHash: tokenHash,
-					Snapshot: ConfigSnapshot{
+					Snapshot: controlrepo.ConfigSnapshot{
 						Version:       99,
 						GeneratedAtMs: 1234,
 						Tunnels: []protocol.TunnelEntry{
@@ -510,12 +511,12 @@ func TestServerCleansUpIdleUDPSessionAndNotifiesClient(t *testing.T) {
 
 	session := newSessionState(
 		1,
-		GroupRuntime{
+		controlrepo.GroupRuntime{
 			ID:          1,
 			Name:        "group-a",
 			EffectiveIP: system.AnyIPv4,
 		},
-		ConfigSnapshot{
+		controlrepo.ConfigSnapshot{
 			Tunnels: []protocol.TunnelEntry{
 				{
 					TunnelID:    10,
@@ -606,11 +607,11 @@ func TestServerEnsureTunnelListenersUsesGroupEffectiveIP(t *testing.T) {
 	defer clientConn.Close()
 	defer serverConn.Close()
 
-	session := newTestSessionState(GroupRuntime{
+	session := newTestSessionState(controlrepo.GroupRuntime{
 		ID:          1,
 		Name:        "group-a",
 		EffectiveIP: "127.0.0.1",
-	}, ConfigSnapshot{
+	}, controlrepo.ConfigSnapshot{
 		Tunnels: []protocol.TunnelEntry{
 			{
 				TunnelID:    7,
@@ -671,11 +672,11 @@ func TestServerEnsureTunnelListenersRejectsMissingLocalEffectiveIP(t *testing.T)
 	defer clientConn.Close()
 	defer serverConn.Close()
 
-	session := newTestSessionState(GroupRuntime{
+	session := newTestSessionState(controlrepo.GroupRuntime{
 		ID:          1,
 		Name:        "group-a",
 		EffectiveIP: "127.0.0.1",
-	}, ConfigSnapshot{
+	}, controlrepo.ConfigSnapshot{
 		Tunnels: []protocol.TunnelEntry{
 			{
 				TunnelID:    7,
@@ -711,7 +712,7 @@ func TestServerResolveGroupEffectiveIPAllowsSpecialIPv6WithoutSnapshot(t *testin
 		"test-server",
 	)
 
-	bindIP, err := server.resolveGroupEffectiveIP(GroupRuntime{EffectiveIP: system.AnyIPv6})
+	bindIP, err := server.resolveGroupEffectiveIP(controlrepo.GroupRuntime{EffectiveIP: system.AnyIPv6})
 	if err != nil {
 		t.Fatalf("resolve group effective_ip: %v", err)
 	}
@@ -737,13 +738,13 @@ func TestServerStartsTunnelListenerOnlyAfterConfigAckAndStopsOnShutdown(t *testi
 	server := NewServer(
 		Options{
 			Repository: stubRepository{
-				group: GroupRuntime{
+				group: controlrepo.GroupRuntime{
 					ID:               1,
 					Name:             "group-a",
 					Enabled:          true,
 					EffectiveIP:      system.AnyIPv4,
 					ClientSecretHash: tokenHash,
-					Snapshot: ConfigSnapshot{
+					Snapshot: controlrepo.ConfigSnapshot{
 						Version:       99,
 						GeneratedAtMs: 1234,
 						Tunnels: []protocol.TunnelEntry{
@@ -830,13 +831,13 @@ func TestServerClosesPublicTCPConnectionWhenNoIdleWorkConn(t *testing.T) {
 	server := NewServer(
 		Options{
 			Repository: stubRepository{
-				group: GroupRuntime{
+				group: controlrepo.GroupRuntime{
 					ID:               1,
 					Name:             "group-a",
 					Enabled:          true,
 					EffectiveIP:      system.AnyIPv4,
 					ClientSecretHash: tokenHash,
-					Snapshot: ConfigSnapshot{
+					Snapshot: controlrepo.ConfigSnapshot{
 						Version:       99,
 						GeneratedAtMs: 1234,
 						Tunnels: []protocol.TunnelEntry{
@@ -926,13 +927,13 @@ func TestServerRejectsInitialConfigAckWhenEffectiveIPIsNotCurrentLocalIP(t *test
 	server := NewServer(
 		Options{
 			Repository: stubRepository{
-				group: GroupRuntime{
+				group: controlrepo.GroupRuntime{
 					ID:               1,
 					Name:             "group-a",
 					Enabled:          true,
 					EffectiveIP:      "127.0.0.2",
 					ClientSecretHash: tokenHash,
-					Snapshot: ConfigSnapshot{
+					Snapshot: controlrepo.ConfigSnapshot{
 						Version:       99,
 						GeneratedAtMs: 1234,
 						Tunnels: []protocol.TunnelEntry{
@@ -1025,13 +1026,13 @@ func TestServerStartsListenersForEnabledTCPRangeTunnelAndUsesMatchedRemotePort(t
 	server := NewServer(
 		Options{
 			Repository: stubRepository{
-				group: GroupRuntime{
+				group: controlrepo.GroupRuntime{
 					ID:               1,
 					Name:             "group-a",
 					Enabled:          true,
 					EffectiveIP:      system.AnyIPv4,
 					ClientSecretHash: tokenHash,
-					Snapshot: ConfigSnapshot{
+					Snapshot: controlrepo.ConfigSnapshot{
 						Version:       99,
 						GeneratedAtMs: 1234,
 						Tunnels: []protocol.TunnelEntry{
@@ -1187,13 +1188,13 @@ func TestServerStartsListenersForEnabledUDPRangeTunnelAndUsesMatchedRemotePort(t
 	server := NewServer(
 		Options{
 			Repository: stubRepository{
-				group: GroupRuntime{
+				group: controlrepo.GroupRuntime{
 					ID:               1,
 					Name:             "group-a",
 					Enabled:          true,
 					EffectiveIP:      system.AnyIPv4,
 					ClientSecretHash: tokenHash,
-					Snapshot: ConfigSnapshot{
+					Snapshot: controlrepo.ConfigSnapshot{
 						Version:       99,
 						GeneratedAtMs: 1234,
 						Tunnels: []protocol.TunnelEntry{
@@ -1349,7 +1350,7 @@ func TestServerStartsListenersForEnabledUDPRangeTunnelAndUsesMatchedRemotePort(t
 func TestServerRejectsInvalidToken(t *testing.T) {
 	server := NewServer(
 		Options{
-			Repository: stubRepository{err: ErrGroupNotFound},
+			Repository: stubRepository{err: controlrepo.ErrGroupNotFound},
 			Timeouts:   testTimeouts(withControlTimeouts(time.Second, time.Second)),
 		},
 		slog.New(slog.NewTextHandler(io.Discard, nil)),
@@ -1450,13 +1451,13 @@ func TestServerSameClientLoginRejectedWhileOnline(t *testing.T) {
 	server := NewServer(
 		Options{
 			Repository: stubRepository{
-				group: GroupRuntime{
+				group: controlrepo.GroupRuntime{
 					ID:               1,
 					Name:             "group-a",
 					Enabled:          true,
 					EffectiveIP:      system.AnyIPv4,
 					ClientSecretHash: tokenHash,
-					Snapshot: ConfigSnapshot{
+					Snapshot: controlrepo.ConfigSnapshot{
 						Version:       99,
 						GeneratedAtMs: 1234,
 						Tunnels: []protocol.TunnelEntry{
@@ -1589,13 +1590,13 @@ func TestServerHandlesUDPControlFramesWithoutEndingSession(t *testing.T) {
 	server := NewServer(
 		Options{
 			Repository: stubRepository{
-				group: GroupRuntime{
+				group: controlrepo.GroupRuntime{
 					ID:               1,
 					Name:             "group-a",
 					Enabled:          true,
 					EffectiveIP:      system.AnyIPv4,
 					ClientSecretHash: tokenHash,
-					Snapshot: ConfigSnapshot{
+					Snapshot: controlrepo.ConfigSnapshot{
 						Version:       99,
 						GeneratedAtMs: 1234,
 						Tunnels: []protocol.TunnelEntry{
@@ -1702,13 +1703,13 @@ func TestServerRefreshGroupPushesUpdatedConfigToActiveSession(t *testing.T) {
 	remotePort := freeTCPPort(t)
 
 	repo := &mutableRepository{
-		group: GroupRuntime{
+		group: controlrepo.GroupRuntime{
 			ID:               1,
 			Name:             "group-a",
 			Enabled:          true,
 			EffectiveIP:      system.AnyIPv4,
 			ClientSecretHash: tokenHash,
-			Snapshot: ConfigSnapshot{
+			Snapshot: controlrepo.ConfigSnapshot{
 				Version:       1,
 				GeneratedAtMs: 100,
 			},
@@ -1740,7 +1741,7 @@ func TestServerRefreshGroupPushesUpdatedConfigToActiveSession(t *testing.T) {
 	}
 	waitForIdleConfig(t, active.session)
 
-	repo.group.Snapshot = ConfigSnapshot{
+	repo.group.Snapshot = controlrepo.ConfigSnapshot{
 		Version:       2,
 		GeneratedAtMs: 200,
 		Tunnels: []protocol.TunnelEntry{
@@ -1816,13 +1817,13 @@ func TestServerRefreshGroupClosesSessionWhenConfigPushPending(t *testing.T) {
 	remotePort := freeTCPPort(t)
 
 	repo := &mutableRepository{
-		group: GroupRuntime{
+		group: controlrepo.GroupRuntime{
 			ID:               1,
 			Name:             "group-a",
 			Enabled:          true,
 			EffectiveIP:      system.AnyIPv4,
 			ClientSecretHash: tokenHash,
-			Snapshot: ConfigSnapshot{
+			Snapshot: controlrepo.ConfigSnapshot{
 				Version:       1,
 				GeneratedAtMs: 100,
 			},
@@ -1842,7 +1843,7 @@ func TestServerRefreshGroupClosesSessionWhenConfigPushPending(t *testing.T) {
 	defer clientConn.Close()
 
 	waitForActiveGroupSession(t, server, repo.group.ID)
-	repo.group.Snapshot = ConfigSnapshot{
+	repo.group.Snapshot = controlrepo.ConfigSnapshot{
 		Version:       2,
 		GeneratedAtMs: 200,
 		Tunnels: []protocol.TunnelEntry{
@@ -1907,13 +1908,13 @@ func TestServerRefreshGroupBlocksReplacementSessionUntilRefreshCompletes(t *test
 	remotePort := freeTCPPort(t)
 
 	repo := &blockingRepository{
-		group: GroupRuntime{
+		group: controlrepo.GroupRuntime{
 			ID:               1,
 			Name:             "group-a",
 			Enabled:          true,
 			EffectiveIP:      system.AnyIPv4,
 			ClientSecretHash: tokenHash,
-			Snapshot: ConfigSnapshot{
+			Snapshot: controlrepo.ConfigSnapshot{
 				Version:       1,
 				GeneratedAtMs: 100,
 			},
@@ -1947,7 +1948,7 @@ func TestServerRefreshGroupBlocksReplacementSessionUntilRefreshCompletes(t *test
 	}
 	waitForIdleConfig(t, active.session)
 
-	repo.group.Snapshot = ConfigSnapshot{
+	repo.group.Snapshot = controlrepo.ConfigSnapshot{
 		Version:       2,
 		GeneratedAtMs: 200,
 		Tunnels: []protocol.TunnelEntry{
@@ -2029,442 +2030,6 @@ func TestServerRefreshGroupBlocksReplacementSessionUntilRefreshCompletes(t *test
 	}
 }
 
-func TestServerRefreshGroupFreezesRuntimeUntilAckAndRebuildsListeners(t *testing.T) {
-	t.Skip("obsolete under session-state semantics: runtime drain/rebind now occurs after refreshed config ack, not before")
-}
-
-func TestServerRefreshGroupRebindsListenersWhenOnlyEffectiveIPChanges(t *testing.T) {
-	t.Skip("obsolete under session-state semantics: effective_ip changes are applied through refreshed config ack, not immediate local rebind")
-}
-
-func TestServerRefreshGroupPushesEmptyConfigWhenEffectiveIPBecomesNotCurrentLocalIP(t *testing.T) {
-	t.Skip("obsolete under session-state semantics: empty-runtime shrink now preserves existing runtime until refreshed config ack")
-}
-
-func TestServerScanNonListeningTunnelRuntimeIssuesRepushesConfigAfterEffectiveIPBecomesLocalAgain(t *testing.T) {
-	t.Skip("obsolete under session-state semantics: runtime scan is no longer the primary config replay path")
-
-	var tokenID [16]byte
-	copy(tokenID[:], []byte("token-id-1234567"))
-
-	var tokenSecret [32]byte
-	copy(tokenSecret[:], []byte("0123456789abcdef0123456789abcdef"))
-	tokenHash := sha256.Sum256(tokenSecret[:])
-
-	host, err := protocol.ParseHost("127.0.0.1")
-	if err != nil {
-		t.Fatalf("parse host: %v", err)
-	}
-
-	tcpPort := freeTCPPort(t)
-	repo := &mutableRepository{
-		group: GroupRuntime{
-			ID:               1,
-			Name:             "group-a",
-			Enabled:          true,
-			EffectiveIP:      "127.0.0.1",
-			ClientSecretHash: tokenHash,
-			Snapshot: ConfigSnapshot{
-				Version:       1,
-				GeneratedAtMs: 100,
-				Tunnels: []protocol.TunnelEntry{
-					{
-						TunnelID:    7,
-						Protocol:    protocol.ProtocolTCP,
-						TunnelFlags: protocol.TunnelFlagEnabled,
-						RemoteStart: uint16(tcpPort),
-						RemoteEnd:   uint16(tcpPort),
-						LocalHost:   host,
-						LocalStart:  2200,
-						LocalEnd:    2200,
-					},
-				},
-			},
-		},
-	}
-	network := &mutableSnapshotReader{
-		snapshot: system.Snapshot{
-			AvailableIPs: []system.IPAddress{
-				{Addr: "127.0.0.1", Family: system.FamilyIPv4},
-			},
-		},
-	}
-
-	server := NewServer(
-		Options{
-			Repository: repo,
-			Network:    network,
-		},
-		slog.New(slog.NewTextHandler(io.Discard, nil)),
-		"test-server",
-	)
-
-	clientConn, done, configFrame := authenticateServerSession(t, server, tokenID, tokenHash)
-	defer clientConn.Close()
-
-	configPush, err := protocol.UnmarshalConfigPush(configFrame.Body)
-	if err != nil {
-		t.Fatalf("unmarshal initial config.push: %v", err)
-	}
-	writeConfigAck(t, clientConn, configFrame.RequestID, configPush.ConfigVersion)
-
-	active, ok := server.activeSession(repo.group.ID)
-	if !ok || active == nil {
-		waitForActiveGroupSession(t, server, repo.group.ID)
-		active, ok = server.activeSession(repo.group.ID)
-	}
-	if !ok || active == nil {
-		t.Fatalf("active session for group %d not found", repo.group.ID)
-	}
-	waitForIdleConfig(t, active.session)
-
-	repo.group.EffectiveIP = "127.0.0.2"
-	repo.group.Snapshot = ConfigSnapshot{
-		Version:       2,
-		GeneratedAtMs: 200,
-		Tunnels: []protocol.TunnelEntry{
-			{
-				TunnelID:    7,
-				Protocol:    protocol.ProtocolTCP,
-				TunnelFlags: protocol.TunnelFlagEnabled,
-				RemoteStart: uint16(tcpPort),
-				RemoteEnd:   uint16(tcpPort),
-				LocalHost:   host,
-				LocalStart:  2200,
-				LocalEnd:    2200,
-			},
-		},
-	}
-
-	refreshDone := make(chan struct{})
-	go func() {
-		defer close(refreshDone)
-		server.RefreshGroup(repo.group.ID)
-	}()
-
-	refreshedFrame := readMessage(t, clientConn)
-	if refreshedFrame.Type != protocol.TypeConfigPush {
-		t.Fatalf("expected empty config.push, got %s", refreshedFrame.Type.String())
-	}
-	refreshedPush, err := protocol.UnmarshalConfigPush(refreshedFrame.Body)
-	if err != nil {
-		t.Fatalf("unmarshal empty refreshed config.push: %v", err)
-	}
-	if refreshedPush.ConfigVersion != 2 || len(refreshedPush.Tunnels) != 0 {
-		t.Fatalf("unexpected empty refreshed config: %#v", refreshedPush)
-	}
-	writeConfigAck(t, clientConn, refreshedFrame.RequestID, refreshedPush.ConfigVersion)
-
-	select {
-	case <-refreshDone:
-	case <-time.After(time.Second):
-		t.Fatal("refresh did not complete")
-	}
-
-	waitForIdleConfig(t, active.session)
-	currentGroup, currentSnapshot := active.session.CurrentGroupAndSnapshot()
-	if currentGroup.EffectiveIP != "127.0.0.2" {
-		t.Fatalf("unexpected effective_ip after empty config refresh: %q", currentGroup.EffectiveIP)
-	}
-	if currentSnapshot.Version != 2 || len(currentSnapshot.Tunnels) != 0 {
-		t.Fatalf("unexpected snapshot after empty config refresh: %#v", currentSnapshot)
-	}
-	if reason := server.TunnelRuntimeIssues()[7]; !strings.Contains(reason, "当前不存在于本机") {
-		t.Fatalf("unexpected runtime issue after empty config refresh: %#v", server.TunnelRuntimeIssues())
-	}
-
-	network.setSnapshot(system.Snapshot{
-		AvailableIPs: []system.IPAddress{
-			{Addr: "127.0.0.1", Family: system.FamilyIPv4},
-			{Addr: "127.0.0.2", Family: system.FamilyIPv4},
-		},
-	})
-
-	scanDone := make(chan error, 1)
-	go func() {
-		scanDone <- server.scanNonListeningTunnelRuntimeIssues(context.Background())
-	}()
-
-	recoveredFrame := readMessage(t, clientConn)
-	if recoveredFrame.Type != protocol.TypeConfigPush {
-		t.Fatalf("expected recovered config.push, got %s", recoveredFrame.Type.String())
-	}
-	recoveredPush, err := protocol.UnmarshalConfigPush(recoveredFrame.Body)
-	if err != nil {
-		t.Fatalf("unmarshal recovered config.push: %v", err)
-	}
-	if recoveredPush.ConfigVersion != 2 || len(recoveredPush.Tunnels) != 1 {
-		t.Fatalf("unexpected recovered config.push: %#v", recoveredPush)
-	}
-	writeConfigAck(t, clientConn, recoveredFrame.RequestID, recoveredPush.ConfigVersion)
-
-	select {
-	case err := <-scanDone:
-		if err != nil {
-			t.Fatalf("scan runtime issues after effective_ip recovery: %v", err)
-		}
-	case <-time.After(time.Second):
-		t.Fatal("scan did not complete")
-	}
-
-	waitForIdleConfig(t, active.session)
-	deadline := time.Now().Add(2 * time.Second)
-	for {
-		active.session.RuntimeMu.Lock()
-		listenerCount := len(active.session.Runtime.Listeners.TCP[7])
-		active.session.RuntimeMu.Unlock()
-		if listenerCount == 1 {
-			break
-		}
-		if time.Now().After(deadline) {
-			t.Fatalf("expected recovered listener to start, got %d", listenerCount)
-		}
-		time.Sleep(10 * time.Millisecond)
-	}
-
-	currentGroup, currentSnapshot = active.session.CurrentGroupAndSnapshot()
-	if currentGroup.EffectiveIP != "127.0.0.2" {
-		t.Fatalf("unexpected effective_ip after recovered config push: %q", currentGroup.EffectiveIP)
-	}
-	if currentSnapshot.Version != 2 || len(currentSnapshot.Tunnels) != 1 {
-		t.Fatalf("unexpected snapshot after recovered config push: %#v", currentSnapshot)
-	}
-	if issues := server.TunnelRuntimeIssues(); len(issues) != 0 {
-		t.Fatalf("expected runtime issues to clear after config recovery: %#v", issues)
-	}
-
-	pingBody, err := protocol.MarshalHeartbeatPing(protocol.HeartbeatPing{ClientUnixMs: 12345})
-	if err != nil {
-		t.Fatalf("marshal heartbeat.ping: %v", err)
-	}
-	writeMessage(t, clientConn, protocol.Frame{
-		Type:      protocol.TypeHeartbeatPing,
-		RequestID: 3,
-		Body:      pingBody,
-	})
-	pongFrame := readMessage(t, clientConn)
-	if pongFrame.Type != protocol.TypeHeartbeatPong || pongFrame.RequestID != 3 {
-		t.Fatalf("unexpected heartbeat.pong after recovered config push: %#v", pongFrame)
-	}
-
-	_ = clientConn.Close()
-	select {
-	case <-done:
-	case <-time.After(2 * time.Second):
-		t.Fatal("server connection did not exit")
-	}
-}
-
-func TestServerRefreshGroupKeepsSessionAliveWhenEffectiveIPRebindPartiallyConflictsWithActiveGroup(t *testing.T) {
-	t.Skip("obsolete under session-state semantics: conflicting rebinds are resolved after refreshed config ack, not immediate in-place")
-
-	var tokenID [16]byte
-	copy(tokenID[:], []byte("token-id-1234567"))
-
-	var tokenSecret [32]byte
-	copy(tokenSecret[:], []byte("0123456789abcdef0123456789abcdef"))
-	tokenHash := sha256.Sum256(tokenSecret[:])
-
-	host, err := protocol.ParseHost("127.0.0.1")
-	if err != nil {
-		t.Fatalf("parse host: %v", err)
-	}
-
-	conflictPort := freeTCPPort(t)
-	healthyPort := freeTCPPortExcept(t, conflictPort)
-	repo := &mutableRepository{
-		group: GroupRuntime{
-			ID:               1,
-			Name:             "group-a",
-			Enabled:          true,
-			EffectiveIP:      "127.0.0.1",
-			ClientSecretHash: tokenHash,
-			Snapshot: ConfigSnapshot{
-				Version:       1,
-				GeneratedAtMs: 100,
-				Tunnels: []protocol.TunnelEntry{
-					{
-						TunnelID:    7,
-						Protocol:    protocol.ProtocolTCP,
-						TunnelFlags: protocol.TunnelFlagEnabled,
-						RemoteStart: uint16(conflictPort),
-						RemoteEnd:   uint16(conflictPort),
-						LocalHost:   host,
-						LocalStart:  2200,
-						LocalEnd:    2200,
-					},
-					{
-						TunnelID:    9,
-						Protocol:    protocol.ProtocolTCP,
-						TunnelFlags: protocol.TunnelFlagEnabled,
-						RemoteStart: uint16(healthyPort),
-						RemoteEnd:   uint16(healthyPort),
-						LocalHost:   host,
-						LocalStart:  2300,
-						LocalEnd:    2300,
-					},
-				},
-			},
-		},
-	}
-
-	server := NewServer(
-		Options{
-			Repository: repo,
-			Network: staticSnapshotReader{
-				snapshot: system.Snapshot{
-					AvailableIPs: []system.IPAddress{
-						{Addr: "127.0.0.1", Family: system.FamilyIPv4},
-						{Addr: "127.0.0.2", Family: system.FamilyIPv4},
-					},
-				},
-			},
-		},
-		slog.New(slog.NewTextHandler(io.Discard, nil)),
-		"test-server",
-	)
-
-	otherSession := newTestSessionState(GroupRuntime{
-		ID:          2,
-		Name:        "group-b",
-		Enabled:     true,
-		EffectiveIP: "127.0.0.2",
-	}, ConfigSnapshot{
-		Version: 1,
-		Tunnels: []protocol.TunnelEntry{
-			{
-				TunnelID:    8,
-				Protocol:    protocol.ProtocolTCP,
-				TunnelFlags: protocol.TunnelFlagEnabled,
-				RemoteStart: uint16(conflictPort),
-				RemoteEnd:   uint16(conflictPort),
-				LocalHost:   host,
-				LocalStart:  3200,
-				LocalEnd:    3200,
-			},
-		},
-	})
-	otherClientConn, otherServerConn := net.Pipe()
-	defer otherClientConn.Close()
-	defer otherServerConn.Close()
-	defer server.shutdownSession(otherSession)
-	if err := server.ensureTunnelListeners(otherServerConn, slog.New(slog.NewTextHandler(io.Discard, nil)), otherSession); err != nil {
-		t.Fatalf("start active group listeners: %v", err)
-	}
-	attachProjectedRuntimeSessionForTest(context.Background(), server.supervisor, server.logger, otherServerConn, otherSession)
-	defer func() {
-		controlruntime.DetachRuntime(server.supervisor, otherSession.ID)
-		otherSession.ApplyControlEvent(controlsession.ControlConnClosed{Reason: "runtime unregistered"})
-		controlruntime.DispatchBySessionID(server.supervisor, otherSession.ID, controlsession.ControlConnClosed{Reason: "runtime unregistered"})
-	}()
-
-	clientConn, done, configFrame := authenticateServerSession(t, server, tokenID, tokenHash)
-	defer clientConn.Close()
-
-	configPush, err := protocol.UnmarshalConfigPush(configFrame.Body)
-	if err != nil {
-		t.Fatalf("unmarshal initial config.push: %v", err)
-	}
-	writeConfigAck(t, clientConn, configFrame.RequestID, configPush.ConfigVersion)
-
-	active, ok := server.activeSession(repo.group.ID)
-	if !ok || active == nil {
-		waitForActiveGroupSession(t, server, repo.group.ID)
-		active, ok = server.activeSession(repo.group.ID)
-	}
-	if !ok || active == nil {
-		t.Fatalf("active session for group %d not found", repo.group.ID)
-	}
-	waitForIdleConfig(t, active.session)
-
-	deadline := time.Now().Add(2 * time.Second)
-	for {
-		if len(active.session.Runtime.Listeners.TCP[7]) == 1 && len(active.session.Runtime.Listeners.TCP[9]) == 1 {
-			break
-		}
-		if time.Now().After(deadline) {
-			t.Fatalf(
-				"unexpected initial listener counts: tunnel7=%d tunnel9=%d",
-				len(active.session.Runtime.Listeners.TCP[7]),
-				len(active.session.Runtime.Listeners.TCP[9]),
-			)
-		}
-		time.Sleep(10 * time.Millisecond)
-	}
-
-	repo.group.EffectiveIP = system.AnyIPv4
-
-	refreshDone := make(chan struct{})
-	go func() {
-		defer close(refreshDone)
-		server.RefreshGroup(repo.group.ID)
-	}()
-
-	select {
-	case <-refreshDone:
-	case <-time.After(time.Second):
-		t.Fatal("conflicting effective_ip refresh did not complete")
-	}
-
-	deadline = time.Now().Add(2 * time.Second)
-	for {
-		if len(active.session.Runtime.Listeners.TCP[7]) == 0 && len(active.session.Runtime.Listeners.TCP[9]) == 1 {
-			break
-		}
-		if time.Now().After(deadline) {
-			t.Fatalf(
-				"unexpected listener counts after conflicting rebind: tunnel7=%d tunnel9=%d",
-				len(active.session.Runtime.Listeners.TCP[7]),
-				len(active.session.Runtime.Listeners.TCP[9]),
-			)
-		}
-		time.Sleep(10 * time.Millisecond)
-	}
-
-	currentGroup, currentSnapshot := active.session.CurrentGroupAndSnapshot()
-	if currentGroup.EffectiveIP != system.AnyIPv4 {
-		t.Fatalf("unexpected effective_ip after conflicting rebind: %q", currentGroup.EffectiveIP)
-	}
-	if currentSnapshot.Version != 1 {
-		t.Fatalf("unexpected snapshot version after conflicting rebind: %d", currentSnapshot.Version)
-	}
-
-	issues := server.TunnelRuntimeIssues()
-	reason := issues[7]
-	if !strings.Contains(reason, `分组"group-b"`) || !strings.Contains(reason, "无法启动监听") {
-		t.Fatalf("unexpected runtime issue after conflicting rebind: %#v", issues)
-	}
-	if reason := issues[9]; reason != "" {
-		t.Fatalf("unexpected runtime issue for healthy tunnel after conflicting rebind: %#v", issues)
-	}
-	if _, ok := server.activeSession(repo.group.ID); !ok {
-		t.Fatalf("expected active session to remain after conflicting rebind")
-	}
-
-	pingBody, err := protocol.MarshalHeartbeatPing(protocol.HeartbeatPing{
-		ClientUnixMs: uint64(time.Now().UTC().UnixMilli()),
-	})
-	if err != nil {
-		t.Fatalf("marshal heartbeat.ping: %v", err)
-	}
-	writeMessage(t, clientConn, protocol.Frame{
-		Type:      protocol.TypeHeartbeatPing,
-		RequestID: 3,
-		Body:      pingBody,
-	})
-	pongFrame := readMessage(t, clientConn)
-	if pongFrame.Type != protocol.TypeHeartbeatPong || pongFrame.RequestID != 3 {
-		t.Fatalf("unexpected heartbeat.pong after conflicting rebind: %#v", pongFrame)
-	}
-
-	_ = clientConn.Close()
-	select {
-	case <-done:
-	case <-time.After(2 * time.Second):
-		t.Fatal("server connection did not exit")
-	}
-}
-
 func TestServerFreezeGroupRuntimeDropsBufferedUDPData(t *testing.T) {
 	server := NewServer(
 		Options{
@@ -2485,8 +2050,8 @@ func TestServerFreezeGroupRuntimeDropsBufferedUDPData(t *testing.T) {
 	defer listener.Close()
 
 	session := newTestSessionState(
-		GroupRuntime{ID: 1, Name: "group-a", EffectiveIP: system.AnyIPv4},
-		ConfigSnapshot{Version: 1},
+		controlrepo.GroupRuntime{ID: 1, Name: "group-a", EffectiveIP: system.AnyIPv4},
+		controlrepo.ConfigSnapshot{Version: 1},
 	)
 
 	tunnel := protocol.TunnelEntry{
@@ -2578,13 +2143,13 @@ func TestServerRefreshGroupKeepsSessionAliveAfterKeyResetUntilNextLogin(t *testi
 	tokenHash := sha256.Sum256(tokenSecret[:])
 
 	repo := &mutableRepository{
-		group: GroupRuntime{
+		group: controlrepo.GroupRuntime{
 			ID:               1,
 			Name:             "group-a",
 			Enabled:          true,
 			EffectiveIP:      system.AnyIPv4,
 			ClientSecretHash: tokenHash,
-			Snapshot: ConfigSnapshot{
+			Snapshot: controlrepo.ConfigSnapshot{
 				Version:       1,
 				GeneratedAtMs: 100,
 			},
@@ -2662,59 +2227,59 @@ func TestServerRefreshGroupKeepsSessionAliveAfterKeyResetUntilNextLogin(t *testi
 }
 
 type stubRepository struct {
-	group GroupRuntime
+	group controlrepo.GroupRuntime
 	err   error
 }
 
-func (r stubRepository) LoadGroupRuntimeByClientID(_ context.Context, _ [16]byte) (GroupRuntime, error) {
+func (r stubRepository) LoadGroupRuntimeByClientID(_ context.Context, _ [16]byte) (controlrepo.GroupRuntime, error) {
 	if r.err != nil {
-		return GroupRuntime{}, r.err
+		return controlrepo.GroupRuntime{}, r.err
 	}
 	return r.group, nil
 }
 
-func (r stubRepository) LoadGroupRuntimeByID(_ context.Context, _ int64) (GroupRuntime, error) {
+func (r stubRepository) LoadGroupRuntimeByID(_ context.Context, _ int64) (controlrepo.GroupRuntime, error) {
 	if r.err != nil {
-		return GroupRuntime{}, r.err
+		return controlrepo.GroupRuntime{}, r.err
 	}
 	return r.group, nil
 }
 
-func (r stubRepository) ListGroupRuntimes(_ context.Context) ([]GroupRuntime, error) {
+func (r stubRepository) ListGroupRuntimes(_ context.Context) ([]controlrepo.GroupRuntime, error) {
 	if r.err != nil {
 		return nil, r.err
 	}
-	return []GroupRuntime{r.group}, nil
+	return []controlrepo.GroupRuntime{r.group}, nil
 }
 
 type mutableRepository struct {
-	group   GroupRuntime
+	group   controlrepo.GroupRuntime
 	loadErr error
 }
 
-func (r *mutableRepository) LoadGroupRuntimeByClientID(_ context.Context, _ [16]byte) (GroupRuntime, error) {
+func (r *mutableRepository) LoadGroupRuntimeByClientID(_ context.Context, _ [16]byte) (controlrepo.GroupRuntime, error) {
 	if r.loadErr != nil {
-		return GroupRuntime{}, r.loadErr
+		return controlrepo.GroupRuntime{}, r.loadErr
 	}
 	return r.group, nil
 }
 
-func (r *mutableRepository) LoadGroupRuntimeByID(_ context.Context, _ int64) (GroupRuntime, error) {
+func (r *mutableRepository) LoadGroupRuntimeByID(_ context.Context, _ int64) (controlrepo.GroupRuntime, error) {
 	if r.loadErr != nil {
-		return GroupRuntime{}, r.loadErr
+		return controlrepo.GroupRuntime{}, r.loadErr
 	}
 	return r.group, nil
 }
 
-func (r *mutableRepository) ListGroupRuntimes(_ context.Context) ([]GroupRuntime, error) {
+func (r *mutableRepository) ListGroupRuntimes(_ context.Context) ([]controlrepo.GroupRuntime, error) {
 	if r.loadErr != nil {
 		return nil, r.loadErr
 	}
-	return []GroupRuntime{r.group}, nil
+	return []controlrepo.GroupRuntime{r.group}, nil
 }
 
 type blockingRepository struct {
-	group           GroupRuntime
+	group           controlrepo.GroupRuntime
 	loadErr         error
 	loadByIDStarted chan struct{}
 	allowLoadByID   chan struct{}
@@ -2722,16 +2287,16 @@ type blockingRepository struct {
 	allowLoadAll    chan struct{}
 }
 
-func (r *blockingRepository) LoadGroupRuntimeByClientID(_ context.Context, _ [16]byte) (GroupRuntime, error) {
+func (r *blockingRepository) LoadGroupRuntimeByClientID(_ context.Context, _ [16]byte) (controlrepo.GroupRuntime, error) {
 	if r.loadErr != nil {
-		return GroupRuntime{}, r.loadErr
+		return controlrepo.GroupRuntime{}, r.loadErr
 	}
 	return r.group, nil
 }
 
-func (r *blockingRepository) LoadGroupRuntimeByID(ctx context.Context, _ int64) (GroupRuntime, error) {
+func (r *blockingRepository) LoadGroupRuntimeByID(ctx context.Context, _ int64) (controlrepo.GroupRuntime, error) {
 	if r.loadErr != nil {
-		return GroupRuntime{}, r.loadErr
+		return controlrepo.GroupRuntime{}, r.loadErr
 	}
 	if r.loadByIDStarted != nil {
 		select {
@@ -2743,13 +2308,13 @@ func (r *blockingRepository) LoadGroupRuntimeByID(ctx context.Context, _ int64) 
 		select {
 		case <-r.allowLoadByID:
 		case <-ctx.Done():
-			return GroupRuntime{}, ctx.Err()
+			return controlrepo.GroupRuntime{}, ctx.Err()
 		}
 	}
 	return r.group, nil
 }
 
-func (r *blockingRepository) ListGroupRuntimes(ctx context.Context) ([]GroupRuntime, error) {
+func (r *blockingRepository) ListGroupRuntimes(ctx context.Context) ([]controlrepo.GroupRuntime, error) {
 	if r.loadErr != nil {
 		return nil, r.loadErr
 	}
@@ -2766,7 +2331,7 @@ func (r *blockingRepository) ListGroupRuntimes(ctx context.Context) ([]GroupRunt
 			return nil, ctx.Err()
 		}
 	}
-	return []GroupRuntime{r.group}, nil
+	return []controlrepo.GroupRuntime{r.group}, nil
 }
 
 type connWithRemoteAddr struct {
@@ -3451,7 +3016,7 @@ func writeConfigAck(t *testing.T, conn net.Conn, requestID uint32, version uint6
 	})
 }
 
-func newTestSessionState(group GroupRuntime, snapshot ConfigSnapshot) *sessionState {
+func newTestSessionState(group controlrepo.GroupRuntime, snapshot controlrepo.ConfigSnapshot) *sessionState {
 	return newSessionState(1, group, snapshot, 0)
 }
 

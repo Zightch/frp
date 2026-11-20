@@ -43,7 +43,7 @@ type bucketWaiter struct {
 
 // LimiterSpec 描述一条隧道的限速参数。
 //
-// 方向口径全项目统一，定义见 docs/frps/design/rate-policy.md §10：
+// 方向定义全项目统一，定义见 docs/frps/design/rate-policy.md §10：
 //   - Downlink：公网客户端 -> frps -> frpc -> 本地服务
 //   - Uplink：本地服务 -> frpc -> frps -> 公网客户端
 //

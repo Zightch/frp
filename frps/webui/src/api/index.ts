@@ -561,9 +561,6 @@ export const timeoutSettingsApi = {
 
   history: () => request<{ items: TimeoutSettingsHistoryItem[] }>('/settings/timeouts/history'),
 
-  historyItem: (version: number) =>
-    request<{ item: TimeoutSettingsHistoryItem }>(`/settings/timeouts/history/${version}`),
-
   restore: (version: number) =>
     request<TimeoutSettingsState>(`/settings/timeouts/history/${version}/restore`, {
       method: 'POST'

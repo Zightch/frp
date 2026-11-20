@@ -4,15 +4,7 @@
 
 当前管理认证只依赖本地 `auth.json`，不依赖数据库管理员表。
 
-当前管理认证接口：
-
-- `GET /api/v1/auth/state`
-- `POST /api/v1/auth/init`
-- `POST /api/v1/auth/challenge`
-- `POST /api/v1/auth/login`
-- `POST /api/v1/auth/takeover`
-- `GET /api/v1/auth/session`
-- `POST /api/v1/auth/logout`
+接口列表见 [管理 API](../technical/management-api.md#认证接口)。
 
 当前固定语义：
 
@@ -46,51 +38,16 @@
 - `webui.dist_dir` 默认 `../webui/dist`
 - `webui.path_prefix` 默认为空
 
-`webui.path_prefix` 生效后：
+`webui.path_prefix` 生效后，WebUI 入口整体挂到该前缀下；同前缀的管理 API 与健康检查见 [管理 API §路径前缀](../technical/management-api.md#路径前缀)。
 
-- WebUI 入口整体挂到该前缀下
-- 同前缀下同步暴露 `/healthz`、`/readyz` 和 `/api/v1/*`
-- 根路径 API 仍继续可用
+## WebUI
 
-## WebUI 当前页面
-
-当前页面路由都相对 WebUI 基址：
-
-- `/init`
-- `/login`
-- `/proxy-groups`
-- `/rate-policies`
-- `/certificate-assets`
-- `/settings/entry-certificates`
-- `/settings/timeouts`
-- `/diagnostics`
-
-WebUI 基址内的 `/` 会重定向到 `/proxy-groups`。
-
-当前已实现功能：
-
-- 管理密钥初始化
-- challenge 登录与会话恢复
-- `proxy_group` 列表、新建、编辑、删除、登录 `key` 重置
-- 隧道列表、新建、编辑、删除
-- 证书资产列表、导入、粘贴、生成、详情、编辑名称/备注、删除、下载
-- 入口证书绑定：`webui_https`、`frpc_tls`
-- 系统设置 → 超时设置：查看和修改运行时超时、一键重置、查看历史版本并恢复
-- 运行诊断：系统状态、分组登录、连接管理、抓包；支持断开连接、开始抓包和抓包记录管理
-
-WebUI 开发约束和 Element Plus 用法规范见：
-
-- [frps WebUI 开发](../development/webui.md)
-- [docs/webui/overview.md](../../webui/overview.md)
-- [docs/webui/style-guide.md](../../webui/style-guide.md)
+当前 WebUI 页面、路由和已实现功能见 [docs/webui/overview.md](../../webui/overview.md)。开发约束见 [frps WebUI 开发](../development/webui.md)。
 
 ## 当前 HTTPS 边界
 
-当前管理面已经支持通过证书绑定在同一监听地址上切换 HTTP / HTTPS。
-
 - 绑定 `webui_https` 后，管理监听器会热切到 HTTPS。
-- WebUI 证书页绑定成功后会自动跳转到同地址的 `https://`。
-- 解绑 `webui_https` 后，管理监听器会切回 HTTP；当前页面也会自动回跳 `http://`。
+- 解绑 `webui_https` 后，管理监听器会切回 HTTP。
 - 仅切换证书内容时，HTTPS 模式下复用同一监听器，依赖运行时证书回调完成替换。
 
 相关设计与实现边界见 [../design/certificate-binding.md](../design/certificate-binding.md)。

@@ -3,8 +3,8 @@ package runtime
 import (
 	"time"
 
-	"github.com/zightch/frp/frps/pkg/protocol"
 	"github.com/zightch/frp/frps/pkg/observe"
+	"github.com/zightch/frp/frps/pkg/protocol"
 )
 
 // SessionReadTimeout calculates the session read timeout based on heartbeat interval.

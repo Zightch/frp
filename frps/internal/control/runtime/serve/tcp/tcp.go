@@ -121,7 +121,6 @@ func NewPublicStream(configVersion uint64, tunnel protocol.TunnelEntry, remotePo
 	return stream
 }
 
-
 func SockAddrFromNetAddr(addr net.Addr) protocol.SockAddr {
 	if addr == nil {
 		return protocol.SockAddr{}

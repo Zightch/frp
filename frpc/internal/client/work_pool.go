@@ -31,7 +31,7 @@ func (c *Client) workPoolLoop(ctx context.Context, state *sessionState) error {
 			return err
 		}
 		if wait := health.cooldown(); wait > 0 {
-			if !sleepContext(ctx, wait) {
+			if !c.waitReconnect(ctx, wait) {
 				return nil
 			}
 			c.drainWake(wakeCh)
@@ -110,7 +110,6 @@ func (c *Client) openAndServeTCPWorkConn(ctx context.Context, state *sessionStat
 func (c *Client) serveTCPWorkConn(ctx context.Context, state *sessionState, conn net.Conn, wakeCh chan struct{}, health *workPoolHealth) {
 	defer func() {
 		_ = conn.Close()
-		_ = state.removeTCPWorkConn(conn)
 	}()
 
 	mux := newWorkConnMux(c, state, func(frame protocol.Frame) error {
@@ -121,11 +120,14 @@ func (c *Client) serveTCPWorkConn(ctx context.Context, state *sessionState, conn
 	err := mux.run(func() ([]byte, func(), error) {
 		return c.readWorkFrameOwned(conn, state)
 	})
+	removed := state.removeTCPWorkConn(conn)
 	if ctx.Err() != nil {
 		return
 	}
 	c.noteWorkPoolFailure(state, health, "serve", err)
-	c.notifyTCPWorkPoolWake(ctx, state.removeTCPWorkConn(conn), wakeCh)
+	if removed {
+		c.notifyWake(wakeCh)
+	}
 }
 
 func (c *Client) noteWorkPoolFailure(state *sessionState, health *workPoolHealth, stage string, err error) {
@@ -134,14 +136,6 @@ func (c *Client) noteWorkPoolFailure(state *sessionState, health *workPoolHealth
 		return
 	}
 	c.logWorkPoolBackoff(state, stage, failures, delay, err)
-}
-
-func (c *Client) notifyTCPWorkPoolWake(ctx context.Context, removed bool, wakeCh chan struct{}) {
-	if !removed || ctx.Err() != nil {
-		return
-	}
-
-	c.notifyWake(wakeCh)
 }
 
 func (c *Client) notifyWake(wakeCh chan struct{}) {

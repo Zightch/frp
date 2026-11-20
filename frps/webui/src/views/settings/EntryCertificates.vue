@@ -1,10 +1,8 @@
 <script setup lang="ts">
 import { computed, nextTick, onMounted, ref } from 'vue'
-import { useRouter } from 'vue-router'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import type { FormInstance, FormRules } from 'element-plus'
 import {
-  authApi,
   certificateAssetsApi,
   certificateUsagesApi,
   type CertificateAsset,
@@ -12,6 +10,7 @@ import {
   type CertificateUsageBinding,
   type CertificateUsageType
 } from '@/api'
+import { useAuthGuard } from '@/composables/useAuthGuard'
 import { useMobile } from '@/composables/useMobile'
 
 defineOptions({
@@ -28,18 +27,13 @@ const usageDefinitions: UsageDefinition[] = [
   { type: 'frpc_tls', title: 'frpc TLS' }
 ]
 
-const router = useRouter()
 const { isMobile } = useMobile()
-
-// Auth state
-const checking = ref(true)
-const authenticated = ref(false)
+const { checking, authenticated, error, ensureAuthenticated } = useAuthGuard()
 
 // Data
 const usages = ref<CertificateUsage[]>([])
 const assets = ref<CertificateAsset[]>([])
 const loading = ref(false)
-const error = ref('')
 
 // Binding dialog
 const bindingDialogVisible = ref(false)
@@ -218,25 +212,9 @@ function handleWebUIProtocolAfterChange(usage?: CertificateUsage) {
 
 // Lifecycle
 onMounted(async () => {
-  const authResult = await authApi.state()
-  checking.value = false
-
-  if (!authResult.data) {
-    error.value = '无法检查认证状态'
+  if (!(await ensureAuthenticated())) {
     return
   }
-
-  if (!authResult.data.initialized) {
-    router.replace({ name: 'Init' })
-    return
-  }
-
-  if (!authResult.data.authenticated) {
-    router.replace({ name: 'Login' })
-    return
-  }
-
-  authenticated.value = true
   await loadData()
 })
 

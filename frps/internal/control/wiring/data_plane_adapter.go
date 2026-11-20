@@ -6,6 +6,7 @@ import (
 	"net"
 	"time"
 
+	controlbind "github.com/zightch/frp/frps/internal/control/bind"
 	controlruntime "github.com/zightch/frp/frps/internal/control/runtime"
 	controltcp "github.com/zightch/frp/frps/internal/control/runtime/serve/tcp"
 	controludp "github.com/zightch/frp/frps/internal/control/runtime/serve/udp"
@@ -94,7 +95,7 @@ func (s *sessionState) preparePublicStreamOpen(configVersion uint64, tunnel prot
 	}, nil
 }
 
-func (s *sessionState) preparePublicUDPDatagramForward(idleTimeout time.Duration, configVersion uint64, tunnel protocol.TunnelEntry, remotePort uint16, listener UDPListener, clientAddr *net.UDPAddr, payload []byte, now time.Time) (sessionUDPDatagramForwardOperation, error) {
+func (s *sessionState) preparePublicUDPDatagramForward(idleTimeout time.Duration, configVersion uint64, tunnel protocol.TunnelEntry, remotePort uint16, listener controlbind.UDPListener, clientAddr *net.UDPAddr, payload []byte, now time.Time) (sessionUDPDatagramForwardOperation, error) {
 	op, err := controludp.PrepareDatagramForward(s, idleTimeout, configVersion, tunnel, remotePort, listener, clientAddr, payload, now)
 	if err != nil {
 		return sessionUDPDatagramForwardOperation{}, err
@@ -165,11 +166,11 @@ func (s *Server) cleanupIdlePublicUDPSessions(conn net.Conn, logger Logger, sess
 	return s.udpHandler().CleanupIdleSessions(s.sessionFrameWriter(conn, session), logger, session, now)
 }
 
-func (s *Server) handlePublicUDPDatagram(serve tunnelRuntimeServeContext, listener UDPListener, clientAddr *net.UDPAddr, payload []byte) error {
+func (s *Server) handlePublicUDPDatagram(serve tunnelRuntimeServeContext, listener controlbind.UDPListener, clientAddr *net.UDPAddr, payload []byte) error {
 	return s.udpHandler().HandlePublicDatagram(udpServeContext(serve), listener, clientAddr, payload)
 }
 
-func newPublicUDPSession(sessionID uint32, tunnel protocol.TunnelEntry, remotePort uint16, listener UDPListener, clientAddr *net.UDPAddr, idleTimeout time.Duration, now time.Time) *publicUDPSession {
+func newPublicUDPSession(sessionID uint32, tunnel protocol.TunnelEntry, remotePort uint16, listener controlbind.UDPListener, clientAddr *net.UDPAddr, idleTimeout time.Duration, now time.Time) *publicUDPSession {
 	return controludp.NewPublicSession(sessionID, tunnel, remotePort, listener, clientAddr, idleTimeout, now)
 }
 

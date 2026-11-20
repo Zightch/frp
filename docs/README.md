@@ -28,13 +28,13 @@
 - [frps/frpc 当前代码架构图](frps-frpc-current-architecture.md)
 - [frps/frpc 协议文档](protocol.md)
 
-## 2.1 当前轮执行文档
+## 3. 当前轮执行文档
 
 - [当前轮 Todo](tmp/todo.md)
 
-## 3. 子项目文档
+## 4. 子项目文档
 
-### 3.1 frps
+### 4.1 frps
 
 - [文档索引](frps/README.md)
 - [设计文档](frps/design/README.md)
@@ -42,7 +42,7 @@
 - [技术文档](frps/technical/architecture.md)
 - [开发文档](frps/development/getting-started.md)
 
-### 3.2 frpc
+### 4.2 frpc
 
 - [项目概览](frpc/project-overview.md)
 - [技术设计](frpc/technical-design.md)
@@ -50,11 +50,11 @@
 - [功能文档](frpc/functional-spec.md)
 - [测试与调试文档](frpc/testing-debugging.md)
 
-### 3.3 WebUI
+### 4.3 WebUI
 
 - [文档索引](webui/README.md)
 
-## 4. 文档边界
+## 5. 文档边界
 
 - 总体项目概述负责描述平台级目标、统一术语和核心边界。
 - `development-principles.md` 负责定义仓库级统一开发原则，包括极简核心、激进更新、结构重构、测试和文档跟随约束。
@@ -69,7 +69,7 @@
 - `frpc` 文档负责定义客户端连接、配置领取、工作流量转发与重连机制。
 - 具体代码实现时，如果设计有变化，应优先同步更新对应子项目文档，而不是只修改总体概览。
 
-## 5. 当前阶段
+## 6. 当前阶段
 
 当前仓库已经进入实现阶段，统一执行流程见 [工作流](workflow.md)，跨轮进度和停止线统一记录在 [进度归档](progress/README.md)，当前轮执行任务统一记录在 [当前轮 Todo](tmp/todo.md)。
 

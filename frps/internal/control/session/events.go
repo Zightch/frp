@@ -45,19 +45,6 @@ type HeartbeatPingReceived struct {
 
 func (HeartbeatPingReceived) sessionEvent() {}
 
-type UDPDataReceived struct {
-	SessionID  uint32
-	PayloadLen int
-}
-
-func (UDPDataReceived) sessionEvent() {}
-
-type UDPCloseReceived struct {
-	SessionID uint32
-}
-
-func (UDPCloseReceived) sessionEvent() {}
-
 type ControlConnClosed struct {
 	Reason string
 }
@@ -106,27 +93,8 @@ type BindingClosed struct {
 
 func (BindingClosed) sessionEvent() {}
 
-type UDPDatagramReceived struct {
-	TunnelID   uint32
-	RemotePort uint16
-	ClientAddr string
-	PayloadLen int
-}
-
-func (UDPDatagramReceived) sessionEvent() {}
-
-type UDPIdleTimeoutReached struct {
-	SessionID uint32
-}
-
-func (UDPIdleTimeoutReached) sessionEvent() {}
-
 type ReconcileRequested struct {
 	Reason string
 }
 
 func (ReconcileRequested) sessionEvent() {}
-
-type DrainCompleted struct{}
-
-func (DrainCompleted) sessionEvent() {}

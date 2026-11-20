@@ -55,9 +55,6 @@ const emit = defineEmits<{
     <RatePolicySummary
       v-if="selectedPolicy"
       :policy="selectedPolicy"
-      :format-rate="formatRate"
-      :format-mode="formatMode"
-      :mode-tag-type="modeTagType"
       @edit="emit('edit-policy')"
       @delete="emit('delete-policy', $event)"
     />

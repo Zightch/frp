@@ -389,12 +389,7 @@ func newStateWithActiveRuntime(t *testing.T) (*sessionState, func()) {
 		t.Fatalf("dial udp server: %v", err)
 	}
 	if !state.addUDPSession(52, &localUDPSession{
-		conn:   udpConn,
-		target: udpServer.LocalAddr().String(),
-		open: protocol.UDPOpen{
-			TunnelID:   8,
-			RemotePort: 21000,
-		},
+		conn: udpConn,
 	}) {
 		_ = udpConn.Close()
 		_ = udpServer.Close()

@@ -40,14 +40,6 @@ func (s *Service) Download(ctx context.Context, id int64, request DownloadReques
 	return buildDownloadArtifactFromAssets(assets, id, request)
 }
 
-func buildDownloadArtifact(prepared []PreparedAsset, id int64, request DownloadRequest) (DownloadArtifact, error) {
-	assets := make([]Asset, 0, len(prepared))
-	for _, item := range prepared {
-		assets = append(assets, item.Asset)
-	}
-	return buildDownloadArtifactFromAssets(assets, id, request)
-}
-
 func buildDownloadArtifactFromAssets(assets []Asset, id int64, request DownloadRequest) (DownloadArtifact, error) {
 	target, ok := findAssetByID(assets, id)
 	if !ok {

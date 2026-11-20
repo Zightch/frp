@@ -8,7 +8,9 @@ import (
 	"time"
 
 	"github.com/zightch/frp/frps/internal/clock"
+	controlbind "github.com/zightch/frp/frps/internal/control/bind"
 	"github.com/zightch/frp/frps/internal/control/bind/bindtest"
+	controlrepo "github.com/zightch/frp/frps/internal/control/repo"
 	controlruntime "github.com/zightch/frp/frps/internal/control/runtime"
 	"github.com/zightch/frp/frps/internal/system"
 	"github.com/zightch/frp/frps/pkg/protocol"
@@ -45,7 +47,7 @@ func TestStartTunnelListenersUsesInjectedListenerFactory(t *testing.T) {
 	if calls[0].Op != "listen_tcp" {
 		t.Fatalf("unexpected listener op: %q", calls[0].Op)
 	}
-	if calls[0].Bind.Kind != BindKindRuntimeStart {
+	if calls[0].Bind.Kind != controlbind.BindKindRuntimeStart {
 		t.Fatalf("unexpected bind kind: %q", calls[0].Bind.Kind)
 	}
 }
@@ -53,7 +55,7 @@ func TestStartTunnelListenersUsesInjectedListenerFactory(t *testing.T) {
 func TestRuntimeIssuePollingUsesInjectedManualScheduler(t *testing.T) {
 	manual := clock.NewManual(time.Date(2026, 4, 22, 10, 0, 0, 0, time.UTC))
 	repo := &countingRepository{
-		group: GroupRuntime{
+		group: controlrepo.GroupRuntime{
 			ID:          1,
 			Name:        "group-a",
 			Enabled:     true,
@@ -104,19 +106,19 @@ func TestRuntimeIssuePollingUsesInjectedManualScheduler(t *testing.T) {
 }
 
 type countingRepository struct {
-	group     GroupRuntime
+	group     controlrepo.GroupRuntime
 	listCount int
 }
 
-func (r *countingRepository) LoadGroupRuntimeByClientID(context.Context, [16]byte) (GroupRuntime, error) {
+func (r *countingRepository) LoadGroupRuntimeByClientID(context.Context, [16]byte) (controlrepo.GroupRuntime, error) {
 	return r.group, nil
 }
 
-func (r *countingRepository) LoadGroupRuntimeByID(context.Context, int64) (GroupRuntime, error) {
+func (r *countingRepository) LoadGroupRuntimeByID(context.Context, int64) (controlrepo.GroupRuntime, error) {
 	return r.group, nil
 }
 
-func (r *countingRepository) ListGroupRuntimes(context.Context) ([]GroupRuntime, error) {
+func (r *countingRepository) ListGroupRuntimes(context.Context) ([]controlrepo.GroupRuntime, error) {
 	r.listCount++
-	return []GroupRuntime{r.group}, nil
+	return []controlrepo.GroupRuntime{r.group}, nil
 }

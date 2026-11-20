@@ -17,7 +17,9 @@ import (
 	"time"
 
 	"github.com/zightch/frp/frps/internal/clock"
+	controlbind "github.com/zightch/frp/frps/internal/control/bind"
 	"github.com/zightch/frp/frps/internal/control/bind/bindtest"
+	controlrepo "github.com/zightch/frp/frps/internal/control/repo"
 	"github.com/zightch/frp/frps/internal/settings/timeouts"
 	"github.com/zightch/frp/frps/pkg/protocol"
 	sharedtestsupport "github.com/zightch/frp/frps/pkg/testsupport"
@@ -231,7 +233,7 @@ func newStabilityFixture(t *testing.T, options stabilityFixtureOptions) *stabili
 	manual := clock.NewManual(time.Unix(0, 0))
 	listenerFactory := bindtest.NewScriptedListenerFactory()
 	repo := &mutableRepository{
-		group: GroupRuntime{
+		group: controlrepo.GroupRuntime{
 			ID:               1,
 			Name:             "group-a",
 			Enabled:          true,
@@ -476,7 +478,7 @@ func (f *stabilityFixture) assertNoHandleLeakForPorts(t *testing.T, observed sha
 	t.Helper()
 
 	for _, port := range oldPorts {
-		key := ListenKey{Protocol: "tcp", IP: "127.0.0.1", Port: port}
+		key := controlbind.ListenKey{Protocol: "tcp", IP: "127.0.0.1", Port: port}
 		if handleCountForPort(observed, key) != 0 {
 			t.Fatalf("expected no listener handle leak for old port %d, got %#v", port, observed.Listeners)
 		}
@@ -496,10 +498,10 @@ func assertObservedInvariants(t *testing.T, before *sharedtestsupport.ObservedSt
 	t.Fatalf("observed invariant violations: %#v", violations)
 }
 
-func listenerKeysForPorts(ip string, ports []uint16) []ListenKey {
-	keys := make([]ListenKey, 0, len(ports))
+func listenerKeysForPorts(ip string, ports []uint16) []controlbind.ListenKey {
+	keys := make([]controlbind.ListenKey, 0, len(ports))
 	for _, port := range ports {
-		keys = append(keys, ListenKey{
+		keys = append(keys, controlbind.ListenKey{
 			Protocol: "tcp",
 			IP:       ip,
 			Port:     port,
@@ -508,7 +510,7 @@ func listenerKeysForPorts(ip string, ports []uint16) []ListenKey {
 	return keys
 }
 
-func buildStabilitySnapshot(host protocol.Host, version uint64, generatedAtMs uint64, basePort int, tunnelCount int) ConfigSnapshot {
+func buildStabilitySnapshot(host protocol.Host, version uint64, generatedAtMs uint64, basePort int, tunnelCount int) controlrepo.ConfigSnapshot {
 	tunnels := make([]protocol.TunnelEntry, 0, tunnelCount)
 	for index := range tunnelCount {
 		port := uint16(basePort + index)
@@ -523,7 +525,7 @@ func buildStabilitySnapshot(host protocol.Host, version uint64, generatedAtMs ui
 			LocalEnd:    uint16(2200 + index),
 		})
 	}
-	return ConfigSnapshot{
+	return controlrepo.ConfigSnapshot{
 		Version:       version,
 		GeneratedAtMs: generatedAtMs,
 		Tunnels:       tunnels,

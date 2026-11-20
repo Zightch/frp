@@ -136,7 +136,6 @@ function resetToLoginForm() {
       v-else
       icon="warning"
       title="当前已有管理员在线"
-      sub-title="另一个管理员会话正在占用管理位，您可以选择顶掉并登录。"
     >
       <template #extra>
         <el-space wrap size="small">

@@ -4,6 +4,7 @@ import (
 	"encoding/hex"
 	"fmt"
 	"net"
+	"strconv"
 	"strings"
 )
 
@@ -24,24 +25,40 @@ type Credentials struct {
 	ClientSecret [32]byte
 }
 
-func (c *Config) Validate() error {
+// Validate 是配置校验的唯一入口，同时返回解析后的凭据。
+// 调用方不应再单独解析 key；客户端运行时直接使用这里返回的 Credentials。
+func (c *Config) Validate() (Credentials, error) {
 	c.Server = strings.TrimSpace(c.Server)
 	c.Key = strings.TrimSpace(c.Key)
 
 	if c.Server == "" {
-		return fmt.Errorf("server is required")
+		return Credentials{}, fmt.Errorf("server is required")
 	}
 	if c.Key == "" {
-		return fmt.Errorf("key is required")
-	}
-	if _, _, err := net.SplitHostPort(c.Server); err != nil {
-		return fmt.Errorf("server: %w", err)
-	}
-	if _, err := ParseKey(c.Key); err != nil {
-		return fmt.Errorf("key: %w", err)
+		return Credentials{}, fmt.Errorf("key is required")
 	}
 
-	return nil
+	host, port, err := net.SplitHostPort(c.Server)
+	if err != nil {
+		return Credentials{}, fmt.Errorf("server: %w", err)
+	}
+	if host == "" {
+		return Credentials{}, fmt.Errorf("server: host is required")
+	}
+	portNumber, err := strconv.Atoi(port)
+	if err != nil {
+		return Credentials{}, fmt.Errorf("server: port must be a number")
+	}
+	if portNumber < 1 || portNumber > 65535 {
+		return Credentials{}, fmt.Errorf("server: port must be between 1 and 65535")
+	}
+
+	credentials, err := ParseKey(c.Key)
+	if err != nil {
+		return Credentials{}, fmt.Errorf("key: %w", err)
+	}
+
+	return credentials, nil
 }
 
 func ParseKey(value string) (Credentials, error) {
@@ -69,10 +86,6 @@ func ParseCredentials(clientIDValue, clientSecretValue string) (Credentials, err
 		return credentials, err
 	}
 	return credentials, nil
-}
-
-func ComposeKey(clientID, clientSecret string) string {
-	return strings.TrimSpace(clientID) + strings.TrimSpace(clientSecret)
 }
 
 func ParseClientID(value string) ([16]byte, error) {

@@ -9,7 +9,6 @@ import (
 
 	appconfig "github.com/zightch/frp/frpc/internal/config"
 	"github.com/zightch/frp/frps/pkg/protocol"
-	"github.com/zightch/frp/frps/pkg/transport"
 )
 
 func (c *Client) login(conn net.Conn, credentials appconfig.Credentials) (net.Conn, *sessionState, error) {
@@ -86,7 +85,7 @@ func (c *Client) login(conn net.Conn, credentials appconfig.Credentials) (net.Co
 		return nil, nil, err
 	}
 	state := newSessionState(hello.HeartbeatIntervalMs)
-	state.setIdentity(hello.SessionID, transport.ConnectionID(conn))
+	state.setIdentity(hello.SessionID)
 	state.setTCPWorkConfig(hello.TCPWorkPoolSize, hello.TCPWorkSecret)
 	c.infof("login", "登录成功 server=%s", c.config.Server)
 

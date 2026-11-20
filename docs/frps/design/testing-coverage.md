@@ -11,7 +11,7 @@
   - 现在能稳定制造什么
   - 依赖哪些 seam
   - 哪些主线场景会用到
-  - 当前是“已定稿待落地”还是“仍缺注入点”
+  - 当前是“已定稿待实现”还是“仍缺注入点”
 - 后续新增具体场景前，必须先确认它依赖的故障原语已经出现在本表里；如果没有，先补表和补基建。
 
 第一版覆盖表建议至少固定以下字段：
@@ -28,11 +28,11 @@
 | Capability | Faults | Main Scenarios | Required Seams | Current Status | Gap |
 | --- | --- | --- | --- | --- | --- |
 | 启动顺序编排 | 控制端口与管理 API 首次可见顺序 | 启动序列、管理 API 首次可见 | hook、场景编排器、状态观测 | 已可用（最小实现） | 已有单进程 hook/controller；仍需统一跨进程 barrier 控制面与更多登录/配置阶段命中点 |
-| 手动时间推进 | 轮询、heartbeat、backoff、超时、网络快照刷新 | 未监听 tunnel 轮询恢复、热更新恢复、断线重连 | manual clock、manual scheduler、场景编排器 | 已可用（最小实现） | `runtime scan` 与 `network snapshot` 已接入；`frpc` backoff/heartbeat 与更多 `time.*` 路径仍待切 seam |
+| 手动时间推进 | 轮询、heartbeat、固定 5s 重连、超时、网络快照刷新 | 未监听 tunnel 轮询恢复、热更新恢复、断线重连 | manual clock、manual scheduler、场景编排器 | 已可用（最小实现） | `runtime scan` 与 `network snapshot` 已接入；`frpc` 固定 5s 重连 / heartbeat 与更多 `time.*` 路径仍待切 seam |
 | listener 绑定世界 | bind 失败、close 晚到、外部占用、部分端口失败、释放后复占 | 后续恢复、局部补 listener、close/rebind 竞态 | fake listener、hook、状态观测 | 已可用（最小实现） | `start/close` 已统一走 seam；close 延迟释放、部分 range 脚本与真实 accept/read 数据面仍未覆盖 |
-| 网络快照世界 | 非法 IP、非本机 IP、地址族变化、快照抖动、采集错误、发布延迟 | 首登非法 `effective_ip`、运行时空配置保活、恢复补推完整快照 | fake snapshot、hook、manual scheduler、状态观测 | 已可用（最小实现） | fake collector / reader 与手动轮询已落地；发布版本号、消费侧统一观测和更复杂抖动剧本仍待补齐 |
+| 网络快照世界 | 非法 IP、非本机 IP、地址族变化、快照抖动、采集错误、发布延迟 | 首登非法 `effective_ip`、运行时空配置保活、恢复补推完整快照 | fake snapshot、hook、manual scheduler、状态观测 | 已可用（最小实现） | fake collector / reader 与手动轮询已实现；发布版本号、消费侧统一观测和更复杂抖动剧本仍待补齐 |
 | 控制连接世界 | `config.push` 前后断线、`config.ack` 晚到/重复/乱序、heartbeat 丢失/晚到、半关闭、旧连接残帧 | 热更新、session replacement、旧 session 晚到消息隔离 | fake transport、session harness、hook、manual scheduler | 已可用（最小实现） | 已有共享 `FrameIO` seam、scripted conn pair 与基础规则注入；跨进程控制接口、半关闭/残帧更复杂剧本仍待增强 |
-| 统一状态观测 | active session、pending config、listener 集合、runtime issue、恢复模式、管理 API 门闩 | 所有主线场景 | 观测骨架、场景编排器 | 已可用（最小实现） | `frps` / `frpc` / listener fake / transport fake 已提供结构化观测；跨端总快照自动聚合仍待补齐 |
+| 统一状态观测 | active session、pending config、listener 集合、runtime issue、恢复模式、管理 API 可见性 | 所有主线场景 | 观测骨架、场景编排器 | 已可用（最小实现） | `frps` / `frpc` / listener fake / transport fake 已提供结构化观测；跨端总快照自动聚合仍待补齐 |
 | 不变量断言 | 单 pending、空配置恢复顺序、旧 session 隔离、巡检重试 | 所有进入矩阵的正式场景 | 断言库、观测骨架 | 已可用（最小实现） | 已有核心 helper 和最小单测；更丰富的 diff 输出、更多恢复/竞争态规则仍待补齐 |
 | 场景编排 | 多 actor 交错、显式 barrier、显式采样、显式失败定位 | 双 session、双进程、外部占用、连续配置变更 | 场景编排器、上述全部 seam | 已可用（最小实现） | 已有 step runner 与 trace 骨架；跨进程 actor、联合注入动作和脚本原语仍待扩展 |
 
@@ -47,7 +47,7 @@
 
 - 任一计划进入测试矩阵的场景，先在覆盖表里找到它依赖的所有故障原语；找不齐，就不进入实现。
 - 如果某个场景依赖的故障原语横跨 listener、snapshot、transport 三个世界，必须先确认场景编排器能把三者串起来，而不是默认“分别可测就等于联合可测”。
-- 覆盖表中的 `Current Status` 只有在 seam 真正进入代码且能被最小验证场景驱动后，才能从“已定稿待实现”改成“已可用”；文档定稿本身不等于能力已落地。
+- 覆盖表中的 `Current Status` 只有在 seam 真正进入代码且能被最小验证场景驱动后，才能从“已定稿待实现”改成“已可用”；文档定稿本身不等于能力已实现。
 
 第一版验收规则固定如下：
 
@@ -159,7 +159,7 @@
 - 必须有显式 barrier 或显式 fake 控制：
   - 关键竞态点必须可卡住、可放行、可重复。
 - 必须有统一结构化观测：
-  - 至少能直接读到启动门闩、session/pending、listener、runtime issue、恢复模式、连接身份等关键状态。
+  - 至少能直接读到启动开关、session/pending、listener、runtime issue、恢复模式、连接身份等关键状态。
 - 必须有统一不变量断言：
   - 不能只看日志、错误字符串、端口是否能拨通。
 - 必须有明确失败输出：

@@ -5,8 +5,8 @@ import (
 	"strings"
 
 	controlruntime "github.com/zightch/frp/frps/internal/control/runtime"
-	"github.com/zightch/frp/frps/pkg/protocol"
 	"github.com/zightch/frp/frps/pkg/observe"
+	"github.com/zightch/frp/frps/pkg/protocol"
 )
 
 const (

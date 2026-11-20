@@ -67,7 +67,6 @@ const emit = defineEmits<{
         <div class="mobile-section-heading">
           <div>
             <h2>隧道</h2>
-            <span class="mobile-section-subtitle">{{ filteredTunnels.length }} 条</span>
           </div>
           <el-button type="primary" :icon="Plus" @click="emit('create-tunnel')">
             新建隧道
@@ -133,13 +132,6 @@ const emit = defineEmits<{
 .mobile-page-header h1 {
   font-size: 20px;
   line-height: 28px;
-}
-
-.mobile-section-subtitle {
-  display: block;
-  color: var(--el-text-color-secondary);
-  font-size: 12px;
-  line-height: 20px;
 }
 
 .mobile-section {

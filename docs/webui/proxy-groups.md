@@ -27,12 +27,12 @@
 ┌──────────────────────────────────────────────────────────────┐
 │  分组配置                                           [刷新]   │
 ├──────────────────────────────────────────────────────────────┤
-│  已选中: production | 状态: 启用 | Client ID: 9d9c...       │
+│  分组: production | 状态: 启用 | Client ID: 9d9c...         │
 │  生效 IP: 0.0.0.0 [重置密钥][编辑][删除]                     │
 ├────────────────────────┬────────────────────────────────────┤
-│  分组列表    [新建分组] │  隧道列表（production） [新建隧道] │
+│  分组列表    [新建分组] │  隧道列表              [新建隧道] │
 │  ┌───────────────────┐ │ ┌────────────────────────────────┐ │
-│  │ 名称 Client ID 状态│ │ │ 名称 协议 远端 本地 状态 操作 │ │
+│  │ 名称        状态  │ │ │ 名称 协议 远端 本地 状态 操作 │ │
 │  │ production ...    │ │ │ web  tcp 8080 127.0.0.1:80   │ │
 │  │ staging    ...    │ │ │ ssh  tcp 2222 127.0.0.1:22   │ │
 │  └───────────────────┘ │ └────────────────────────────────┘ │
@@ -42,7 +42,7 @@
 结构说明：
 
 - 页面头部只有标题和刷新按钮。
-- 分组相关操作集中在“已选中分组”的操作栏中，不再放在分组表格行内。
+- 分组相关操作集中在选中分组的信息栏中，分组表格行内没有操作按钮。
 - 内容区固定为左右双栏：
   - 左侧分组列表
   - 右侧当前分组的隧道列表
@@ -55,10 +55,9 @@
 | 列名 | 说明 |
 |------|------|
 | 名称 | 分组名称，点击整行即可选中 |
-| Client ID | 分组稳定公开标识 |
 | 状态 | `启用 / 禁用 / 异常` Tag，异常时可悬停查看原因 |
 
-当前实现中，分组表格没有单独“操作”列。
+当前实现中，分组表格没有单独“操作”列。Client ID 和生效 IP 显示在选中分组的信息栏中。
 
 ### 3.2 分组操作
 
@@ -114,8 +113,8 @@
 
 ### 5.3 空态与错误态
 
-- 无分组时：显示“暂无分组，请新建”
-- 未选中分组时：显示“请选择分组查看隧道”
+- 无分组时：显示“暂无分组”
+- 未选中分组时：显示“暂无隧道”
 - 已选中分组但无隧道时：显示“该分组暂无隧道”
 - 加载失败时：显示错误文案和“重试”按钮
 
@@ -140,8 +139,10 @@
 - 名称必填。
 - `effective_ip` 必选。
 - 下拉选项只来自服务端当前本机 IPv4、服务端当前本机 IPv6，以及特殊值 `any`、`0.0.0.0`、`::`。
-- `any` 显示为 `any (IPv4 + IPv6)`，提交值保持为 `any`；服务端会同时监听 `0.0.0.0` 和 `::`。
+- `any` 显示为 `any (IPv4 + IPv6)`，提交值保持为 `any`。
 - 编辑已有分组时，如果数据库中的 `effective_ip` 当前已失效，表单会以“已失效”选项回显原值。
+
+特殊值 `any` 的监听展开和状态派生见 [docs/frps/technical/data-model.md](../frps/technical/data-model.md) 与 [docs/frps/features/group-and-tunnel-management.md](../frps/features/group-and-tunnel-management.md)。
 
 ### 6.2 新建/编辑隧道
 
@@ -171,10 +172,10 @@
 创建分组或重置密钥成功后，页面会弹出一次性 `Key` 展示窗口：
 
 - 标题固定为“客户端登录 Key 已生成”
-- 正文提示“请保存以下登录 Key，并通过 `-key` 提供给客户端”
 - 只展示整串 `key`，不拆成 `client_id` / `client_secret` 两段复制
 - 提供复制按钮
 - 明确提示“此 Key 仅显示一次，关闭后将无法再次查看”
+- 底部按钮为“我已保存”
 
 ## 8. 移动端布局
 
@@ -205,77 +206,13 @@
 | 消息提示 | `ElMessage` |
 | 确认弹窗 | `ElMessageBox.confirm` |
 
-## 10. API 对齐
+## 10. 接口契约与状态显示
 
-前端仍与后端 `frps/internal/api/groupconfig/` 对齐：
+接口路径、请求字段和返回结构见 [docs/frps/technical/management-api.md](../frps/technical/management-api.md) 的“`proxy_group` 接口”和“隧道接口”。页面只消费服务端返回的分组、隧道和本机地址数据。
 
-### ProxyGroup
+状态显示规则：
 
-```typescript
-interface ProxyGroup {
-  id: number
-  name: string
-  client_id: string
-  effective_ip: string
-  enabled: boolean
-  status: string
-  status_reason?: string
-  created_at: string
-  updated_at: string
-}
-```
-
-### LocalIP
-
-```typescript
-interface LocalIP {
-  addr: string
-  family: string
-  standard: string
-}
-```
-
-### Tunnel
-
-```typescript
-interface Tunnel {
-  id: number
-  group_id: number
-  group_name: string
-  name: string
-  protocol: string // 'tcp' | 'udp'
-  remote_type: string // 'single' | 'range'
-  remote_start: number
-  remote_end: number
-  local_host: string
-  local_start: number
-  local_end: number
-  enabled: boolean
-  status: string
-  status_reason?: string
-  created_at: string
-  updated_at: string
-}
-```
-
-### 接口返回
-
-| 接口 | 返回 |
-|------|------|
-| `/proxy-groups` GET | `{items: ProxyGroup[]}` |
-| `/proxy-groups` POST | `{item: ProxyGroup, key: string}` |
-| `/proxy-groups/{id}` PATCH | `{item: ProxyGroup}` |
-| `/proxy-groups/{id}/key` POST | `{item: ProxyGroup, key: string}` |
-| `/local-ips` GET | `{items: LocalIP[]}` |
-| `/tunnels` GET | `{items: Tunnel[]}` |
-| `/tunnels` POST | `{item: Tunnel}` |
-| `/tunnels/{id}` PATCH | `{item: Tunnel}` |
-
-## 10. 当前状态展示边界
-
-- 后端接口当前已经返回一个分组状态字段，供页面直接展示“启用 / 禁用 / 异常”三态，不再额外拆出第二个“IP 可用性状态”字段。
-- `enabled = false` 时显示“禁用”。
-- `enabled = true` 且 `effective_ip` 当前有效并可绑定时显示“启用”。
-- 其他情况显示“异常”；如果数据库中已有 `effective_ip` 当前已不在本机地址列表中，就属于这一类。
-- 表单和列表在异常态下仍会保留并回显数据库中的原值，避免用户进入编辑态后丢失上下文。
-- 隧道列表当前固定展示 `启用 / 禁用 / 异常` 三态，并在 `异常` 时显示 `status_reason`。
+- 分组和隧道状态都显示为 `启用 / 禁用 / 异常` 三态。
+- `异常` 时，列表和选中信息栏在 Tag 上通过 tooltip 显示 `status_reason`。
+- 表单和列表在异常态下保留并回显数据库中的原值。
+- 三态的派生规则见 [docs/frps/features/group-and-tunnel-management.md](../frps/features/group-and-tunnel-management.md) 的“隧道状态”。

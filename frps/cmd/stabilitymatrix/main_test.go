@@ -25,7 +25,7 @@ func TestResolveProfilesExpandsAllInStableOrder(t *testing.T) {
 
 func TestBuildGoTestArgsIncludesFlagsInExpectedOrder(t *testing.T) {
 	args := buildGoTestArgs(goTestRun{
-		Package: "./internal/control",
+		Package: "./internal/control/wiring",
 		Run:     anchored("TestOne", "TestTwo"),
 		Timeout: "90s",
 		Count:   5,
@@ -43,7 +43,7 @@ func TestBuildGoTestArgsIncludesFlagsInExpectedOrder(t *testing.T) {
 		"-cpu", "1,2,4",
 		"-run", "^(TestOne|TestTwo)$",
 		"-timeout", "90s",
-		"./internal/control",
+		"./internal/control/wiring",
 	}
 	if !reflect.DeepEqual(args, want) {
 		t.Fatalf("unexpected go test args: got %#v want %#v", args, want)
@@ -51,12 +51,12 @@ func TestBuildGoTestArgsIncludesFlagsInExpectedOrder(t *testing.T) {
 }
 
 func TestFormatCommandSortsEnvironmentAssignments(t *testing.T) {
-	command := formatCommand("go", []string{"test", "./internal/control"}, map[string]string{
+	command := formatCommand("go", []string{"test", "./internal/control/wiring"}, map[string]string{
 		"FRPS_STABILITY_SOAK_CYCLES":    "64",
 		"FRPS_STABILITY_CHURN_VERSIONS": "24",
 	})
 
-	wantPrefix := "FRPS_STABILITY_CHURN_VERSIONS=24 FRPS_STABILITY_SOAK_CYCLES=64 go test ./internal/control"
+	wantPrefix := "FRPS_STABILITY_CHURN_VERSIONS=24 FRPS_STABILITY_SOAK_CYCLES=64 go test ./internal/control/wiring"
 	if !strings.HasPrefix(command, wantPrefix) {
 		t.Fatalf("unexpected formatted command: %q", command)
 	}

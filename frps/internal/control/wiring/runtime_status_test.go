@@ -10,7 +10,9 @@ import (
 	"testing"
 	"time"
 
+	controlbind "github.com/zightch/frp/frps/internal/control/bind"
 	"github.com/zightch/frp/frps/internal/control/bind/bindtest"
+	controlrepo "github.com/zightch/frp/frps/internal/control/repo"
 	controlruntime "github.com/zightch/frp/frps/internal/control/runtime"
 	controlsession "github.com/zightch/frp/frps/internal/control/session"
 	"github.com/zightch/frp/frps/internal/system"
@@ -49,11 +51,11 @@ func TestServerEnsureTunnelListenersRecordsAndClearsRuntimeIssueOnBindFailure(t 
 	defer clientConn.Close()
 	defer serverConn.Close()
 
-	session := newTestSessionState(GroupRuntime{
+	session := newTestSessionState(controlrepo.GroupRuntime{
 		ID:          1,
 		Name:        "group-a",
 		EffectiveIP: "127.0.0.1",
-	}, ConfigSnapshot{
+	}, controlrepo.ConfigSnapshot{
 		Tunnels: []protocol.TunnelEntry{
 			{
 				TunnelID:    7,
@@ -135,11 +137,11 @@ func TestServerEnsureTunnelListenersRecordsCrossGroupBindConflict(t *testing.T) 
 		"test-server",
 	)
 
-	otherSession := newTestSessionState(GroupRuntime{
+	otherSession := newTestSessionState(controlrepo.GroupRuntime{
 		ID:          2,
 		Name:        "group-b",
 		EffectiveIP: system.AnyIPv4,
-	}, ConfigSnapshot{
+	}, controlrepo.ConfigSnapshot{
 		Version: 1,
 		Tunnels: []protocol.TunnelEntry{
 			{
@@ -163,20 +165,20 @@ func TestServerEnsureTunnelListenersRecordsCrossGroupBindConflict(t *testing.T) 
 	}
 	attachProjectedRuntimeSessionForTest(context.Background(), server.supervisor, server.logger, otherServerConn, otherSession)
 	defer func() {
-		controlruntime.DetachRuntime(server.supervisor, otherSession.ID)
+		server.supervisor.DetachRuntime(otherSession.ID)
 		otherSession.ApplyControlEvent(controlsession.ControlConnClosed{Reason: "runtime unregistered"})
-		controlruntime.DispatchBySessionID(server.supervisor, otherSession.ID, controlsession.ControlConnClosed{Reason: "runtime unregistered"})
+		server.supervisor.DispatchBySessionID(otherSession.ID, controlsession.ControlConnClosed{Reason: "runtime unregistered"})
 	}()
 
 	clientConn, serverConn := net.Pipe()
 	defer clientConn.Close()
 	defer serverConn.Close()
 
-	currentSession := newTestSessionState(GroupRuntime{
+	currentSession := newTestSessionState(controlrepo.GroupRuntime{
 		ID:          1,
 		Name:        "group-a",
 		EffectiveIP: system.AnyIPv4,
-	}, ConfigSnapshot{
+	}, controlrepo.ConfigSnapshot{
 		Version: 1,
 		Tunnels: []protocol.TunnelEntry{
 			{
@@ -230,12 +232,12 @@ func TestServerScanNonListeningTunnelRuntimeIssuesRecordsEffectiveIPFailureForEn
 	}
 
 	repo := &mutableRepository{
-		group: GroupRuntime{
+		group: controlrepo.GroupRuntime{
 			ID:          1,
 			Name:        "group-a",
 			Enabled:     true,
 			EffectiveIP: "127.0.0.2",
-			Snapshot: ConfigSnapshot{
+			Snapshot: controlrepo.ConfigSnapshot{
 				Tunnels: []protocol.TunnelEntry{
 					{
 						TunnelID:    7,
@@ -303,12 +305,12 @@ func TestServerScanNonListeningTunnelRuntimeIssuesScansActivePartialGroupAndReco
 		t.Fatalf("listen blocker: %v", err)
 	}
 
-	group := GroupRuntime{
+	group := controlrepo.GroupRuntime{
 		ID:          1,
 		Name:        "group-a",
 		Enabled:     true,
 		EffectiveIP: "127.0.0.1",
-		Snapshot: ConfigSnapshot{
+		Snapshot: controlrepo.ConfigSnapshot{
 			Version: 1,
 			Tunnels: []protocol.TunnelEntry{
 				{
@@ -334,7 +336,7 @@ func TestServerScanNonListeningTunnelRuntimeIssuesScansActivePartialGroupAndReco
 			},
 		},
 	}
-	repo := runtimeScanRepository{groups: []GroupRuntime{group}}
+	repo := runtimeScanRepository{groups: []controlrepo.GroupRuntime{group}}
 
 	server := NewServer(
 		Options{
@@ -356,7 +358,7 @@ func TestServerScanNonListeningTunnelRuntimeIssuesScansActivePartialGroupAndReco
 	defer serverConn.Close()
 
 	session := newTestSessionState(
-		GroupRuntime{
+		controlrepo.GroupRuntime{
 			ID:          group.ID,
 			Name:        group.Name,
 			Enabled:     group.Enabled,
@@ -364,7 +366,7 @@ func TestServerScanNonListeningTunnelRuntimeIssuesScansActivePartialGroupAndReco
 		},
 		group.Snapshot,
 	)
-	sessionGroup := GroupRuntime{
+	sessionGroup := controlrepo.GroupRuntime{
 		ID:          group.ID,
 		Name:        group.Name,
 		Enabled:     group.Enabled,
@@ -378,7 +380,7 @@ func TestServerScanNonListeningTunnelRuntimeIssuesScansActivePartialGroupAndReco
 	state.Conn = controlsession.ControlConnState{Attached: true, ConnID: "test-conn"}
 	state.Phase = controlsession.SessionPhaseOnline
 	state.RuntimePhase = controlsession.RuntimePhaseBinding
-	session.SetControlState(state)
+	session.SyncControlState(state)
 	defer server.shutdownSession(session)
 
 	if err := server.ensureTunnelListeners(serverConn, slog.New(slog.NewTextHandler(io.Discard, nil)), session); err != nil {
@@ -386,9 +388,9 @@ func TestServerScanNonListeningTunnelRuntimeIssuesScansActivePartialGroupAndReco
 	}
 	attachProjectedRuntimeSessionForTest(context.Background(), server.supervisor, server.logger, serverConn, session)
 	defer func() {
-		controlruntime.DetachRuntime(server.supervisor, session.ID)
+		server.supervisor.DetachRuntime(session.ID)
 		session.ApplyControlEvent(controlsession.ControlConnClosed{Reason: "runtime unregistered"})
-		controlruntime.DispatchBySessionID(server.supervisor, session.ID, controlsession.ControlConnClosed{Reason: "runtime unregistered"})
+		server.supervisor.DispatchBySessionID(session.ID, controlsession.ControlConnClosed{Reason: "runtime unregistered"})
 	}()
 
 	if len(session.Runtime.Listeners.TCP[7]) != 0 {
@@ -431,37 +433,37 @@ func TestServerScanNonListeningTunnelRuntimeIssuesScansActivePartialGroupAndReco
 }
 
 type runtimeScanRepository struct {
-	groups []GroupRuntime
+	groups []controlrepo.GroupRuntime
 	err    error
 }
 
-func (r runtimeScanRepository) LoadGroupRuntimeByClientID(_ context.Context, _ [16]byte) (GroupRuntime, error) {
+func (r runtimeScanRepository) LoadGroupRuntimeByClientID(_ context.Context, _ [16]byte) (controlrepo.GroupRuntime, error) {
 	if r.err != nil {
-		return GroupRuntime{}, r.err
+		return controlrepo.GroupRuntime{}, r.err
 	}
 	if len(r.groups) == 0 {
-		return GroupRuntime{}, ErrGroupNotFound
+		return controlrepo.GroupRuntime{}, controlrepo.ErrGroupNotFound
 	}
 	return r.groups[0], nil
 }
 
-func (r runtimeScanRepository) LoadGroupRuntimeByID(_ context.Context, groupID int64) (GroupRuntime, error) {
+func (r runtimeScanRepository) LoadGroupRuntimeByID(_ context.Context, groupID int64) (controlrepo.GroupRuntime, error) {
 	if r.err != nil {
-		return GroupRuntime{}, r.err
+		return controlrepo.GroupRuntime{}, r.err
 	}
 	for _, group := range r.groups {
 		if group.ID == groupID {
 			return group, nil
 		}
 	}
-	return GroupRuntime{}, ErrGroupNotFound
+	return controlrepo.GroupRuntime{}, controlrepo.ErrGroupNotFound
 }
 
-func (r runtimeScanRepository) ListGroupRuntimes(_ context.Context) ([]GroupRuntime, error) {
+func (r runtimeScanRepository) ListGroupRuntimes(_ context.Context) ([]controlrepo.GroupRuntime, error) {
 	if r.err != nil {
 		return nil, r.err
 	}
-	groups := make([]GroupRuntime, 0, len(r.groups))
+	groups := make([]controlrepo.GroupRuntime, 0, len(r.groups))
 	groups = append(groups, r.groups...)
 	return groups, nil
 }
@@ -472,16 +474,16 @@ func TestServerScanBacksOffRepeatedTunnelRecoveryAttempts(t *testing.T) {
 		t.Fatalf("parse host: %v", err)
 	}
 
-	listenKey := ListenKey{Protocol: "tcp", IP: "127.0.0.1", Port: uint16(freeTCPPort(t))}
+	listenKey := controlbind.ListenKey{Protocol: "tcp", IP: "127.0.0.1", Port: uint16(freeTCPPort(t))}
 	factory := bindtest.NewScriptedListenerFactory()
 	factory.SetExternallyOccupied(listenKey, true)
 
-	group := GroupRuntime{
+	group := controlrepo.GroupRuntime{
 		ID:          1,
 		Name:        "group-a",
 		Enabled:     true,
 		EffectiveIP: "127.0.0.1",
-		Snapshot: ConfigSnapshot{
+		Snapshot: controlrepo.ConfigSnapshot{
 			Version: 1,
 			Tunnels: []protocol.TunnelEntry{
 				{
@@ -497,7 +499,7 @@ func TestServerScanBacksOffRepeatedTunnelRecoveryAttempts(t *testing.T) {
 			},
 		},
 	}
-	repo := runtimeScanRepository{groups: []GroupRuntime{group}}
+	repo := runtimeScanRepository{groups: []controlrepo.GroupRuntime{group}}
 
 	server := NewServer(
 		Options{
@@ -517,7 +519,7 @@ func TestServerScanBacksOffRepeatedTunnelRecoveryAttempts(t *testing.T) {
 	defer serverConn.Close()
 
 	session := newTestSessionState(
-		GroupRuntime{ID: group.ID, Name: group.Name, Enabled: group.Enabled, EffectiveIP: group.EffectiveIP},
+		controlrepo.GroupRuntime{ID: group.ID, Name: group.Name, Enabled: group.Enabled, EffectiveIP: group.EffectiveIP},
 		group.Snapshot,
 	)
 	state := controlsession.NewState(group.ID, session.ID)
@@ -527,7 +529,7 @@ func TestServerScanBacksOffRepeatedTunnelRecoveryAttempts(t *testing.T) {
 	state.Conn = controlsession.ControlConnState{Attached: true, ConnID: "test-conn"}
 	state.Phase = controlsession.SessionPhaseOnline
 	state.RuntimePhase = controlsession.RuntimePhaseBinding
-	session.SetControlState(state)
+	session.SyncControlState(state)
 	defer server.shutdownSession(session)
 
 	if err := server.ensureTunnelListeners(serverConn, slog.New(slog.NewTextHandler(io.Discard, nil)), session); err != nil {
@@ -535,9 +537,9 @@ func TestServerScanBacksOffRepeatedTunnelRecoveryAttempts(t *testing.T) {
 	}
 	attachProjectedRuntimeSessionForTest(context.Background(), server.supervisor, server.logger, serverConn, session)
 	defer func() {
-		controlruntime.DetachRuntime(server.supervisor, session.ID)
+		server.supervisor.DetachRuntime(session.ID)
 		session.ApplyControlEvent(controlsession.ControlConnClosed{Reason: "runtime unregistered"})
-		controlruntime.DispatchBySessionID(server.supervisor, session.ID, controlsession.ControlConnClosed{Reason: "runtime unregistered"})
+		server.supervisor.DispatchBySessionID(session.ID, controlsession.ControlConnClosed{Reason: "runtime unregistered"})
 	}()
 
 	callsBefore := len(factory.Calls())

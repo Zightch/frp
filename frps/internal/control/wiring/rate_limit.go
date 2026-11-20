@@ -7,6 +7,7 @@ import (
 	"sync"
 	"time"
 
+	controlbind "github.com/zightch/frp/frps/internal/control/bind"
 	"github.com/zightch/frp/frps/pkg/protocol"
 	"github.com/zightch/frp/frps/pkg/ratepolicy"
 )
@@ -82,7 +83,7 @@ func (s *sessionState) ClosePublicUDPSession(sessionID uint32) bool {
 	return s.ConcreteSessionState.ClosePublicUDPSession(sessionID)
 }
 
-func (s *sessionState) FreezeTunnelRuntime() ([]net.Listener, []UDPListener, map[uint32]*publicStream, []*publicUDPSession) {
+func (s *sessionState) FreezeTunnelRuntime() ([]net.Listener, []controlbind.UDPListener, map[uint32]*publicStream, []*publicUDPSession) {
 	if s == nil || s.ConcreteSessionState == nil {
 		return nil, nil, nil, nil
 	}

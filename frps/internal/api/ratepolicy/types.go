@@ -6,8 +6,6 @@ import (
 	"github.com/zightch/frp/frps/internal/storage"
 )
 
-const SchemaTimestampLayout = "2006-01-02 15:04:05.000000"
-
 type GroupRuntimeRefresher interface {
 	RefreshGroup(groupID int64)
 }

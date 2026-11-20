@@ -9,6 +9,7 @@ import (
 	"strings"
 
 	"github.com/zightch/frp/frps/internal/config"
+	"github.com/zightch/frp/frps/internal/dbschema"
 	"github.com/zightch/frp/frps/internal/storage"
 	_ "github.com/zightch/frp/frps/internal/storage/drivers"
 )
@@ -27,7 +28,7 @@ func (a *App) initDatabase(ctx context.Context) error {
 		return fmt.Errorf("attach database store: %w", err)
 	}
 
-	if err := ensureDatabaseSchema(ctx, store, a.config.Database.Type); err != nil {
+	if err := dbschema.Ensure(ctx, store, a.config.Database.Type); err != nil {
 		store.Close()
 		return fmt.Errorf("ensure database schema: %w", err)
 	}

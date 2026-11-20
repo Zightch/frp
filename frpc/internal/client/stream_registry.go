@@ -1,7 +1,6 @@
 package client
 
 import (
-	"fmt"
 	"net"
 	"sync"
 
@@ -13,46 +12,19 @@ type localStream struct {
 	closeOnce sync.Once
 }
 
-// handleStreamOpen 只用于控制连接：TCP 流必须走 tcp work connection。
-func (c *Client) handleStreamOpen(conn net.Conn, state *sessionState, frame protocol.Frame) error {
-	return fmt.Errorf("stream.open must be sent on a tcp work connection")
-}
-
-func (c *Client) prepareLocalTCPStream(state *sessionState, open protocol.StreamOpen) (protocol.TunnelEntry, *localStream, uint16, error) {
-	target, err := state.localTarget(open)
+func (c *Client) prepareLocalTCPStream(state *sessionState, open protocol.StreamOpen) (*localStream, uint16, error) {
+	tunnel, target, err := state.localTarget(open)
 	if err != nil {
-		return protocol.TunnelEntry{}, nil, protocol.ErrorCodeStreamTunnelNotFound, err
+		return nil, protocol.ErrorCodeStreamTunnelNotFound, err
 	}
 
-	tunnel, ok := state.tunnelByID(open.TunnelID)
-	if !ok {
-		return protocol.TunnelEntry{}, nil, protocol.ErrorCodeStreamTunnelNotFound, fmt.Errorf("tunnel %d not found", open.TunnelID)
-	}
-
-	localConn, err := dialTunnelBackend(target)
+	localConn, err := net.DialTimeout("tcp", target, defaultDialTimeout)
 	if err != nil {
 		c.logBackendDialFailure(tunnel, target, err)
-		return tunnel, nil, protocol.ErrorCodeStreamLocalDialFailed, err
+		return nil, protocol.ErrorCodeStreamLocalDialFailed, err
 	}
 	c.clearBackendDialFailure(tunnel, target)
-	return tunnel, &localStream{conn: localConn}, 0, nil
-}
-
-func dialTunnelBackend(target string) (net.Conn, error) {
-	return net.DialTimeout("tcp", target, defaultDialTimeout)
-}
-
-func (c *Client) replyStreamOpened(conn net.Conn, state *sessionState, frame protocol.Frame, opened protocol.StreamOpened) error {
-	body, err := protocol.MarshalStreamOpened(opened)
-	if err != nil {
-		return err
-	}
-	return c.writeMessage(conn, &state.writeMu, protocol.Frame{
-		Type:      protocol.TypeStreamOpened,
-		RequestID: frame.RequestID,
-		StreamID:  frame.StreamID,
-		Body:      body,
-	})
+	return &localStream{conn: localConn}, 0, nil
 }
 
 func (s *sessionState) addStream(streamID uint32, stream *localStream) bool {
@@ -90,7 +62,7 @@ func (s *sessionState) closeStream(streamID uint32) bool {
 	return true
 }
 
-func (s *sessionState) closeAllStreams() int {
+func (s *sessionState) closeAllStreams() {
 	s.streamMu.Lock()
 	streams := make([]*localStream, 0, len(s.streams))
 	for streamID, stream := range s.streams {
@@ -103,7 +75,6 @@ func (s *sessionState) closeAllStreams() int {
 	for _, stream := range streams {
 		stream.close()
 	}
-	return len(streams)
 }
 
 func (s *localStream) close() {

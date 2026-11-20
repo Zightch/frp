@@ -264,7 +264,7 @@ body：
 - 启用：`frps` 在接受连接后、读取任何业务帧之前完成 TLS 服务端握手；`transport.client_hello`、登录和 worker 握手全部在 TLS 内进行。
 - 未启用：所有连接保持明文，不读取也不发送任何 TLS 记录。
 
-`frpc --tls` 只表达“客户端按 TLS 连接 7000”。两侧模式不一致时在传输层直接失败，不发送 `1053` / `1054` 这类业务错误帧。
+`frpc --tls` 只表达“客户端按 TLS 连接 7000”。两侧模式不一致时在传输层直接失败，不发送业务错误帧。
 
 ## 6.2 `auth.begin`
 
@@ -309,18 +309,7 @@ body：
 | 3 | `tokenLen` | `u16` | `token` 字节数 |
 | 4 | `token` | `bytes[tokenLen]` | 服务端签名的不透明 token，客户端只原样回传 |
 
-token 由服务端的进程级随机密钥签名，布局如下：
-
-```text
-version       u8    = 1
-expiresAtMs   u64   big-endian
-connectionID  [8]byte
-clientID      [16]byte
-salt          [16]byte
-mac           [32]byte  HMAC-SHA256(serverTokenKey, 前面所有字段)
-```
-
-token 绑定当前连接、`client_id` 和过期时间；服务端重启后旧 token 自动失效。
+`token` 是服务端签名的不透明字节串，客户端原样回传；服务端据此校验有效期、连接和 `client_id` 绑定。
 
 ## 6.4 `auth.finish`
 
@@ -341,7 +330,7 @@ body：
 | 2 | `token` | `bytes[tokenLen]` | `auth.challenge.token` 原样回传 |
 | 3 | `proof` | `bytes64` | `HMAC-SHA512(client_secret_hash, salt)` |
 
-服务端先校验 token 的签名、过期、连接绑定和 `client_id` 绑定；校验通过后才加载分组并比较 proof。proof 比较使用常量时间实现。
+服务端先校验 token 的签名、过期、连接绑定和 `client_id` 绑定；校验通过后才加载分组并比较 proof。
 
 ## 6.5 `server.hello`
 
@@ -360,14 +349,14 @@ body：
 | --- | --- | --- | --- |
 | 1 | `heartbeatIntervalMs` | `u32` | 心跳间隔 |
 | 2 | `sessionId` | `u64` | 当前控制连接运行态 ID |
-| 3 | `capabilityBits` | `u32` | 服务端能力位，首版固定为 `0` |
+| 3 | `capabilityBits` | `u32` | 服务端能力位，当前固定为 `0` |
 | 4 | `serverVersion` | `shortstr` | 服务端版本 |
 | 5 | `tcpWorkPoolSize` | `u16` | 当前会话希望 `frpc` 维持的 idle `tcp work connection` 数量 |
 | 6 | `tcpWorkSecret` | `bytes32` | 当前会话专用的 `tcp work connection` 注册密钥 |
 
 登录失败时，`frps` 不发送 `server.hello`，而是发送 `error` 后关闭连接。
 
-当前开发阶段不做 `frps/frpc` 版本兼容协商；`clientVersion` 和 `serverVersion` 只用于诊断，同仓代码按同步升级处理。
+当前实现不做 `frps/frpc` 版本兼容协商；`clientVersion` 和 `serverVersion` 只用于诊断，同仓代码按同步升级处理。
 
 ## 6.6 登录时序
 
@@ -517,7 +506,7 @@ body：
 - 在线热重载继续复用现有 `config.push / config.ack`，不新增单 tunnel `add/remove/rename/replace` 协议事件。
 - 同一控制连接在任一时刻只允许存在一个未确认的 `config.push`。
 - `frpc` 只有在本地资源清理和快照替换已经完成后，才允许返回 `config.ack(status=ok)`。
-- 如果服务端没有主动冻结该 `proxy_group`，已经打开的 TCP `stream` 继续绑定其打开瞬间的隧道快照，不因配置更新被原地改写；但在线整组热重载阶段，`frps` 首版允许先关闭该 `proxy_group` 全部活动 TCP/UDP 运行态，再下发新快照。
+- 如果服务端没有主动冻结该 `proxy_group`，已经打开的 TCP `stream` 继续绑定其打开瞬间的隧道快照，不因配置更新被原地改写；在线整组热重载阶段，`frps` 会先关闭该 `proxy_group` 全部活动 TCP/UDP 运行态，再下发新快照。
 - 如果 `config.ack` 超时、返回 `error`，或更新期间底层连接断开，`frps` 可以直接关闭该控制连接，让 `frpc` 重新登录后重新领取完整快照。
 
 ### 8.3.1 在线整组热重载约定
@@ -525,7 +514,7 @@ body：
 下面这些规则已确认，作为当前在线热重载的协议侧约束：
 
 - `proxy_group` 离线时，配置变更只写数据库，不产生协议流量。
-- `proxy_group` 在线且发生运行态配置变更时，`frps` 首版按“整组冻结 + 整组全量重建”处理。
+- `proxy_group` 在线且发生运行态配置变更时，`frps` 按“整组冻结 + 整组全量重建”处理。
 - `frps` 下发新快照前，可以先停止该 `proxy_group` 公网 listener，并关闭该 `proxy_group` 当前活动 TCP/UDP 运行态。
 - `frps` 只有在收到对应 `config.ack(status=ok)` 后，才重新按新快照开放 listener。
 - 登录 `key` 重置和 `proxy_group` 删除不属于热重载路径，继续直接关闭控制连接。
@@ -540,7 +529,7 @@ localPort = localStart + offset
 ```
 
 - 单端口映射是上述规则的特例：`remoteStart = remoteEnd` 且 `localStart = localEnd`。
-- `frps` 在运行态可以把一个 range tunnel 展开为多个真实公网 listener，但协议里仍只使用同一个 `tunnelId`。
+- 一个 range tunnel 在协议里始终使用同一个 `tunnelId`。
 - 因此，`stream.open.remotePort` 和 `udp.open.remotePort` 都必须携带“本次实际命中的公网端口”，不能把 range tunnel 固定写回 `remoteStart`。
 - `frpc` 不得依赖 listener 创建顺序、配置项顺序或额外分配的子 tunnel id 来推导目标端口；它只依据当前配置快照和消息中的实际 `remotePort` 计算本地目标端口。
 
@@ -623,17 +612,11 @@ body：
 | 3 | `clientAddr` | `SockAddr` | 公网访问者地址 |
 | 4 | `openedAtMs` | `unixMs` | 服务端接入时间 |
 
-`frpc` 收到 `stream.open` 后必须：
-
-1. 依据当前已确认的 `configVersion` 查找 `tunnelId`。
-2. 结合 `remotePort` 解析本地目标。
-3. 拨号本地 TCP 服务。
-4. 成功则回复 `stream.opened(status=ok)`。
-5. 失败则回复 `stream.opened(status=error)`，并释放这次建链上下文。
+`frpc` 收到 `stream.open` 后，成功时回 `stream.opened(status=ok)`，失败时回 `stream.opened(status=error)`。
 
 补充约定：
 
-- `remotePort` 始终表示公网侧真实命中的 `frps` 监听端口。
+- `remotePort` 始终表示公网侧实际命中的 `frps` 监听端口。
 - 对单端口 tunnel，`remotePort = remoteStart`。
 - 对 range tunnel，`frpc` 必须按 `offset = remotePort - remoteStart` 计算 `localPort = localStart + offset`。
 
@@ -718,9 +701,7 @@ body：
 | 下行 公网 → 后端 | `frpc` | `frpc` | `frps` 停读该流公网连接 |
 | 上行 后端 → 公网 | `frps` | `frps` | `frpc` 停读该流后端连接 |
 
-参数由 `protocol.FlowHighWatermark` / `FlowLowWatermark` 给出，暂停兜底由 `protocol.FlowPauseTimeout` 给出：一条流暂停超过该时长即按中止语义关闭，防止后端卡死时永久占用缓冲和并发槽位。缓冲本身不设上限：它必须容纳 pause 生效前已经在路上的数据，而这个量由 work 连接 socket 缓冲和 BDP 决定。有界性由停走机制推出——在途排空后不再新增，缓冲停止增长。
-
-接收缓冲按业务 body 分档取用，不按最大帧长统一取整。档位策略在 `pkg/framebuf`，传输层只负责帧定界，不参与缓冲尺寸选择。读一帧时按 body 大小从 `64 B` / `256 B` / `1 KiB` / `2 KiB` / `4 KiB` / `8 KiB` / `16 KiB` / `32 KiB` / `64 KiB` 九档取缓冲，实际缓冲是档位加业务头长度（`protocol.HeaderLen`，当前 `12` 字节）；帧数据消费完再把缓冲还回该档位。水位按业务 body 字节计数。若每条待消费帧都占一块 `65 KiB` 缓冲，`1 KiB` body 的帧要累积 512 帧才触发暂停，实际内存会放大到约 `34 MB` 而不是 `512 KiB`。超过 `64 KiB` body 的帧只可能来自后续协议扩展，按实际长度临时分配，不进入档位池。
+一条流暂停超过暂停超时后按中止语义关闭，防止后端卡死时永久占用缓冲和并发槽位。接收缓冲不设上限，因为它必须容纳 pause 生效前已经在路上的数据；在途数据排空后不再新增，缓冲停止增长。
 
 ## 9.9 TCP 多流复用时序
 
@@ -742,7 +723,7 @@ public tcp accepted on frps
 -> the same work connection keeps carrying other streams
 ```
 
-- 只有读写错误、协议错误、热重载冻结、session replacement 或服务端 shutdown 才摘除 work 连接，此时该连接上的所有流一起失败。
+- 只有在读写错误、协议错误、配置热重载、会话结束或服务端关闭时才摘除 work 连接，此时该连接上的所有流一起失败。
 - 本地目标拨号失败时，`frpc` 回复 `stream.opened(status=error)`，只影响这一条流，work 连接继续可用。
 
 ## 10. UDP 会话协议
@@ -782,7 +763,7 @@ body：
 规则如下：
 
 - 一个 `udp.data` 帧恰好对应一个 UDP datagram。
-- 首版不对 datagram 再做额外切片；如果单个数据报超过上限，发送方必须丢弃并记录错误。
+- 不对 datagram 再做额外切片；如果单个数据报超过上限，发送方必须丢弃并记录错误。
 - `frpc` 依据 `sessionId` 找到对应的本地 UDP 会话，把 body 原样写给本地目标。
 
 ## 10.3 `udp.close`
@@ -822,11 +803,11 @@ frps receives first public datagram
 
 - `frps` 是 UDP session 生命周期的唯一裁决方：`sessionId` 由 `frps` 分配，空闲超时也由 `frps` 判断并下发 `udp.close`。
 - `frpc` 不做本地 idle timeout 判断；只有在收到 `udp.close`、发生本地不可恢复错误，或底层控制连接结束时才释放本地 UDP session。
-- `udp.open.remotePort` 始终表示该 UDP session 首次命中的真实公网端口；对 range tunnel，`frpc` 也按 `offset = remotePort - remoteStart` 计算本地目标端口。
+- `udp.open.remotePort` 始终表示该 UDP session 首次命中的实际公网端口；对 range tunnel，`frpc` 也按 `offset = remotePort - remoteStart` 计算本地目标端口。
 - 对 UDP range，`frps` 必须按 `tunnelId + remotePort + public client addr` 识别 session；单端口只是该规则中 `remotePort` 固定不变的特例。
 - `idleTimeoutMs` 的语义是“距离最后一次成功转发 datagram 已经空闲多久”，不是固定 `30s` 轮询窗口。
 - 只要该 session 有任一路径的数据成功转发，`frps` 就必须立即刷新该 session 的活跃时间；也就是最新 datagram 发完后重新开始计算空闲时间。
-- 实现可以用周期性 sweep 来检查超时，但行为语义必须等价于“按最后一次活动时间计算空闲时长”；因此实际清理可以发生在阈值附近，而不要求精确绑定某个独立定时器。
+- 空闲时长从最后一次成功转发 datagram 算起；清理时机允许在阈值附近，不要求精确绑定某个独立定时器。
 
 ## 11. 事件与错误协议
 
@@ -900,8 +881,8 @@ body：
 
 `1107 auth_client_limit_reached` 当前固定语义：
 
-- 发生在同一 `proxy_group` 已有不同 `client_id` 的 `frpc` 在线时。
-- 相同 `client_id` 完成认证后的重连会原子接管旧 session，不返回 `1107`。
+- 同一 `proxy_group` 已有会话占用槽位时，后登录者一律返回该码，不区分 `client_id`。
+- 槽位被占用即拒绝；旧会话退出释放槽位后，重新登录才能成功。
 - 服务端返回 `error(retryable=false)` 后立即关闭连接。
 - 错误消息应尽量带当前在线 `frpc` 的 `ip:port`，便于诊断。
 
@@ -909,13 +890,11 @@ body：
 
 - token 无效、过期、连接或 `client_id` 绑定不匹配、分组不存在、proof 不匹配都返回该码。
 - 错误消息固定为 `login failed`；服务端在写错误前随机等待 `[auth_fail_delay_min, auth_fail_delay_max]`。
-- 客户端登录阶段读取超时固定为 15 秒，覆盖服务端允许的最大失败延迟。
 
 `1111 auth_work_failed` 是 worker 连接握手的统一失败码：
 
 - `tcp.work.hello` 的 `session_id` 不存在，以及 `tcp.work.register` 的 work secret 不匹配，都返回该码和固定消息 `tcp work auth failed`。
 - 不区分两种失败，避免通过 worker 连接枚举控制会话。
-- work secret 比较使用常量时间实现。
 
 ## 11.4 关闭原因码
 
@@ -944,14 +923,4 @@ body：
 - 每个 `streamId` 的数据顺序必须在发送侧保持 FIFO。
 - 不同 `streamId` 之间的发送顺序不做全局保证。
 - `config.push` 与 `stream.open` 可以并发存在，但 `frpc` 在处理某个 `stream.open` 时，必须使用它收到并确认的最新配置快照。
-- 发送队列实现上必须保证控制帧优先级高于数据帧。
-
-## 13. 实现边界建议
-
-代码分三层：
-
-- `pkg/transport`：只负责 `[4-byte length][frame]` 的读写、最大长度校验、读超时和非法长度快速断连；不认识业务头，也不决定读缓冲尺寸。
-- `pkg/protocol`：负责 `12` 字节业务头、二进制 body 编解码、错误码和时序约束。
-- `pkg/framebuf`：按业务 body 档位池化读取业务帧，唯一同时知道业务头长度和读缓冲档位的一层。
-
-这样可以把“包边界”与“业务消息”分开实现，避免未来调整业务协议时把底层分包逻辑一起改坏。
+- 控制帧必须先于数据帧发送。

@@ -7,6 +7,7 @@ import (
 	"strings"
 	"testing"
 
+	controlrepo "github.com/zightch/frp/frps/internal/control/repo"
 	"github.com/zightch/frp/frps/pkg/protocol"
 )
 
@@ -67,7 +68,7 @@ VALUES (?, ?, ?, ?)
 		t.Fatalf("insert rate policy binding: %v", err)
 	}
 
-	repo := NewRepository(store)
+	repo := controlrepo.NewSQLRepository(store)
 	group, err := repo.LoadGroupRuntimeByClientID(context.Background(), tokenID)
 	if err != nil {
 		t.Fatalf("load group runtime: %v", err)
@@ -158,7 +159,7 @@ VALUES (?, ?, ?, ?)
 		t.Fatalf("insert rate policy binding: %v", err)
 	}
 
-	repo := NewRepository(store)
+	repo := controlrepo.NewSQLRepository(store)
 	groups, err := repo.ListGroupRuntimes(context.Background())
 	if err != nil {
 		t.Fatalf("list group runtimes: %v", err)

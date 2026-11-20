@@ -5,6 +5,7 @@ import (
 	"sync"
 	"time"
 
+	controlrepo "github.com/zightch/frp/frps/internal/control/repo"
 	controlruntime "github.com/zightch/frp/frps/internal/control/runtime"
 )
 
@@ -19,7 +20,7 @@ type sessionState struct {
 	tcpWorkSecret   [32]byte
 }
 
-func newSessionState(id uint64, group GroupRuntime, snapshot ConfigSnapshot, readTimeout time.Duration) *sessionState {
+func newSessionState(id uint64, group controlrepo.GroupRuntime, snapshot controlrepo.ConfigSnapshot, readTimeout time.Duration) *sessionState {
 	return &sessionState{
 		ConcreteSessionState: controlruntime.NewConcreteSessionState(id, group, snapshot, readTimeout),
 		rateLimit:            newSessionRateLimitState(),

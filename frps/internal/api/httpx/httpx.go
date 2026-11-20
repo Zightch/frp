@@ -17,6 +17,9 @@ type ResponseError interface {
 	HTTPDetails() any
 }
 
+// SessionGuard 校验管理会话；返回 false 表示已经写出未授权响应。
+type SessionGuard func(http.ResponseWriter, *http.Request) bool
+
 type Error struct {
 	Status  int
 	Message string

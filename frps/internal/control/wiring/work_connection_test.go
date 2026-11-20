@@ -9,6 +9,7 @@ import (
 	"testing"
 	"time"
 
+	controlrepo "github.com/zightch/frp/frps/internal/control/repo"
 	"github.com/zightch/frp/frps/internal/system"
 	"github.com/zightch/frp/frps/pkg/protocol"
 )
@@ -29,13 +30,13 @@ func TestServerAcceptsTCPWorkConnection(t *testing.T) {
 	server := NewServer(
 		Options{
 			Repository: stubRepository{
-				group: GroupRuntime{
+				group: controlrepo.GroupRuntime{
 					ID:               1,
 					Name:             "group-a",
 					Enabled:          true,
 					EffectiveIP:      system.AnyIPv4,
 					ClientSecretHash: tokenHash,
-					Snapshot: ConfigSnapshot{
+					Snapshot: controlrepo.ConfigSnapshot{
 						Version:       99,
 						GeneratedAtMs: 1234,
 						Tunnels: []protocol.TunnelEntry{
@@ -180,13 +181,13 @@ func TestServerRejectsTCPWorkConnectionWhenSecretMismatch(t *testing.T) {
 	server := NewServer(
 		Options{
 			Repository: stubRepository{
-				group: GroupRuntime{
+				group: controlrepo.GroupRuntime{
 					ID:               1,
 					Name:             "group-a",
 					Enabled:          true,
 					EffectiveIP:      system.AnyIPv4,
 					ClientSecretHash: tokenHash,
-					Snapshot: ConfigSnapshot{
+					Snapshot: controlrepo.ConfigSnapshot{
 						Version:       1,
 						GeneratedAtMs: 100,
 					},
@@ -274,13 +275,13 @@ func TestServerShutdownSessionClosesBusyTCPWorkConnection(t *testing.T) {
 	server := NewServer(
 		Options{
 			Repository: stubRepository{
-				group: GroupRuntime{
+				group: controlrepo.GroupRuntime{
 					ID:               1,
 					Name:             "group-a",
 					Enabled:          true,
 					EffectiveIP:      system.AnyIPv4,
 					ClientSecretHash: tokenHash,
-					Snapshot: ConfigSnapshot{
+					Snapshot: controlrepo.ConfigSnapshot{
 						Version:       99,
 						GeneratedAtMs: 1234,
 						Tunnels: []protocol.TunnelEntry{
@@ -344,8 +345,8 @@ func TestServerShutdownSessionClosesBusyTCPWorkConnection(t *testing.T) {
 
 func TestSessionFreezeTunnelRuntimeClosesBusyTCPWorkConnectionsOnly(t *testing.T) {
 	session := newTestSessionState(
-		GroupRuntime{ID: 1, Name: "group-a", EffectiveIP: system.AnyIPv4},
-		ConfigSnapshot{Version: 1},
+		controlrepo.GroupRuntime{ID: 1, Name: "group-a", EffectiveIP: system.AnyIPv4},
+		controlrepo.ConfigSnapshot{Version: 1},
 	)
 
 	busyClient, busyServer := net.Pipe()
@@ -388,8 +389,8 @@ func TestSessionFreezeTunnelRuntimeClosesBusyTCPWorkConnectionsOnly(t *testing.T
 
 func TestSessionAcquireTCPWorkConnWaitUnblocksOnRegister(t *testing.T) {
 	session := newTestSessionState(
-		GroupRuntime{ID: 1, Name: "group-a", EffectiveIP: system.AnyIPv4},
-		ConfigSnapshot{Version: 1},
+		controlrepo.GroupRuntime{ID: 1, Name: "group-a", EffectiveIP: system.AnyIPv4},
+		controlrepo.ConfigSnapshot{Version: 1},
 	)
 
 	type acquireResult struct {
@@ -432,8 +433,8 @@ func TestSessionAcquireTCPWorkConnWaitUnblocksOnRegister(t *testing.T) {
 
 func TestSessionAcquireTCPWorkConnWaitTimesOutWhenPoolEmpty(t *testing.T) {
 	session := newTestSessionState(
-		GroupRuntime{ID: 1, Name: "group-a", EffectiveIP: system.AnyIPv4},
-		ConfigSnapshot{Version: 1},
+		controlrepo.GroupRuntime{ID: 1, Name: "group-a", EffectiveIP: system.AnyIPv4},
+		controlrepo.ConfigSnapshot{Version: 1},
 	)
 
 	startedAt := time.Now()
@@ -462,13 +463,13 @@ func TestServerDoesNotExposeTCPWorkConnBeforeReadyWriteCompletes(t *testing.T) {
 	server := NewServer(
 		Options{
 			Repository: stubRepository{
-				group: GroupRuntime{
+				group: controlrepo.GroupRuntime{
 					ID:               1,
 					Name:             "group-a",
 					Enabled:          true,
 					EffectiveIP:      system.AnyIPv4,
 					ClientSecretHash: tokenHash,
-					Snapshot: ConfigSnapshot{
+					Snapshot: controlrepo.ConfigSnapshot{
 						Version:       99,
 						GeneratedAtMs: 1234,
 						Tunnels: []protocol.TunnelEntry{

@@ -5,6 +5,8 @@ import (
 	"net"
 	"sort"
 	"time"
+
+	"github.com/zightch/frp/frps/internal/storage"
 )
 
 const (
@@ -104,8 +106,8 @@ func describePreparedAsset(item PreparedAsset, issuerNames map[int64]string) Des
 	described.Subject = leaf.Subject.String()
 	described.Issuer = leaf.Issuer.String()
 	described.SerialNumber = leaf.SerialNumber.Text(16)
-	described.NotBefore = leaf.NotBefore.UTC().Format(schemaTimestampLayout)
-	described.NotAfter = leaf.NotAfter.UTC().Format(schemaTimestampLayout)
+	described.NotBefore = leaf.NotBefore.UTC().Format(storage.TimestampLayout)
+	described.NotAfter = leaf.NotAfter.UTC().Format(storage.TimestampLayout)
 	described.DNSNames = append([]string(nil), leaf.DNSNames...)
 	described.IPAddresses = ipAddressesToStrings(leaf.IPAddresses)
 	return described
@@ -176,8 +178,4 @@ func FindPreparedAssetByID(prepared []PreparedAsset, id int64) (PreparedAsset, b
 		}
 	}
 	return PreparedAsset{}, false
-}
-
-func LeafCertificate(item PreparedAsset) *x509.Certificate {
-	return item.Leaf
 }

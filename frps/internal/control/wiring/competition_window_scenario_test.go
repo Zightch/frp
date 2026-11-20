@@ -13,8 +13,9 @@ import (
 	"testing"
 	"time"
 
+	controlbind "github.com/zightch/frp/frps/internal/control/bind"
 	"github.com/zightch/frp/frps/internal/control/bind/bindtest"
-	controlruntime "github.com/zightch/frp/frps/internal/control/runtime"
+	controlrepo "github.com/zightch/frp/frps/internal/control/repo"
 	controlsession "github.com/zightch/frp/frps/internal/control/session"
 	"github.com/zightch/frp/frps/internal/testhooks"
 	"github.com/zightch/frp/frps/pkg/protocol"
@@ -27,8 +28,8 @@ func TestServerScenarioLateDelayedAckFromClosedSessionDoesNotPolluteReplacementS
 	tokenID, tokenHash := fixedTestToken()
 	host := mustParseTestHost(t, "127.0.0.1")
 
-	initialKey := ListenKey{Protocol: "tcp", IP: "127.0.0.1", Port: uint16(freeTCPPort(t))}
-	replacementKey := ListenKey{Protocol: "tcp", IP: "127.0.0.1", Port: uint16(freeTCPPortExcept(t, int(initialKey.Port)))}
+	initialKey := controlbind.ListenKey{Protocol: "tcp", IP: "127.0.0.1", Port: uint16(freeTCPPort(t))}
+	replacementKey := controlbind.ListenKey{Protocol: "tcp", IP: "127.0.0.1", Port: uint16(freeTCPPortExcept(t, int(initialKey.Port)))}
 	listenerFactory := bindtest.NewScriptedListenerFactory()
 	frameIO := transporttest.NewScriptedFrameIO()
 	frameIO.AddRule(transporttest.ScriptedRule{
@@ -40,13 +41,13 @@ func TestServerScenarioLateDelayedAckFromClosedSessionDoesNotPolluteReplacementS
 	})
 
 	repo := &scriptedRuntimeRepository{
-		group: GroupRuntime{
+		group: controlrepo.GroupRuntime{
 			ID:               1,
 			Name:             "group-a",
 			Enabled:          true,
 			EffectiveIP:      "127.0.0.1",
 			ClientSecretHash: tokenHash,
-			Snapshot: ConfigSnapshot{
+			Snapshot: controlrepo.ConfigSnapshot{
 				Version:       1,
 				GeneratedAtMs: 100,
 				Tunnels: []protocol.TunnelEntry{
@@ -99,13 +100,13 @@ func TestServerScenarioLateDelayedAckFromClosedSessionDoesNotPolluteReplacementS
 		t.Fatalf("expected pending old session to occupy group slot, got %#v", pendingState.Server.GroupSlots)
 	}
 
-	repo.SetGroup(GroupRuntime{
+	repo.SetGroup(controlrepo.GroupRuntime{
 		ID:               1,
 		Name:             "group-a",
 		Enabled:          true,
 		EffectiveIP:      "127.0.0.1",
 		ClientSecretHash: tokenHash,
-		Snapshot: ConfigSnapshot{
+		Snapshot: controlrepo.ConfigSnapshot{
 			Version:       2,
 			GeneratedAtMs: 200,
 			Tunnels: []protocol.TunnelEntry{
@@ -196,8 +197,8 @@ func TestServerScenarioRefreshConfigPushWriteFailureDoesNotLeakPendingIntoReplac
 	tokenID, tokenHash := fixedTestToken()
 	host := mustParseTestHost(t, "127.0.0.1")
 
-	initialKey := ListenKey{Protocol: "tcp", IP: "127.0.0.1", Port: uint16(freeTCPPort(t))}
-	replacementKey := ListenKey{Protocol: "tcp", IP: "127.0.0.1", Port: uint16(freeTCPPortExcept(t, int(initialKey.Port)))}
+	initialKey := controlbind.ListenKey{Protocol: "tcp", IP: "127.0.0.1", Port: uint16(freeTCPPort(t))}
+	replacementKey := controlbind.ListenKey{Protocol: "tcp", IP: "127.0.0.1", Port: uint16(freeTCPPortExcept(t, int(initialKey.Port)))}
 	listenerFactory := bindtest.NewScriptedListenerFactory()
 	frameIO := transporttest.NewScriptedFrameIO()
 	frameIO.AddRule(transporttest.ScriptedRule{
@@ -210,13 +211,13 @@ func TestServerScenarioRefreshConfigPushWriteFailureDoesNotLeakPendingIntoReplac
 	})
 
 	repo := &scriptedRuntimeRepository{
-		group: GroupRuntime{
+		group: controlrepo.GroupRuntime{
 			ID:               1,
 			Name:             "group-a",
 			Enabled:          true,
 			EffectiveIP:      "127.0.0.1",
 			ClientSecretHash: tokenHash,
-			Snapshot: ConfigSnapshot{
+			Snapshot: controlrepo.ConfigSnapshot{
 				Version:       1,
 				GeneratedAtMs: 100,
 				Tunnels: []protocol.TunnelEntry{
@@ -271,13 +272,13 @@ func TestServerScenarioRefreshConfigPushWriteFailureDoesNotLeakPendingIntoReplac
 		t.Fatalf("expected running old session to own group slot before refresh write failure, got %#v", runningState.Server.GroupSlots)
 	}
 
-	repo.SetGroup(GroupRuntime{
+	repo.SetGroup(controlrepo.GroupRuntime{
 		ID:               1,
 		Name:             "group-a",
 		Enabled:          true,
 		EffectiveIP:      "127.0.0.1",
 		ClientSecretHash: tokenHash,
-		Snapshot: ConfigSnapshot{
+		Snapshot: controlrepo.ConfigSnapshot{
 			Version:       2,
 			GeneratedAtMs: 200,
 			Tunnels: []protocol.TunnelEntry{
@@ -414,16 +415,16 @@ func TestServerScenarioRejectsOutOfOrderRecoveryAckWithoutLeavingPendingOrListen
 	tokenID, tokenHash := fixedTestToken()
 	host := mustParseTestHost(t, "127.0.0.1")
 
-	listenKey := ListenKey{Protocol: "tcp", IP: "127.0.0.1", Port: uint16(freeTCPPort(t))}
+	listenKey := controlbind.ListenKey{Protocol: "tcp", IP: "127.0.0.1", Port: uint16(freeTCPPort(t))}
 	listenerFactory := bindtest.NewScriptedListenerFactory()
 	repo := &scriptedRuntimeRepository{
-		group: GroupRuntime{
+		group: controlrepo.GroupRuntime{
 			ID:               1,
 			Name:             "group-a",
 			Enabled:          true,
 			EffectiveIP:      "127.0.0.1",
 			ClientSecretHash: tokenHash,
-			Snapshot: ConfigSnapshot{
+			Snapshot: controlrepo.ConfigSnapshot{
 				Version:       1,
 				GeneratedAtMs: 100,
 			},
@@ -459,13 +460,13 @@ func TestServerScenarioRejectsOutOfOrderRecoveryAckWithoutLeavingPendingOrListen
 	}
 	waitForIdleConfig(t, active.session)
 
-	repo.SetGroup(GroupRuntime{
+	repo.SetGroup(controlrepo.GroupRuntime{
 		ID:               1,
 		Name:             "group-a",
 		Enabled:          true,
 		EffectiveIP:      "127.0.0.1",
 		ClientSecretHash: tokenHash,
-		Snapshot: ConfigSnapshot{
+		Snapshot: controlrepo.ConfigSnapshot{
 			Version:       2,
 			GeneratedAtMs: 200,
 			Tunnels: []protocol.TunnelEntry{
@@ -577,16 +578,16 @@ func TestServerScenarioRejectsDuplicateRefreshAckWithoutLeavingListenersOrPendin
 	tokenID, tokenHash := fixedTestToken()
 	host := mustParseTestHost(t, "127.0.0.1")
 
-	listenKey := ListenKey{Protocol: "tcp", IP: "127.0.0.1", Port: uint16(freeTCPPort(t))}
+	listenKey := controlbind.ListenKey{Protocol: "tcp", IP: "127.0.0.1", Port: uint16(freeTCPPort(t))}
 	listenerFactory := bindtest.NewScriptedListenerFactory()
 	repo := &scriptedRuntimeRepository{
-		group: GroupRuntime{
+		group: controlrepo.GroupRuntime{
 			ID:               1,
 			Name:             "group-a",
 			Enabled:          true,
 			EffectiveIP:      "127.0.0.1",
 			ClientSecretHash: tokenHash,
-			Snapshot: ConfigSnapshot{
+			Snapshot: controlrepo.ConfigSnapshot{
 				Version:       1,
 				GeneratedAtMs: 100,
 			},
@@ -619,13 +620,13 @@ func TestServerScenarioRejectsDuplicateRefreshAckWithoutLeavingListenersOrPendin
 	}
 	waitForIdleConfig(t, active.session)
 
-	repo.SetGroup(GroupRuntime{
+	repo.SetGroup(controlrepo.GroupRuntime{
 		ID:               1,
 		Name:             "group-a",
 		Enabled:          true,
 		EffectiveIP:      "127.0.0.1",
 		ClientSecretHash: tokenHash,
-		Snapshot: ConfigSnapshot{
+		Snapshot: controlrepo.ConfigSnapshot{
 			Version:       2,
 			GeneratedAtMs: 200,
 			Tunnels: []protocol.TunnelEntry{
@@ -718,7 +719,7 @@ func TestServerScenarioDelayedOldHeartbeatAndErrorFramesDoNotAffectReplacementSe
 	tokenID, tokenHash := fixedTestToken()
 	host := mustParseTestHost(t, "127.0.0.1")
 
-	listenKey := ListenKey{Protocol: "tcp", IP: "127.0.0.1", Port: uint16(freeTCPPort(t))}
+	listenKey := controlbind.ListenKey{Protocol: "tcp", IP: "127.0.0.1", Port: uint16(freeTCPPort(t))}
 	listenerFactory := bindtest.NewScriptedListenerFactory()
 	frameIO := transporttest.NewScriptedFrameIO()
 	frameIO.AddRule(transporttest.ScriptedRule{
@@ -737,13 +738,13 @@ func TestServerScenarioDelayedOldHeartbeatAndErrorFramesDoNotAffectReplacementSe
 	})
 
 	repo := &scriptedRuntimeRepository{
-		group: GroupRuntime{
+		group: controlrepo.GroupRuntime{
 			ID:               1,
 			Name:             "group-a",
 			Enabled:          true,
 			EffectiveIP:      "127.0.0.1",
 			ClientSecretHash: tokenHash,
-			Snapshot: ConfigSnapshot{
+			Snapshot: controlrepo.ConfigSnapshot{
 				Version:       1,
 				GeneratedAtMs: 100,
 				Tunnels: []protocol.TunnelEntry{
@@ -869,17 +870,17 @@ func TestServerScenarioDelayedOldHeartbeatAndErrorFramesDoNotAffectReplacementSe
 	}
 }
 
-func TestServerUnregisterOldSessionKeepsReplacementSlotAndSession(t *testing.T) {
+func TestServerSecondClaimRejectedWhileOldSessionOwnsSlot(t *testing.T) {
 	server := NewServer(
 		Options{},
 		slog.New(slog.NewTextHandler(io.Discard, nil)),
 		"test-server",
 	)
 
-	group := GroupRuntime{ID: 1, Name: "group-a"}
-	oldSession := newTestSessionState(group, ConfigSnapshot{Version: 1})
+	group := controlrepo.GroupRuntime{ID: 1, Name: "group-a"}
+	oldSession := newTestSessionState(group, controlrepo.ConfigSnapshot{Version: 1})
 	oldSession.ID = 1
-	newSession := newTestSessionState(group, ConfigSnapshot{Version: 2})
+	newSession := newTestSessionState(group, controlrepo.ConfigSnapshot{Version: 2})
 	newSession.ID = 2
 
 	oldClient, oldServer := net.Pipe()
@@ -894,26 +895,27 @@ func TestServerUnregisterOldSessionKeepsReplacementSlotAndSession(t *testing.T) 
 		t.Fatalf("expected old session to own group slot, got %#v", state.GroupSlots)
 	}
 
-	// 该测试绕过登录流程直接挂载 session，因此这里用零值 client_id 显式模拟生产路径
-	// （auth.go 的 ClaimAuthenticatedGroupSlot）中的认证抢槽；AttachSession 只接受已持有槽位的 session。
-	if claim := server.supervisor.ClaimAuthenticatedGroupSlot(group.ID, newSession.ID, [16]byte{}, ""); !claim.Accepted {
-		t.Fatalf("expected replacement claim to be accepted, got %#v", claim)
+	// 槽位被占用就拒绝，不区分 client_id：第二条登录拿不到槽位。
+	if claim := server.supervisor.ClaimAuthenticatedGroupSlot(group.ID, newSession.ID, ""); claim.Accepted {
+		t.Fatalf("expected second claim to be rejected, got %#v", claim)
 	}
-	attachProjectedRuntimeSessionForTest(context.Background(), server.supervisor, server.logger, newServer, newSession)
-	if state := server.ObserveState(); state.GroupSlots[group.ID] != newSession.ID {
-		t.Fatalf("expected replacement session to own group slot, got %#v", state.GroupSlots)
-	}
-
-	controlruntime.DetachRuntime(server.supervisor, oldSession.ID)
-	oldSession.ApplyControlEvent(controlsession.ControlConnClosed{Reason: "runtime unregistered"})
-	controlruntime.DispatchBySessionID(server.supervisor, oldSession.ID, controlsession.ControlConnClosed{Reason: "runtime unregistered"})
 
 	state := server.ObserveState()
-	if got := state.GroupSlots[group.ID]; got != newSession.ID {
-		t.Fatalf("expected replacement session to keep group slot, got %#v", state.GroupSlots)
+	if got := state.GroupSlots[group.ID]; got != oldSession.ID {
+		t.Fatalf("expected old session to keep group slot, got %#v", state.GroupSlots)
 	}
-	if len(state.Sessions) != 1 || state.Sessions[0].SessionID != newSession.ID {
-		t.Fatalf("expected replacement session to remain active, got %#v", state.Sessions)
+	if len(state.Sessions) != 1 || state.Sessions[0].SessionID != oldSession.ID {
+		t.Fatalf("expected only the old session to remain active, got %#v", state.Sessions)
+	}
+
+	// 旧会话退出释放槽位后，后续登录才能认领。
+	server.supervisor.DetachRuntime(oldSession.ID)
+	oldSession.ApplyControlEvent(controlsession.ControlConnClosed{Reason: "runtime unregistered"})
+	server.supervisor.DispatchBySessionID(oldSession.ID, controlsession.ControlConnClosed{Reason: "runtime unregistered"})
+	waitForInactiveGroupSession(t, server, group.ID)
+
+	if claim := server.supervisor.ClaimAuthenticatedGroupSlot(group.ID, newSession.ID, ""); !claim.Accepted {
+		t.Fatalf("expected claim to be accepted after old session released slot, got %#v", claim)
 	}
 }
 
@@ -926,16 +928,16 @@ func TestServerScenarioReleasingBlockedStartupBindAfterClientDisconnectLeavesNoL
 	tokenID, tokenHash := fixedTestToken()
 	host := mustParseTestHost(t, "127.0.0.1")
 
-	listenKey := ListenKey{Protocol: "tcp", IP: "127.0.0.1", Port: uint16(freeTCPPort(t))}
+	listenKey := controlbind.ListenKey{Protocol: "tcp", IP: "127.0.0.1", Port: uint16(freeTCPPort(t))}
 	listenerFactory := bindtest.NewScriptedListenerFactory()
 	repo := &scriptedRuntimeRepository{
-		group: GroupRuntime{
+		group: controlrepo.GroupRuntime{
 			ID:               1,
 			Name:             "group-a",
 			Enabled:          true,
 			EffectiveIP:      "127.0.0.1",
 			ClientSecretHash: tokenHash,
-			Snapshot: ConfigSnapshot{
+			Snapshot: controlrepo.ConfigSnapshot{
 				Version:       1,
 				GeneratedAtMs: 100,
 				Tunnels: []protocol.TunnelEntry{
@@ -1001,7 +1003,7 @@ func TestServerScenarioReleasingBlockedStartupBindAfterClientDisconnectLeavesNoL
 	assertNoListenerHandles(t, finalState, listenKey)
 }
 
-func TestServerScenarioReleasingBlockedStartupBindAfterReplacementTakeoverDoesNotAttachStaleListener(t *testing.T) {
+func TestServerScenarioSecondLoginRejectedWhileBlockedStartupBindActive(t *testing.T) {
 	controller := testhooks.NewController()
 	controller.AddBarrier("control.listener.before_bind", 1)
 	restoreHooks := testhooks.Install(controller)
@@ -1010,17 +1012,17 @@ func TestServerScenarioReleasingBlockedStartupBindAfterReplacementTakeoverDoesNo
 	tokenID, tokenHash := fixedTestToken()
 	host := mustParseTestHost(t, "127.0.0.1")
 
-	initialKey := ListenKey{Protocol: "tcp", IP: "127.0.0.1", Port: uint16(freeTCPPort(t))}
-	replacementKey := ListenKey{Protocol: "tcp", IP: "127.0.0.1", Port: uint16(freeTCPPortExcept(t, int(initialKey.Port)))}
+	initialKey := controlbind.ListenKey{Protocol: "tcp", IP: "127.0.0.1", Port: uint16(freeTCPPort(t))}
+	replacementKey := controlbind.ListenKey{Protocol: "tcp", IP: "127.0.0.1", Port: uint16(freeTCPPortExcept(t, int(initialKey.Port)))}
 	listenerFactory := bindtest.NewScriptedListenerFactory()
 	repo := &scriptedRuntimeRepository{
-		group: GroupRuntime{
+		group: controlrepo.GroupRuntime{
 			ID:               1,
 			Name:             "group-a",
 			Enabled:          true,
 			EffectiveIP:      "127.0.0.1",
 			ClientSecretHash: tokenHash,
-			Snapshot: ConfigSnapshot{
+			Snapshot: controlrepo.ConfigSnapshot{
 				Version:       1,
 				GeneratedAtMs: 100,
 				Tunnels: []protocol.TunnelEntry{
@@ -1066,13 +1068,13 @@ func TestServerScenarioReleasingBlockedStartupBindAfterReplacementTakeoverDoesNo
 		t.Fatalf("expected blocked startup bind to target old port %d, got %#v", initialKey.Port, bindHit.Fields)
 	}
 
-	repo.SetGroup(GroupRuntime{
+	repo.SetGroup(controlrepo.GroupRuntime{
 		ID:               1,
 		Name:             "group-a",
 		Enabled:          true,
 		EffectiveIP:      "127.0.0.1",
 		ClientSecretHash: tokenHash,
-		Snapshot: ConfigSnapshot{
+		Snapshot: controlrepo.ConfigSnapshot{
 			Version:       2,
 			GeneratedAtMs: 200,
 			Tunnels: []protocol.TunnelEntry{
@@ -1090,46 +1092,32 @@ func TestServerScenarioReleasingBlockedStartupBindAfterReplacementTakeoverDoesNo
 		},
 	})
 
-	newConn, newDone, replacementFrame := authenticateServerSession(t, server, tokenID, tokenHash)
-	defer newConn.Close()
+	oldState := server.ObserveState()
+	oldSessionID := oldState.GroupSlots[repo.group.ID]
+	if oldSessionID == 0 {
+		t.Fatalf("expected old session to own group slot while bind is blocked, got %#v", oldState.GroupSlots)
+	}
+
+	// 槽位被旧会话占用时，第二条登录直接收到 1107，不会影响旧会话或阻塞中的 bind。
+	errorBody := authenticateServerSessionExpectError(t, server, tokenID, tokenHash)
+	if errorBody.ErrorCode != protocol.ErrorCodeAuthClientLimitReached {
+		t.Fatalf("expected second login to be rejected with 1107, got %#v", errorBody)
+	}
 
 	select {
 	case <-oldDone:
-	case <-time.After(2 * time.Second):
-		t.Fatal("old blocked-bind session did not exit after replacement takeover")
+		t.Fatal("old session exited after second login was rejected")
+	default:
 	}
-
-	replacementPush, err := protocol.UnmarshalConfigPush(replacementFrame.Body)
-	if err != nil {
-		t.Fatalf("unmarshal replacement config.push: %v", err)
+	afterRejection := server.ObserveState()
+	if got := afterRejection.GroupSlots[repo.group.ID]; got != oldSessionID {
+		t.Fatalf("expected old session to keep group slot after rejected login, got %#v", afterRejection.GroupSlots)
 	}
-	if replacementPush.ConfigVersion != 2 || len(replacementPush.Tunnels) != 1 || replacementPush.Tunnels[0].RemoteStart != replacementKey.Port {
-		t.Fatalf("unexpected replacement config.push while old bind remains blocked: %#v", replacementPush)
+	if len(afterRejection.Sessions) != 1 || afterRejection.Sessions[0].SessionID != oldSessionID {
+		t.Fatalf("expected only the old session to remain active, got %#v", afterRejection.Sessions)
 	}
-	writeConfigAck(t, newConn, replacementFrame.RequestID, replacementPush.ConfigVersion)
-
-	replacementBindHit := waitForTestHookHit(t, controller, "control.listener.before_bind", 2)
-	if got := replacementBindHit.Fields["kind"]; got != "runtime_start" {
-		t.Fatalf("expected replacement bind to come from runtime_start, got %#v", replacementBindHit.Fields)
-	}
-	if got := replacementBindHit.Fields["port"]; got != replacementKey.Port {
-		t.Fatalf("expected replacement bind to target replacement port %d, got %#v", replacementKey.Port, replacementBindHit.Fields)
-	}
-
-	replacementState := waitForObservedState(t, server, listenerFactory, func(observed sharedtestsupport.ObservedState) bool {
-		session := findObservedSession(observed.Server, repo.group.ID)
-		return session != nil &&
-			session.Pending == nil &&
-			session.SnapshotVersion == 2 &&
-			session.LastAckedConfigVersion == 2 &&
-			session.RecoveryMode == sharedtestsupport.RecoveryModeRunning &&
-			countObservedListeners(observed.Server, repo.group.ID, 7) == 1 &&
-			handleCountForPort(observed, initialKey) == 0 &&
-			handleCountForPort(observed, replacementKey) == 1
-	})
-	replacementSession := requireObservedSession(t, replacementState.Server, repo.group.ID)
-	if replacementState.Server.GroupSlots[repo.group.ID] != replacementSession.SessionID {
-		t.Fatalf("expected replacement session to own group slot before releasing old blocked bind, got %#v", replacementState.Server.GroupSlots)
+	if countObservedListeners(afterRejection, repo.group.ID, 7) != 0 {
+		t.Fatalf("expected blocked bind to stay blocked after rejected login, got %#v", afterRejection.Listeners)
 	}
 
 	if !controller.Release("control.listener.before_bind", 1) {
@@ -1139,26 +1127,22 @@ func TestServerScenarioReleasingBlockedStartupBindAfterReplacementTakeoverDoesNo
 	finalState := waitForObservedState(t, server, listenerFactory, func(observed sharedtestsupport.ObservedState) bool {
 		session := findObservedSession(observed.Server, repo.group.ID)
 		return session != nil &&
-			session.SessionID == replacementSession.SessionID &&
-			session.Pending == nil &&
-			session.SnapshotVersion == 2 &&
-			session.LastAckedConfigVersion == 2 &&
+			session.SessionID == oldSessionID &&
 			countObservedListeners(observed.Server, repo.group.ID, 7) == 1 &&
-			handleCountForPort(observed, initialKey) == 0 &&
-			handleCountForPort(observed, replacementKey) == 1
+			handleCountForPort(observed, initialKey) == 1 &&
+			handleCountForPort(observed, replacementKey) == 0
 	})
-	if len(finalState.Server.Sessions) != 1 || finalState.Server.Sessions[0].SessionID != replacementSession.SessionID {
-		t.Fatalf("expected stale old bind outcome not to replace active session, got %#v", finalState.Server.Sessions)
+	if len(finalState.Server.Sessions) != 1 || finalState.Server.Sessions[0].SessionID != oldSessionID {
+		t.Fatalf("expected old session to remain the only active session, got %#v", finalState.Server.Sessions)
 	}
 
-	assertNoExtraControlFrame(t, newConn, "expected releasing old blocked bind not to leak stale frame into replacement session")
-	assertHeartbeatStillWorks(t, newConn)
+	assertHeartbeatStillWorks(t, oldConn)
 
-	_ = newConn.Close()
+	_ = oldConn.Close()
 	select {
-	case <-newDone:
+	case <-oldDone:
 	case <-time.After(2 * time.Second):
-		t.Fatal("replacement session did not exit")
+		t.Fatal("old session did not exit")
 	}
 }
 
@@ -1172,16 +1156,16 @@ func TestServerScenarioReleasingBlockedStartupBindAfterDisableRefreshDoesNotAtta
 	tokenID, tokenHash := fixedTestToken()
 	host := mustParseTestHost(t, "127.0.0.1")
 
-	listenKey := ListenKey{Protocol: "tcp", IP: "127.0.0.1", Port: uint16(freeTCPPort(t))}
+	listenKey := controlbind.ListenKey{Protocol: "tcp", IP: "127.0.0.1", Port: uint16(freeTCPPort(t))}
 	listenerFactory := bindtest.NewScriptedListenerFactory()
 	repo := &scriptedRuntimeRepository{
-		group: GroupRuntime{
+		group: controlrepo.GroupRuntime{
 			ID:               1,
 			Name:             "group-a",
 			Enabled:          true,
 			EffectiveIP:      "127.0.0.1",
 			ClientSecretHash: tokenHash,
-			Snapshot: ConfigSnapshot{
+			Snapshot: controlrepo.ConfigSnapshot{
 				Version:       1,
 				GeneratedAtMs: 100,
 				Tunnels: []protocol.TunnelEntry{
@@ -1224,13 +1208,13 @@ func TestServerScenarioReleasingBlockedStartupBindAfterDisableRefreshDoesNotAtta
 		t.Fatalf("expected blocked bind to come from runtime_start, got %#v", bindHit.Fields)
 	}
 
-	repo.SetGroup(GroupRuntime{
+	repo.SetGroup(controlrepo.GroupRuntime{
 		ID:               1,
 		Name:             "group-a",
 		Enabled:          false,
 		EffectiveIP:      "127.0.0.1",
 		ClientSecretHash: tokenHash,
-		Snapshot: ConfigSnapshot{
+		Snapshot: controlrepo.ConfigSnapshot{
 			Version:       2,
 			GeneratedAtMs: 200,
 			Tunnels: []protocol.TunnelEntry{
@@ -1328,16 +1312,16 @@ func TestServerScenarioReleasingBlockedStartupBindAfterGroupDeletionLeavesNoList
 	tokenID, tokenHash := fixedTestToken()
 	host := mustParseTestHost(t, "127.0.0.1")
 
-	listenKey := ListenKey{Protocol: "tcp", IP: "127.0.0.1", Port: uint16(freeTCPPort(t))}
+	listenKey := controlbind.ListenKey{Protocol: "tcp", IP: "127.0.0.1", Port: uint16(freeTCPPort(t))}
 	listenerFactory := bindtest.NewScriptedListenerFactory()
 	repo := &deletableRuntimeRepository{
-		group: GroupRuntime{
+		group: controlrepo.GroupRuntime{
 			ID:               1,
 			Name:             "group-a",
 			Enabled:          true,
 			EffectiveIP:      "127.0.0.1",
 			ClientSecretHash: tokenHash,
-			Snapshot: ConfigSnapshot{
+			Snapshot: controlrepo.ConfigSnapshot{
 				Version:       1,
 				GeneratedAtMs: 100,
 				Tunnels: []protocol.TunnelEntry{
@@ -1619,35 +1603,35 @@ func assertScriptedHeartbeatStillWorks(t *testing.T, client *scriptedControlClie
 
 type deletableRuntimeRepository struct {
 	mu      sync.RWMutex
-	group   GroupRuntime
+	group   controlrepo.GroupRuntime
 	deleted bool
 }
 
-func (r *deletableRuntimeRepository) LoadGroupRuntimeByClientID(_ context.Context, _ [16]byte) (GroupRuntime, error) {
+func (r *deletableRuntimeRepository) LoadGroupRuntimeByClientID(_ context.Context, _ [16]byte) (controlrepo.GroupRuntime, error) {
 	r.mu.RLock()
 	defer r.mu.RUnlock()
 	if r.deleted {
-		return GroupRuntime{}, ErrGroupNotFound
+		return controlrepo.GroupRuntime{}, controlrepo.ErrGroupNotFound
 	}
 	return cloneGroupRuntimeForTest(r.group), nil
 }
 
-func (r *deletableRuntimeRepository) LoadGroupRuntimeByID(_ context.Context, _ int64) (GroupRuntime, error) {
+func (r *deletableRuntimeRepository) LoadGroupRuntimeByID(_ context.Context, _ int64) (controlrepo.GroupRuntime, error) {
 	r.mu.RLock()
 	defer r.mu.RUnlock()
 	if r.deleted {
-		return GroupRuntime{}, ErrGroupNotFound
+		return controlrepo.GroupRuntime{}, controlrepo.ErrGroupNotFound
 	}
 	return cloneGroupRuntimeForTest(r.group), nil
 }
 
-func (r *deletableRuntimeRepository) ListGroupRuntimes(_ context.Context) ([]GroupRuntime, error) {
+func (r *deletableRuntimeRepository) ListGroupRuntimes(_ context.Context) ([]controlrepo.GroupRuntime, error) {
 	r.mu.RLock()
 	defer r.mu.RUnlock()
 	if r.deleted {
 		return nil, nil
 	}
-	return []GroupRuntime{cloneGroupRuntimeForTest(r.group)}, nil
+	return []controlrepo.GroupRuntime{cloneGroupRuntimeForTest(r.group)}, nil
 }
 
 func (r *deletableRuntimeRepository) Delete() {

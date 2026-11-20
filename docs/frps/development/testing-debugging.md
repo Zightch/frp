@@ -13,27 +13,11 @@
 
 ## 2. 当前自动化验证
 
+完整命令矩阵见 [regression-entry.md](../../regression-entry.md)。
+
 ### 2.1 Go 测试
 
-常用命令：
-
-```powershell
-cd frps
-go test ./...
-go test -tags testhooks ./...
-go test -tags testhooks ./internal/control/...
-```
-
-如果设置了 `FRPS_TEST_MYSQL_DSN`，当前 MySQL 测试只能串行执行：
-
-```powershell
-cd frps
-$env:FRPS_TEST_MYSQL_DSN="frps:123456@tcp(127.0.0.1:3306)/frps"
-go test -p 1 -parallel 1 ./...
-go test -p 1 -parallel 1 -tags testhooks ./...
-```
-
-当前规则固定如下：
+如果设置了 `FRPS_TEST_MYSQL_DSN`，`frps` 的 Go 测试只能串行执行：
 
 - MySQL 测试复用 DSN 指向的现有数据库，不负责建库，只验表和按当前 schema 建表。
 - 不能并发跑多个共享同一 MySQL 库的 `frps` 测试包，否则会因为删表、残留数据或事务竞争导致假失败。
@@ -66,26 +50,6 @@ go test -p 1 -parallel 1 -tags testhooks ./...
 - `pkg/framebuf`
 
 ### 2.2 Python e2e
-
-仓库当前已固化的端到端脚本：
-
-```powershell
-python test/e2e_tcp_single.py --scenario happy_path
-python test/e2e_tcp_single.py --scenario bad_token
-python test/e2e_tcp_single.py --scenario disabled_group
-python test/e2e_tcp_single.py --scenario disabled_tunnel
-python test/e2e_tcp_single.py --scenario local_unavailable
-python test/e2e_tcp_range.py
-python test/e2e_udp_single.py --scenario happy_path
-python test/e2e_udp_single.py --scenario idle_cleanup
-python test/e2e_udp_range.py
-python test/e2e_management_webui.py
-python test/e2e_management_webui.py --webui-prefix /frps
-python test/e2e_tcp_perf.py
-python test/e2e_tcp_concurrency.py --concurrency 512
-python test/e2e_transport_perf.py
-python test/e2e_tcp_perf_matrix.py
-```
 
 覆盖范围：
 
@@ -130,7 +94,39 @@ wsl -d ubuntu -u root bash -lc "cd <仓库路径> && python3 test/linux_network_
 - 状态观测、不变量断言和场景编排
 - 故障注入覆盖表与稳定性补充层规则
 
-本文件只保留测试入口、常用命令和手工调试信息；具体场景和覆盖规则以可测试基建文档为准。
+本文件只保留测试目标、覆盖重点、手工调试和日志观察信息；具体场景、命令矩阵和覆盖规则以可测试基建与回归入口文档为准。
+
+### 2.5 测试基建状态与代码位置
+
+当前各层均已有最小实现：
+
+| 基建 | 状态 | 主要代码位置 |
+| --- | --- | --- |
+| 测试钩子 / barrier | 已可用 | `frps/internal/testhooks` |
+| 可控时钟 / 调度 | 已可用 | `frps/internal/clock` |
+| listener 故障注入 | 已可用 | `frps/internal/control/bind`、`frps/internal/control/runtime/listener` |
+| 网络快照故障注入 | 已可用 | `frps/internal/system/network_snapshot.go`、`frps/internal/system/network_collect.go` |
+| 控制连接故障注入 | 已可用 | `frps/internal/control/protocol/frameio`、`frps/internal/control/wiring` |
+| 状态观测 | 已可用 | `frps/pkg/observe`、`frps/internal/app/observe.go`、`frps/internal/control/runtime/observe` |
+| 不变量断言 | 已可用 | 由 `frps/internal/testsupport` 和场景测试复用 |
+| 场景编排 | 已可用 | `frps/internal/testsupport` |
+
+关键落点：
+
+- runtime scan：`frps/internal/control/runtime/scan.go`、`frps/internal/control/wiring/runtime_scan_adapter.go`
+- 本机网络快照：`frps/internal/system/network_snapshot.go`
+- 客户端重连：`frpc/internal/client/client.go` 的固定 5s 重连等待；`frpc/internal/client/session.go` 的 heartbeat
+- TCP / UDP 数据面：`frps/internal/control/runtime/serve/tcp/tcp.go`、`frps/internal/control/runtime/serve/udp/udp.go`、`frps/internal/control/wiring/data_plane_adapter.go`
+- 配置版本与快照：`frps/internal/control/repo/runtime.go`、`frps/internal/control/wiring/server.go`、`frps/internal/system/network_collect.go`
+- session / pending：`frps/internal/control/wiring/session_state.go`、`frps/internal/control/session/supervisor`
+- 观测：`frps/internal/control/wiring/observe.go`、`frps/internal/app/observe.go`
+
+`frpc` 的控制连接重连固定等待 5s；work pool 补池属于次等连接，保留指数退避。
+
+当前未接入 manual clock 的路径：
+
+- `frps/pkg/transport/transport.go` 的读写 deadline 依赖底层 `net.Conn`，需要 fake conn / fake transport。
+- `frps/internal/control/wiring/configsync_adapter.go`、`frps/internal/control/wiring/refresh.go`、`frps/internal/app/app.go` 的 `context.WithTimeout` 和 HTTP shutdown timeout 属于第二批接入点。
 
 ## 3. 当前手工调试入口
 
@@ -173,14 +169,12 @@ Test-NetConnection 127.0.0.1 -Port 7000
 
 ### 3.5 UDP 行为
 
-当前应按下面语义排查：
+UDP 会话生命周期语义见 [协议文档 §10](../../protocol.md#10-udp-会话协议)。排查时看日志：
 
-- `frps` 是 UDP 生命周期唯一裁决方
-- 成功转发后立即刷新活跃时间
-- 空闲约 `30s` 后由 `frps` 清理并发送 `udp.close`
-- `frpc` 不做本地 idle timer
-
-如果看到“30 秒轮询”这类表述，应以协议文档和当前实现为准，而不是旧文档或旧理解。
+- `udp session opened`：`frps` 建立了 UDP 会话。
+- `udp session closed for idle timeout`：`frps` 判定空闲并发送了 `udp.close`。
+- `udp session idle cleanup failed`：空闲清理执行失败，检查控制连接和运行时状态。
+- `udp tunnel read failed`：UDP listener 读取失败，检查监听地址和端口占用。
 
 ## 4. 当前最小测试环境
 

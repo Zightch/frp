@@ -1,9 +1,7 @@
 import { computed, nextTick, onMounted, ref } from 'vue'
-import { useRouter } from 'vue-router'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import type { FormInstance, FormRules, UploadProps } from 'element-plus'
 import {
-  authApi,
   certificateAssetsApi,
   type CertificateAsset,
   type CertificateAssetPastePayload,
@@ -12,6 +10,7 @@ import {
   type CertificateAssetDownloadMode,
   type CertificateAssetDownloadOptions
 } from '@/api'
+import { useAuthGuard } from '@/composables/useAuthGuard'
 import { useMobile } from '@/composables/useMobile'
 import {
   createGenerateCaFormRules,
@@ -24,18 +23,12 @@ import {
 } from './generate-key-form'
 
 export function useCertificateAssetsView() {
-  const router = useRouter()
   const { isMobile } = useMobile()
-
-  // Auth state
-  const checking = ref(true)
-  const initialized = ref(false)
-  const authenticated = ref(false)
+  const { checking, authenticated, error, ensureAuthenticated } = useAuthGuard()
 
   // Data
   const assets = ref<CertificateAsset[]>([])
   const loading = ref(false)
-  const error = ref('')
 
   // Filters
   const filterAssetType = ref<'all' | 'certificate' | 'ca'>('all')
@@ -203,27 +196,9 @@ export function useCertificateAssetsView() {
 
   // Lifecycle
   onMounted(async () => {
-    const authResult = await authApi.state()
-    checking.value = false
-
-    if (!authResult.data) {
-      error.value = '无法检查认证状态'
+    if (!(await ensureAuthenticated())) {
       return
     }
-
-    if (!authResult.data.initialized) {
-      router.replace({ name: 'Init' })
-      return
-    }
-
-    initialized.value = true
-
-    if (!authResult.data.authenticated) {
-      router.replace({ name: 'Login' })
-      return
-    }
-
-    authenticated.value = true
     await loadData()
   })
 
@@ -681,7 +656,6 @@ export function useCertificateAssetsView() {
   return {
     // state
     checking,
-    initialized,
     authenticated,
     assets,
     loading,

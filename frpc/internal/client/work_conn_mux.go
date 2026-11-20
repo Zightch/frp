@@ -45,8 +45,6 @@ func newWorkMuxStream(id uint32, requestID uint32) *workMuxStream {
 	}
 }
 
-// peerClose 处理对端的 stream.close。
-// 半关闭只结束该方向的数据，另一方向继续；不关闭 gate。
 // armPauseTimer 在流进入暂停后启动兜底计时。
 func (s *workMuxStream) armPauseTimer(delay time.Duration, onFire func()) {
 	s.timerMu.Lock()
@@ -68,6 +66,8 @@ func (s *workMuxStream) stopPauseTimerLocked() {
 	}
 }
 
+// peerClose 处理对端的 stream.close。
+// 半关闭只结束该方向的数据，另一方向继续；不关闭 gate。
 func (s *workMuxStream) peerClose(err error) {
 	s.stopPauseTimer()
 	s.peerClosedOnce.Do(func() {
@@ -98,7 +98,6 @@ type workConnMux struct {
 	streams map[uint32]*workMuxStream
 	closed  bool
 
-	onClose        func()
 	onStreamServed func()
 
 	// pauseTimeout 是流保持暂停的最长时间，测试可覆盖。
@@ -233,7 +232,7 @@ func (m *workConnMux) handleOpen(frame protocol.Frame) error {
 }
 
 func (m *workConnMux) serveOpen(stream *workMuxStream, open protocol.StreamOpen) {
-	_, local, errorCode, err := m.client.prepareLocalTCPStream(m.state, open)
+	local, errorCode, err := m.client.prepareLocalTCPStream(m.state, open)
 	if err != nil {
 		_ = m.replyOpened(stream, protocol.StreamOpened{
 			Status:    protocol.StatusError,
@@ -280,6 +279,14 @@ func (m *workConnMux) replyOpened(stream *workMuxStream, opened protocol.StreamO
 		StreamID:  stream.id,
 		Body:      body,
 	})
+}
+
+// closeTCPWrite 关闭写方向，保留读方向继续排空对端剩余数据。
+func closeTCPWrite(conn net.Conn) error {
+	if closeWriter, ok := conn.(interface{ CloseWrite() error }); ok {
+		return closeWriter.CloseWrite()
+	}
+	return conn.Close()
 }
 
 // relay 双向转发一条流。
@@ -465,15 +472,11 @@ func (m *workConnMux) close() {
 		streams = append(streams, stream)
 	}
 	m.streams = make(map[uint32]*workMuxStream)
-	onClose := m.onClose
 	m.mu.Unlock()
 
 	m.stopOnce.Do(func() { close(m.stopCh) })
 	for _, stream := range streams {
 		stream.abort(errWorkConnMuxClosed)
-	}
-	if onClose != nil {
-		onClose()
 	}
 }
 

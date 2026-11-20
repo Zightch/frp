@@ -1,7 +1,6 @@
 package client
 
 import (
-	"context"
 	"crypto/tls"
 	"crypto/x509"
 	"errors"
@@ -178,20 +177,4 @@ func isTLSHandshakeError(err error) bool {
 		}
 	}
 	return false
-}
-
-func sleepContext(ctx context.Context, wait time.Duration) bool {
-	if wait <= 0 {
-		return true
-	}
-
-	timer := time.NewTimer(wait)
-	defer timer.Stop()
-
-	select {
-	case <-ctx.Done():
-		return false
-	case <-timer.C:
-		return true
-	}
 }

@@ -6,14 +6,10 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"strconv"
-	"strings"
 	"time"
 
 	"github.com/zightch/frp/frps/internal/storage"
 )
-
-const timestampLayout = "2006-01-02 15:04:05.000000"
 
 var ErrHistoryNotFound = errors.New("timeout settings history version not found")
 
@@ -223,7 +219,7 @@ func loadMaxHistoryVersion(ctx context.Context, tx *storage.Tx) (int64, error) {
 	if err != nil {
 		return 0, fmt.Errorf("load max timeout settings history version: %w", err)
 	}
-	return rowInt64(row, "max_version")
+	return storage.RowInt64(row, "max_version")
 }
 
 func valuesArgs(values Values, updatedAt string) []any {
@@ -270,7 +266,7 @@ func decodeValuesRow(row storage.Row) (Values, error) {
 		{name: "auth_fail_delay_max_ms", dest: &view.AuthFailDelayMaxMS},
 	}
 	for _, field := range fields {
-		value, err := rowInt64(row, field.name)
+		value, err := storage.RowInt64(row, field.name)
 		if err != nil {
 			return Values{}, fmt.Errorf("decode timeout settings %s: %w", field.name, err)
 		}
@@ -280,13 +276,13 @@ func decodeValuesRow(row storage.Row) (Values, error) {
 }
 
 func decodeHistoryRow(row storage.Row) (HistoryEntry, error) {
-	version, err := rowInt64(row, "version")
+	version, err := storage.RowInt64(row, "version")
 	if err != nil {
 		return HistoryEntry{}, fmt.Errorf("decode timeout settings history version: %w", err)
 	}
 
 	var view View
-	if err := json.Unmarshal([]byte(rowString(row, "before_json")), &view); err != nil {
+	if err := json.Unmarshal([]byte(storage.RowString(row, "before_json")), &view); err != nil {
 		return HistoryEntry{}, fmt.Errorf("decode timeout settings history values: %w", err)
 	}
 	values := view.Values()
@@ -301,67 +297,8 @@ func decodeHistoryRow(row storage.Row) (HistoryEntry, error) {
 	}, nil
 }
 
-func rowString(row storage.Row, key string) string {
-	value, ok := rowValue(row, key)
-	if !ok || value == nil {
-		return ""
-	}
-
-	switch typed := value.(type) {
-	case string:
-		return typed
-	case []byte:
-		return string(typed)
-	case time.Time:
-		return typed.UTC().Format(timestampLayout)
-	default:
-		return fmt.Sprint(typed)
-	}
-}
-
-func rowInt64(row storage.Row, key string) (int64, error) {
-	value, ok := rowValue(row, key)
-	if !ok || value == nil {
-		return 0, nil
-	}
-
-	switch typed := value.(type) {
-	case int:
-		return int64(typed), nil
-	case int8:
-		return int64(typed), nil
-	case int16:
-		return int64(typed), nil
-	case int32:
-		return int64(typed), nil
-	case int64:
-		return typed, nil
-	case uint:
-		return int64(typed), nil
-	case uint8:
-		return int64(typed), nil
-	case uint16:
-		return int64(typed), nil
-	case uint32:
-		return int64(typed), nil
-	case uint64:
-		return int64(typed), nil
-	case bool:
-		if typed {
-			return 1, nil
-		}
-		return 0, nil
-	case string:
-		return strconv.ParseInt(strings.TrimSpace(typed), 10, 64)
-	case []byte:
-		return strconv.ParseInt(strings.TrimSpace(string(typed)), 10, 64)
-	default:
-		return 0, fmt.Errorf("unsupported numeric value %T", value)
-	}
-}
-
 func rowTime(row storage.Row, key string) time.Time {
-	value, ok := rowValue(row, key)
+	value, ok := storage.RowValue(row, key)
 	if !ok || value == nil {
 		return time.Time{}
 	}
@@ -370,44 +307,14 @@ func rowTime(row storage.Row, key string) time.Time {
 	case time.Time:
 		return typed.UTC()
 	case string:
-		return parseTimestamp(typed)
+		return storage.ParseTimestamp(typed)
 	case []byte:
-		return parseTimestamp(string(typed))
+		return storage.ParseTimestamp(string(typed))
 	default:
-		return parseTimestamp(fmt.Sprint(typed))
+		return storage.ParseTimestamp(fmt.Sprint(typed))
 	}
-}
-
-func rowValue(row storage.Row, key string) (any, bool) {
-	if value, ok := row[key]; ok {
-		return value, true
-	}
-	for candidateKey, candidateValue := range row {
-		if strings.EqualFold(candidateKey, key) {
-			return candidateValue, true
-		}
-	}
-	return nil, false
 }
 
 func formatTimestamp(value time.Time) string {
-	return value.UTC().Format(timestampLayout)
-}
-
-func parseTimestamp(value string) time.Time {
-	value = strings.TrimSpace(value)
-	if value == "" {
-		return time.Time{}
-	}
-
-	for _, layout := range []string{
-		timestampLayout,
-		time.RFC3339Nano,
-		"2006-01-02 15:04:05",
-	} {
-		if parsed, err := time.Parse(layout, value); err == nil {
-			return parsed.UTC()
-		}
-	}
-	return time.Time{}
+	return value.UTC().Format(storage.TimestampLayout)
 }

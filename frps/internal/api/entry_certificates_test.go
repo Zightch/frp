@@ -9,6 +9,7 @@ import (
 	"strconv"
 	"testing"
 
+	apisettings "github.com/zightch/frp/frps/internal/api/settings"
 	"github.com/zightch/frp/frps/internal/settings/entrycerts"
 	"github.com/zightch/frp/frps/internal/tlscerts"
 )
@@ -70,7 +71,7 @@ func TestEntryCertificatesBindMultipleCertificates(t *testing.T) {
 		t,
 		server.Handler(),
 		http.MethodDelete,
-		entryCertificatesPathSettings+"/frpc_tls/"+itoa(firstID),
+		apisettings.EntryCertificatesPath+"/frpc_tls/"+itoa(firstID),
 		nil,
 		http.StatusOK,
 		sessionCookie,
@@ -84,7 +85,7 @@ func TestEntryCertificatesBindMultipleCertificates(t *testing.T) {
 		t,
 		server.Handler(),
 		http.MethodDelete,
-		entryCertificatesPathSettings+"/frpc_tls/"+itoa(firstID),
+		apisettings.EntryCertificatesPath+"/frpc_tls/"+itoa(firstID),
 		nil,
 		http.StatusNotFound,
 		sessionCookie,
@@ -94,7 +95,7 @@ func TestEntryCertificatesBindMultipleCertificates(t *testing.T) {
 		t,
 		server.Handler(),
 		http.MethodDelete,
-		entryCertificatesPathSettings+"/frpc_tls",
+		apisettings.EntryCertificatesPath+"/frpc_tls",
 		nil,
 		http.StatusOK,
 		sessionCookie,
@@ -241,7 +242,7 @@ func bindEntryCertificate(t *testing.T, server *Server, sessionCookie *http.Cook
 		t,
 		server.Handler(),
 		http.MethodPost,
-		entryCertificatesPathSettings+"/"+usageType,
+		apisettings.EntryCertificatesPath+"/"+usageType,
 		map[string]any{"asset_id": assetID},
 		wantStatus,
 		sessionCookie,
@@ -259,7 +260,7 @@ func listEntryCertificateUsages(t *testing.T, server *Server, sessionCookie *htt
 		t,
 		server.Handler(),
 		http.MethodGet,
-		entryCertificatesPathSettings,
+		apisettings.EntryCertificatesPath,
 		nil,
 		http.StatusOK,
 		sessionCookie,

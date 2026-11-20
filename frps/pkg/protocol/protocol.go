@@ -99,6 +99,11 @@ const (
 	TunnelFlagRange   uint8 = 1 << 1
 )
 
+// ValidTunnelPort 判断隧道端口是否落在 1–65535 的合法区间内。
+func ValidTunnelPort(port int64) bool {
+	return port >= 1 && port <= 65535
+}
+
 const (
 	RatePolicyModeNone        uint8 = 0
 	RatePolicyModeIndependent uint8 = 1

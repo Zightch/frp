@@ -26,6 +26,8 @@
 - `created_at`
 - `updated_at`
 
+服务端只保存 `client_id` 与 `client_secret_hash`，不保存明文登录 `key`。
+
 当前运行时实际消费：
 
 - `id`
@@ -36,8 +38,6 @@
 - `updated_at`
 
 `effective_ip` 为非空字符串。除具体本机地址及 `0.0.0.0`、`::` 外，特殊值 `any` 表示双栈监听；运行时会将其展开为一个 IPv4 wildcard listener 和一个 IPv6 wildcard listener，不依赖单个 IPv6 socket 的 dual-stack 默认行为。
-
-当前正式 schema 中已经不再保留 `rate_limit` 字段；已确认的后续限速业务设计见 [../design/rate-policy.md](../design/rate-policy.md)。
 
 ## `tunnels`
 
@@ -93,6 +93,8 @@
 - `downlink_bps`、`uplink_bps` 是内部真实来源
 - 管理 API 输入时用 `K/M/G`，落库后统一归一为 `bps`
 - 当前不保存原始展示单位，不保存 burst
+
+限速策略运行时投影进入 `GroupRuntime / ConfigSnapshot`，只在 `frps` 本地运行态和数据面执行；`frpc` 不执行限速，`config.push` 不下发限速字段。业务模型见 [../design/rate-policy.md](../design/rate-policy.md)。
 
 ## `rate_policy_bindings`
 
@@ -192,7 +194,7 @@
 当前运行时边界：
 
 - 控制端口 TLS 由全局 `frpc_tls` 是否存在可用证书决定，不属于 `proxy_groups` 或隧道表字段
-- 入口证书集合在握手阶段按 SNI 选择：精确域名优先、无警告优先、最近绑定兜底
+- 入口证书集合在握手阶段按客户端 SNI 选择，规则见 [证书绑定设计 §4.1](../design/certificate-binding.md#41-选择规则)
 - 入口证书集合按超时设置 `cert_validate_interval_ms` 周期重算，证书过期后不再被优先选择
 
 详见 [../design/certificate-binding.md](../design/certificate-binding.md)。

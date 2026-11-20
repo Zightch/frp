@@ -206,7 +206,7 @@ func (s *Service) countBindingsByPolicyID(ctx context.Context, conn storage.Conn
 	if err != nil {
 		return 0, fmt.Errorf("count rate policy bindings: %w", err)
 	}
-	count, err := rowInt64(row, "count")
+	count, err := storage.RowInt64(row, "count")
 	if err != nil {
 		return 0, fmt.Errorf("decode rate policy binding count: %w", err)
 	}
@@ -231,7 +231,7 @@ ORDER BY t.group_id
 
 	groupIDs := make([]int64, 0, len(result.Rows))
 	for _, row := range result.Rows {
-		groupID, err := rowInt64(row, "group_id")
+		groupID, err := storage.RowInt64(row, "group_id")
 		if err != nil {
 			return nil, fmt.Errorf("decode affected proxy group id: %w", err)
 		}

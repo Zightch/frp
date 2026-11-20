@@ -4,8 +4,8 @@ import (
 	"strings"
 
 	controldomainruntime "github.com/zightch/frp/frps/internal/control/domain/runtime"
-	"github.com/zightch/frp/frps/pkg/protocol"
 	"github.com/zightch/frp/frps/pkg/observe"
+	"github.com/zightch/frp/frps/pkg/protocol"
 	"github.com/zightch/frp/frps/pkg/transport"
 )
 

@@ -9,6 +9,7 @@ import (
 	"testing"
 	"time"
 
+	controlrepo "github.com/zightch/frp/frps/internal/control/repo"
 	"github.com/zightch/frp/frps/pkg/framebuf"
 	"github.com/zightch/frp/frps/pkg/protocol"
 	"github.com/zightch/frp/frps/pkg/ratepolicy"
@@ -635,7 +636,7 @@ func TestTCPRelayLimitersFollowDocumentedDirections(t *testing.T) {
 // 公网 -> work 走下行桶，work -> 公网走上行桶。
 // 只测 tcpRelayLimiters 的映射是不够的——接反曾经发生在调用点上。
 func TestRelayPublicTCPOverMuxStreamKeepsLimiterDirections(t *testing.T) {
-	session := newSessionState(1, GroupRuntime{}, ConfigSnapshot{}, time.Second)
+	session := newSessionState(1, controlrepo.GroupRuntime{}, controlrepo.ConfigSnapshot{}, time.Second)
 
 	downlink := &fakeRelayLimiter{}
 	uplink := &fakeRelayLimiter{}
@@ -728,4 +729,3 @@ func (l *fakeRelayLimiter) waited() int {
 	}
 	return total
 }
-

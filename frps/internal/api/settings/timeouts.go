@@ -43,23 +43,8 @@ type timeoutHistoryItem struct {
 	Before    timeouts.View `json:"before"`
 }
 
-type timeoutValuesPayload struct {
-	ControlReadMS         *int64 `json:"control_read_ms"`
-	ControlWriteMS        *int64 `json:"control_write_ms"`
-	ControlChallengeTTLMS *int64 `json:"control_challenge_ttl_ms"`
-	HeartbeatIntervalMS   *int64 `json:"heartbeat_interval_ms"`
-	TCPWorkAcquireWaitMS  *int64 `json:"tcp_work_acquire_wait_ms"`
-	UDPIdleMS             *int64 `json:"udp_idle_ms"`
-	UDPIdleSweepMS        *int64 `json:"udp_idle_sweep_ms"`
-	RuntimeScanPollMS     *int64 `json:"runtime_scan_poll_ms"`
-	NetworkSnapshotPollMS *int64 `json:"network_snapshot_poll_ms"`
-	CertValidatePollMS    *int64 `json:"cert_validate_interval_ms"`
-	ManagementReloadMS    *int64 `json:"management_reload_ms"`
-	ShutdownMS            *int64 `json:"shutdown_ms"`
-	HTTPReadHeaderMS      *int64 `json:"http_read_header_ms"`
-	AuthFailDelayMinMS    *int64 `json:"auth_fail_delay_min_ms"`
-	AuthFailDelayMaxMS    *int64 `json:"auth_fail_delay_max_ms"`
-}
+// timeoutValuesPayload 以对外 JSON key 为索引保存毫秒值；指针为 nil 表示字段缺失。
+type timeoutValuesPayload map[string]*int64
 
 type timeoutUpdateRequest struct {
 	Values timeoutValuesPayload `json:"values"`
@@ -67,7 +52,7 @@ type timeoutUpdateRequest struct {
 
 type TimeoutsHandler struct {
 	service        *TimeoutsService
-	requireSession SessionGuard
+	requireSession httpx.SessionGuard
 }
 
 func NewTimeoutsService(options TimeoutsOptions) *TimeoutsService {
@@ -77,7 +62,7 @@ func NewTimeoutsService(options TimeoutsOptions) *TimeoutsService {
 	return &TimeoutsService{service: options.Service}
 }
 
-func NewTimeoutsHandler(service *TimeoutsService, requireSession SessionGuard) *TimeoutsHandler {
+func NewTimeoutsHandler(service *TimeoutsService, requireSession httpx.SessionGuard) *TimeoutsHandler {
 	return &TimeoutsHandler{
 		service:        service,
 		requireSession: requireSession,
@@ -351,54 +336,23 @@ func (p timeoutValuesPayload) toValues() (timeouts.Values, error) {
 		}
 	}
 
-	values := timeouts.View{
-		ControlReadMS:         *p.ControlReadMS,
-		ControlWriteMS:        *p.ControlWriteMS,
-		ControlChallengeTTLMS: *p.ControlChallengeTTLMS,
-		HeartbeatIntervalMS:   *p.HeartbeatIntervalMS,
-		TCPWorkAcquireWaitMS:  *p.TCPWorkAcquireWaitMS,
-		UDPIdleMS:             *p.UDPIdleMS,
-		UDPIdleSweepMS:        *p.UDPIdleSweepMS,
-		RuntimeScanPollMS:     *p.RuntimeScanPollMS,
-		NetworkSnapshotPollMS: *p.NetworkSnapshotPollMS,
-		CertValidatePollMS:    *p.CertValidatePollMS,
-		ManagementReloadMS:    *p.ManagementReloadMS,
-		ShutdownMS:            *p.ShutdownMS,
-		HTTPReadHeaderMS:      *p.HTTPReadHeaderMS,
-		AuthFailDelayMinMS:    *p.AuthFailDelayMinMS,
-		AuthFailDelayMaxMS:    *p.AuthFailDelayMaxMS,
+	milliseconds := make(map[string]int64, len(p))
+	for key, value := range p {
+		if value == nil {
+			continue
+		}
+		milliseconds[key] = *value
 	}
-	return values.Values(), nil
+	return timeouts.ValuesFromMilliseconds(milliseconds), nil
 }
 
 func (p timeoutValuesPayload) missing() []string {
-	fields := []struct {
-		key   string
-		value *int64
-	}{
-		{timeouts.KeyControlRead, p.ControlReadMS},
-		{timeouts.KeyControlWrite, p.ControlWriteMS},
-		{timeouts.KeyControlChallengeTTL, p.ControlChallengeTTLMS},
-		{timeouts.KeyHeartbeatInterval, p.HeartbeatIntervalMS},
-		{timeouts.KeyTCPWorkAcquireWait, p.TCPWorkAcquireWaitMS},
-		{timeouts.KeyUDPIdle, p.UDPIdleMS},
-		{timeouts.KeyUDPIdleSweep, p.UDPIdleSweepMS},
-		{timeouts.KeyRuntimeScanPoll, p.RuntimeScanPollMS},
-		{timeouts.KeyNetworkSnapshotPoll, p.NetworkSnapshotPollMS},
-		{timeouts.KeyCertValidatePoll, p.CertValidatePollMS},
-		{timeouts.KeyManagementReload, p.ManagementReloadMS},
-		{timeouts.KeyShutdown, p.ShutdownMS},
-		{timeouts.KeyHTTPReadHeader, p.HTTPReadHeaderMS},
-		{timeouts.KeyAuthFailDelayMin, p.AuthFailDelayMinMS},
-		{timeouts.KeyAuthFailDelayMax, p.AuthFailDelayMaxMS},
-	}
-
-	missing := make([]string, 0, len(fields))
-	for _, field := range fields {
-		if field.value == nil {
-			missing = append(missing, field.key)
+	keys := timeouts.Keys()
+	missing := make([]string, 0, len(keys))
+	for _, key := range keys {
+		if value, ok := p[key]; !ok || value == nil {
+			missing = append(missing, key)
 		}
 	}
 	return missing
 }
-

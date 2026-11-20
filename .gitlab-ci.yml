@@ -1,0 +1,63 @@
+# GitLab 流水线：与 .github/workflows/ci.yml 执行同一组检查。
+# 运行前需要在 GitLab 项目里注册 runner；没有 runner 时本文件不产生任何执行。
+
+stages:
+  - check
+  - test
+
+gofmt:
+  stage: check
+  image: golang:1.25
+  script:
+    - unformatted=$(gofmt -l frps frpc scripts)
+    - if [ -n "$unformatted" ]; then echo "gofmt 未通过这些文件："; echo "$unformatted"; exit 1; fi
+  rules:
+    - if: $CI_PIPELINE_SOURCE == "merge_request_event"
+    - if: $CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH
+
+go-frps:
+  stage: test
+  image: golang:1.25
+  variables:
+    CGO_ENABLED: "0"
+  script:
+    - cd frps
+    - go vet ./...
+    - go test ./...
+    - go test -tags testhooks ./...
+  rules:
+    - if: $CI_PIPELINE_SOURCE == "merge_request_event"
+    - if: $CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH
+
+go-frpc:
+  stage: test
+  image: golang:1.25
+  variables:
+    CGO_ENABLED: "0"
+  script:
+    - cd frpc
+    - go test ./...
+  rules:
+    - if: $CI_PIPELINE_SOURCE == "merge_request_event"
+    - if: $CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH
+
+go-scripts:
+  stage: test
+  image: golang:1.25
+  script:
+    - cd scripts/package
+    - go test ./...
+  rules:
+    - if: $CI_PIPELINE_SOURCE == "merge_request_event"
+    - if: $CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH
+
+webui:
+  stage: test
+  image: node:24
+  script:
+    - cd frps/webui
+    - npm ci
+    - npm run build
+  rules:
+    - if: $CI_PIPELINE_SOURCE == "merge_request_event"
+    - if: $CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH

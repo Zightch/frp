@@ -12,7 +12,7 @@
 
 - 自动生成完整登录 `key`
 - 返回完整明文 `key` 一次
-- 数据库只保存 `client_id` 与 `client_secret_hash`
+- 服务端只保存登录 `key` 的哈希
 
 当前业务规则：
 
@@ -90,30 +90,14 @@
 
 ## 在线热重载
 
-`proxy_group` 在线时，下列变更会触发整组热重载：
+`proxy_group` 在线时，管理面更新该组或名下隧道后会调用 `refreshGroups`。下列变更会让快照版本变化并触发整组热重载：
 
-- `proxy_group` `enabled`
-- `proxy_group` `effective_ip`
+- `proxy_group` `name`、`enabled`、`effective_ip`
 - 隧道新增 / 删除
-- 隧道监听空间和本地目标相关字段
-- 隧道 `enabled`
+- 隧道 `name`、监听空间、本地目标和 `enabled` 相关字段
 
-下列变更当前不触发热重载：
+快照版本取自该组及其隧道、限速绑定的 `updated_at` 最大值。快照比较包含隧道名，所以修改 `proxy_group` 名称或隧道名称也会让版本变化，触发整组完整快照下发，并在 `config.ack` 后重建 listener。
 
-- `proxy_group` 名称修改
-- 隧道名称修改
+控制端口 TLS 不是分组字段，行为见 [证书绑定设计 §5](../design/certificate-binding.md#5-控制链路关系)。
 
-控制端口 TLS 不是分组字段，修改 `frpc_tls` 入口证书的启用状态只影响新建连接：
-
-- 启用：新连接在接受后、首帧之前完成 TLS 握手
-- 停用：新连接保持明文
-
-`frpc --tls` 必须与服务端当前状态一致；不一致时连接在传输层直接失败，不发送 `1053` / `1054` 业务错误帧。已建立的连接不会因为切换而重新握手。
-
-在线热重载当前固定为：
-
-1. 先写库成功
-2. 冻结该 `proxy_group` 旧 listener 与活动 TCP/UDP 运行态
-3. 下发新的整组完整快照
-4. 等待 `frpc config.ack(status=ok)`
-5. `frps` 按新快照重建 listener
+在线热重载固定为：先写库成功，再冻结该 `proxy_group` 旧 listener 与活动 TCP/UDP 运行态，下发整组完整快照，等待 `frpc config.ack(status=ok)` 后按新快照重建 listener。实现见 [控制面技术设计 §在线热重载](../technical/control-plane.md#在线热重载)。

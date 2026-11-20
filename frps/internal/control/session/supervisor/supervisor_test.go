@@ -146,22 +146,20 @@ func TestSupervisorAuthenticatedLoginRejectsOccupiedSlot(t *testing.T) {
 	s := New(controlsession.NoopExecutor{})
 	defer s.Shutdown()
 
-	firstClientID := [16]byte{1}
-	secondClientID := [16]byte{2}
-	first := s.ClaimAuthenticatedGroupSlot(1, 11, firstClientID, "203.0.113.10:7000")
+	first := s.ClaimAuthenticatedGroupSlot(1, 11, "203.0.113.10:7000")
 	if !first.Accepted {
 		t.Fatalf("unexpected first claim: %#v", first)
 	}
 
-	// 同 client_id 的第二条登录同样拒绝：槽位只属于已在线的那条会话。
-	sameClient := s.ClaimAuthenticatedGroupSlot(1, 12, firstClientID, "203.0.113.10:7001")
-	if sameClient.Accepted || sameClient.OccupiedEndpoint != "203.0.113.10:7000" {
-		t.Fatalf("unexpected same-client claim: %#v", sameClient)
+	// 槽位被占用时一律拒绝，不区分来源：旧会话仍持有槽位。
+	second := s.ClaimAuthenticatedGroupSlot(1, 12, "203.0.113.10:7001")
+	if second.Accepted || second.OccupiedEndpoint != "203.0.113.10:7000" {
+		t.Fatalf("unexpected second claim: %#v", second)
 	}
 
-	conflict := s.ClaimAuthenticatedGroupSlot(1, 13, secondClientID, "203.0.113.11:7000")
-	if conflict.Accepted || conflict.OccupiedEndpoint != "203.0.113.10:7000" {
-		t.Fatalf("unexpected different-client claim: %#v", conflict)
+	third := s.ClaimAuthenticatedGroupSlot(1, 13, "203.0.113.11:7000")
+	if third.Accepted || third.OccupiedEndpoint != "203.0.113.10:7000" {
+		t.Fatalf("unexpected third claim: %#v", third)
 	}
 
 	// 旧会话退出释放槽位之后，新连接才能登录。
@@ -169,7 +167,7 @@ func TestSupervisorAuthenticatedLoginRejectsOccupiedSlot(t *testing.T) {
 	if got := s.Snapshot(nil).GroupSlots[1]; got != 0 {
 		t.Fatalf("expected released slot to be empty, got %#v", s.Snapshot(nil).GroupSlots)
 	}
-	after := s.ClaimAuthenticatedGroupSlot(1, 12, firstClientID, "203.0.113.10:7001")
+	after := s.ClaimAuthenticatedGroupSlot(1, 12, "203.0.113.10:7001")
 	if !after.Accepted {
 		t.Fatalf("unexpected claim after release: %#v", after)
 	}

@@ -3,6 +3,8 @@ package wiring
 import (
 	"net"
 
+	controlbind "github.com/zightch/frp/frps/internal/control/bind"
+	controlrepo "github.com/zightch/frp/frps/internal/control/repo"
 	controlruntime "github.com/zightch/frp/frps/internal/control/runtime"
 	controllistener "github.com/zightch/frp/frps/internal/control/runtime/listener"
 	"github.com/zightch/frp/frps/internal/system"
@@ -13,8 +15,8 @@ type sessionRuntimeStartTarget struct {
 	conn     net.Conn
 	logger   Logger
 	session  *sessionState
-	group    GroupRuntime
-	snapshot ConfigSnapshot
+	group    controlrepo.GroupRuntime
+	snapshot controlrepo.ConfigSnapshot
 }
 
 func (t sessionRuntimeStartTarget) SessionIsDone() bool { return t.session.IsDone() }
@@ -31,7 +33,7 @@ func (t sessionRuntimeStartTarget) SessionResetRuntimeGenerationIfIdle() {
 	t.session.ResetRuntimeGenerationIfIdle()
 }
 
-func (t sessionRuntimeStartTarget) SessionAttachTunnelListeners(configVersion uint64, tunnelID uint32, tcpListeners []net.Listener, udpListeners []UDPListener) (bool, bool) {
+func (t sessionRuntimeStartTarget) SessionAttachTunnelListeners(configVersion uint64, tunnelID uint32, tcpListeners []net.Listener, udpListeners []controlbind.UDPListener) (bool, bool) {
 	return t.session.AttachTunnelListeners(configVersion, tunnelID, tcpListeners, udpListeners)
 }
 
@@ -83,7 +85,7 @@ func (s *Server) startTunnelListeners(opCtx controlruntime.TunnelListenerOperati
 	return starter.StartTunnelListeners(opCtx)
 }
 
-func (s *Server) resolveGroupEffectiveIP(group GroupRuntime) (string, error) {
+func (s *Server) resolveGroupEffectiveIP(group controlrepo.GroupRuntime) (string, error) {
 	effectiveIP, err := system.NormalizeListenIP(group.EffectiveIP)
 	if err != nil {
 		return "", &controlruntime.GroupEffectiveIPStartError{
@@ -108,6 +110,6 @@ func (s *Server) serveTunnelListener(serve tunnelRuntimeServeContext, listener n
 	s.serveTunnelListenerOverTCPWork(serve, listener)
 }
 
-func (s *Server) serveUDPTunnelListener(serve tunnelRuntimeServeContext, listener UDPListener) {
+func (s *Server) serveUDPTunnelListener(serve tunnelRuntimeServeContext, listener controlbind.UDPListener) {
 	s.udpHandler().ServeUDPTunnelListener(udpServeContext(serve), listener)
 }

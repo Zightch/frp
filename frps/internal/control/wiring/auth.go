@@ -41,7 +41,7 @@ func (s *Server) authenticate(conn net.Conn, expectedClientID [16]byte, logger *
 		return nil, nil, fmt.Errorf("generate tcp work secret: %w", err)
 	}
 	remoteEndpoint := connectionRemoteEndpoint(conn)
-	claim := s.supervisor.ClaimAuthenticatedGroupSlot(group.ID, sessionID, result.Begin.ClientID, remoteEndpoint)
+	claim := s.supervisor.ClaimAuthenticatedGroupSlot(group.ID, sessionID, remoteEndpoint)
 	if !claim.Accepted {
 		message := "other frpc already online"
 		if claim.OccupiedEndpoint != "" {

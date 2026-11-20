@@ -208,3 +208,113 @@ func TestParseConnectionKey(t *testing.T) {
 		}
 	}
 }
+
+func TestConnectionTargetAddr(t *testing.T) {
+	tests := []struct {
+		name       string
+		target     tunnelTarget
+		remotePort uint16
+		want       string
+	}{
+		{
+			name:       "单端口 TCP 命中远端起点",
+			target:     tunnelTarget{host: "127.0.0.1", localStart: 8080, remoteStart: 20000},
+			remotePort: 20000,
+			want:       "127.0.0.1:8080",
+		},
+		{
+			name:       "单端口 UDP 命中远端起点",
+			target:     tunnelTarget{host: "127.0.0.1", localStart: 5300, remoteStart: 22000},
+			remotePort: 22000,
+			want:       "127.0.0.1:5300",
+		},
+		{
+			name:       "range 端口命中远端起点",
+			target:     tunnelTarget{host: "10.0.0.5", localStart: 9000, remoteStart: 21000},
+			remotePort: 21000,
+			want:       "10.0.0.5:9000",
+		},
+		{
+			name:       "range 端口换算到本地中间端口",
+			target:     tunnelTarget{host: "10.0.0.5", localStart: 9000, remoteStart: 21000},
+			remotePort: 21004,
+			want:       "10.0.0.5:9004",
+		},
+		{
+			name:       "range 端口命中远端终点",
+			target:     tunnelTarget{host: "10.0.0.5", localStart: 9000, remoteStart: 21000},
+			remotePort: 21009,
+			want:       "10.0.0.5:9009",
+		},
+		{
+			name:       "远端端口低于起点回落到本地起点",
+			target:     tunnelTarget{host: "10.0.0.5", localStart: 9000, remoteStart: 21000},
+			remotePort: 19999,
+			want:       "10.0.0.5:9000",
+		},
+		{
+			name:       "IPv6 主机按方括号拼接",
+			target:     tunnelTarget{host: "::1", localStart: 8080, remoteStart: 20000},
+			remotePort: 20000,
+			want:       "[::1]:8080",
+		},
+	}
+
+	for _, tc := range tests {
+		if got := connectionTargetAddr(tc.target, tc.remotePort); got != tc.want {
+			t.Fatalf("用例 %q: target_addr = %q，期望 %q", tc.name, got, tc.want)
+		}
+	}
+}
+
+func TestConnectionsResolvesTargetAddrForTCPAndUDP(t *testing.T) {
+	runtime := newFakeRuntime()
+	service := newTestService(t, runtime, t.TempDir())
+
+	if _, err := service.store.ExecContext(context.Background(),
+		`INSERT INTO proxy_groups (id, name, client_id, client_secret_hash, effective_ip, enabled, created_at, updated_at)
+		 VALUES (1, 'group-a', 'cid', 'hash', '127.0.0.1', 1, '2026-01-01 00:00:00.000000', '2026-01-01 00:00:00.000000')`,
+	); err != nil {
+		t.Fatalf("insert group: %v", err)
+	}
+	if _, err := service.store.ExecContext(context.Background(),
+		`INSERT INTO tunnels (id, group_id, name, protocol, remote_type, remote_start, remote_end, local_host, local_start, local_end, enabled, created_at, updated_at) VALUES
+		 (7, 1, 'tcp-single', 'tcp', 'single', 20000, 20000, '127.0.0.1', 8080, 8080, 1, '2026-01-01 00:00:00.000000', '2026-01-01 00:00:00.000000'),
+		 (8, 1, 'tcp-range', 'tcp', 'range', 21000, 21009, '127.0.0.1', 9000, 9009, 1, '2026-01-01 00:00:00.000000', '2026-01-01 00:00:00.000000'),
+		 (9, 1, 'udp-single', 'udp', 'single', 22000, 22000, '127.0.0.1', 5300, 5300, 1, '2026-01-01 00:00:00.000000', '2026-01-01 00:00:00.000000')`,
+	); err != nil {
+		t.Fatalf("insert tunnels: %v", err)
+	}
+
+	service.applyRuntimeSample(observe.RuntimeConnectionObservedState{
+		Connections: []observe.ConnectionObservedState{
+			{GroupID: 1, ConnectionID: 5, Kind: "tcp_stream", TunnelID: 7, RemotePort: 20000},
+			{GroupID: 1, ConnectionID: 6, Kind: "tcp_stream", TunnelID: 8, RemotePort: 21004},
+			{GroupID: 1, ConnectionID: 7, Kind: "udp_session", TunnelID: 9, RemotePort: 22000},
+		},
+	}, time.Unix(1_700_000_000, 0).UTC())
+
+	view, err := service.Connections(context.Background(), 1)
+	if err != nil {
+		t.Fatalf("list connections: %v", err)
+	}
+	if len(view.Connections) != 3 {
+		t.Fatalf("unexpected connection count: %d", len(view.Connections))
+	}
+
+	targets := make(map[string]string, len(view.Connections))
+	for _, connection := range view.Connections {
+		targets[connection.Key] = connection.TargetAddr
+	}
+
+	want := map[string]string{
+		connectionKey(1, "tcp_stream", 5):  "127.0.0.1:8080",
+		connectionKey(1, "tcp_stream", 6):  "127.0.0.1:9004",
+		connectionKey(1, "udp_session", 7): "127.0.0.1:5300",
+	}
+	for key, wantAddr := range want {
+		if targets[key] != wantAddr {
+			t.Fatalf("连接 %s 的 target_addr = %q，期望 %q", key, targets[key], wantAddr)
+		}
+	}
+}

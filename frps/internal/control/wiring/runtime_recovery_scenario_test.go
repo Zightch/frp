@@ -14,7 +14,9 @@ import (
 	"time"
 
 	"github.com/zightch/frp/frps/internal/clock"
+	controlbind "github.com/zightch/frp/frps/internal/control/bind"
 	"github.com/zightch/frp/frps/internal/control/bind/bindtest"
+	controlrepo "github.com/zightch/frp/frps/internal/control/repo"
 	controlruntime "github.com/zightch/frp/frps/internal/control/runtime"
 	"github.com/zightch/frp/frps/internal/system"
 	"github.com/zightch/frp/frps/internal/testhooks"
@@ -41,17 +43,17 @@ func TestServerScenarioRecoversNonListeningTunnelAfterPollingSeesOccupancyGone(t
 
 	manual := clock.NewManual(time.Unix(0, 0))
 	listenerFactory := bindtest.NewScriptedListenerFactory()
-	listenKey := ListenKey{Protocol: "tcp", IP: "127.0.0.1", Port: 21001}
+	listenKey := controlbind.ListenKey{Protocol: "tcp", IP: "127.0.0.1", Port: 21001}
 	listenerFactory.SetExternallyOccupied(listenKey, true)
 
 	repo := &mutableRepository{
-		group: GroupRuntime{
+		group: controlrepo.GroupRuntime{
 			ID:               1,
 			Name:             "group-a",
 			Enabled:          true,
 			EffectiveIP:      "127.0.0.1",
 			ClientSecretHash: tokenHash,
-			Snapshot: ConfigSnapshot{
+			Snapshot: controlrepo.ConfigSnapshot{
 				Version:       1,
 				GeneratedAtMs: 100,
 				Tunnels: []protocol.TunnelEntry{
@@ -143,7 +145,7 @@ func TestServerScenarioRecoversNonListeningTunnelAfterPollingSeesOccupancyGone(t
 	if recoveredTunnel.FinalStatus != "启用" || recoveredTunnel.RuntimeIssue != "" {
 		t.Fatalf("unexpected recovered tunnel state: %#v", recoveredTunnel)
 	}
-	if !listenerWorldHasCall(recoveredState, listenKey, BindKindRuntimeStart) {
+	if !listenerWorldHasCall(recoveredState, listenKey, controlbind.BindKindRuntimeStart) {
 		t.Fatalf("expected polling recovery to start listener, got %#v", recoveredState.Listeners)
 	}
 
@@ -170,18 +172,18 @@ func TestServerScenarioKeepsRuntimeIssueUntilSamePortFlappingReallyRecovers(t *t
 		t.Fatalf("parse host: %v", err)
 	}
 
-	listenKey := ListenKey{Protocol: "tcp", IP: "127.0.0.1", Port: 21003}
+	listenKey := controlbind.ListenKey{Protocol: "tcp", IP: "127.0.0.1", Port: 21003}
 	listenerFactory := bindtest.NewScriptedListenerFactory()
 	listenerFactory.SetExternallyOccupied(listenKey, true)
 
 	repo := &mutableRepository{
-		group: GroupRuntime{
+		group: controlrepo.GroupRuntime{
 			ID:               1,
 			Name:             "group-a",
 			Enabled:          true,
 			EffectiveIP:      "127.0.0.1",
 			ClientSecretHash: tokenHash,
-			Snapshot: ConfigSnapshot{
+			Snapshot: controlrepo.ConfigSnapshot{
 				Version:       1,
 				GeneratedAtMs: 100,
 				Tunnels: []protocol.TunnelEntry{
@@ -353,15 +355,15 @@ func TestServerScenarioDeduplicatesMatchingRefreshAndScanRecoveryPush(t *testing
 		t.Fatalf("parse host: %v", err)
 	}
 
-	listenKey := ListenKey{Protocol: "tcp", IP: "127.0.0.1", Port: uint16(freeTCPPort(t))}
+	listenKey := controlbind.ListenKey{Protocol: "tcp", IP: "127.0.0.1", Port: uint16(freeTCPPort(t))}
 	repo := &scriptedRuntimeRepository{
-		group: GroupRuntime{
+		group: controlrepo.GroupRuntime{
 			ID:               1,
 			Name:             "group-a",
 			Enabled:          true,
 			EffectiveIP:      "127.0.0.1",
 			ClientSecretHash: tokenHash,
-			Snapshot: ConfigSnapshot{
+			Snapshot: controlrepo.ConfigSnapshot{
 				Version:       1,
 				GeneratedAtMs: 100,
 			},
@@ -405,13 +407,13 @@ func TestServerScenarioDeduplicatesMatchingRefreshAndScanRecoveryPush(t *testing
 	restoreHooks := testhooks.Install(controller)
 	defer restoreHooks()
 
-	repo.SetGroup(GroupRuntime{
+	repo.SetGroup(controlrepo.GroupRuntime{
 		ID:               1,
 		Name:             "group-a",
 		Enabled:          true,
 		EffectiveIP:      "127.0.0.1",
 		ClientSecretHash: tokenHash,
-		Snapshot: ConfigSnapshot{
+		Snapshot: controlrepo.ConfigSnapshot{
 			Version:       2,
 			GeneratedAtMs: 200,
 			Tunnels: []protocol.TunnelEntry{
@@ -534,16 +536,16 @@ func TestServerScenarioIgnoresStaleScanSnapshotAfterRefreshAdvancesVersion(t *te
 		t.Fatalf("parse host: %v", err)
 	}
 
-	oldListenKey := ListenKey{Protocol: "tcp", IP: "127.0.0.1", Port: uint16(freeTCPPort(t))}
-	newListenKey := ListenKey{Protocol: "tcp", IP: "127.0.0.1", Port: uint16(freeTCPPortExcept(t, int(oldListenKey.Port)))}
+	oldListenKey := controlbind.ListenKey{Protocol: "tcp", IP: "127.0.0.1", Port: uint16(freeTCPPort(t))}
+	newListenKey := controlbind.ListenKey{Protocol: "tcp", IP: "127.0.0.1", Port: uint16(freeTCPPortExcept(t, int(oldListenKey.Port)))}
 	repo := &scriptedRuntimeRepository{
-		group: GroupRuntime{
+		group: controlrepo.GroupRuntime{
 			ID:               1,
 			Name:             "group-a",
 			Enabled:          true,
 			EffectiveIP:      "127.0.0.1",
 			ClientSecretHash: tokenHash,
-			Snapshot: ConfigSnapshot{
+			Snapshot: controlrepo.ConfigSnapshot{
 				Version:       1,
 				GeneratedAtMs: 100,
 			},
@@ -588,13 +590,13 @@ func TestServerScenarioIgnoresStaleScanSnapshotAfterRefreshAdvancesVersion(t *te
 	restoreHooks := testhooks.Install(controller)
 	defer restoreHooks()
 
-	repo.SetGroup(GroupRuntime{
+	repo.SetGroup(controlrepo.GroupRuntime{
 		ID:               1,
 		Name:             "group-a",
 		Enabled:          true,
 		EffectiveIP:      "127.0.0.1",
 		ClientSecretHash: tokenHash,
-		Snapshot: ConfigSnapshot{
+		Snapshot: controlrepo.ConfigSnapshot{
 			Version:       2,
 			GeneratedAtMs: 200,
 			Tunnels: []protocol.TunnelEntry{
@@ -623,13 +625,13 @@ func TestServerScenarioIgnoresStaleScanSnapshotAfterRefreshAdvancesVersion(t *te
 		t.Fatal("scan did not reach repository list")
 	}
 
-	repo.SetGroup(GroupRuntime{
+	repo.SetGroup(controlrepo.GroupRuntime{
 		ID:               1,
 		Name:             "group-a",
 		Enabled:          true,
 		EffectiveIP:      "127.0.0.1",
 		ClientSecretHash: tokenHash,
-		Snapshot: ConfigSnapshot{
+		Snapshot: controlrepo.ConfigSnapshot{
 			Version:       3,
 			GeneratedAtMs: 300,
 			Tunnels: []protocol.TunnelEntry{
@@ -734,16 +736,16 @@ func TestServerScenarioUsesFreshSnapshotWhenRepositoryChangesDuringLoginHandshak
 		t.Fatalf("parse host: %v", err)
 	}
 
-	oldListenKey := ListenKey{Protocol: "tcp", IP: "127.0.0.1", Port: 21011}
-	newListenKey := ListenKey{Protocol: "tcp", IP: "127.0.0.1", Port: 21012}
+	oldListenKey := controlbind.ListenKey{Protocol: "tcp", IP: "127.0.0.1", Port: 21011}
+	newListenKey := controlbind.ListenKey{Protocol: "tcp", IP: "127.0.0.1", Port: 21012}
 	repo := &mutableRepository{
-		group: GroupRuntime{
+		group: controlrepo.GroupRuntime{
 			ID:               1,
 			Name:             "group-a",
 			Enabled:          true,
 			EffectiveIP:      "127.0.0.1",
 			ClientSecretHash: tokenHash,
-			Snapshot: ConfigSnapshot{
+			Snapshot: controlrepo.ConfigSnapshot{
 				Version:       1,
 				GeneratedAtMs: 100,
 				Tunnels: []protocol.TunnelEntry{
@@ -819,7 +821,7 @@ func TestServerScenarioUsesFreshSnapshotWhenRepositoryChangesDuringLoginHandshak
 		t.Fatalf("unmarshal auth.challenge: %v", err)
 	}
 
-	repo.group.Snapshot = ConfigSnapshot{
+	repo.group.Snapshot = controlrepo.ConfigSnapshot{
 		Version:       2,
 		GeneratedAtMs: 200,
 		Tunnels: []protocol.TunnelEntry{
@@ -919,16 +921,16 @@ func TestServerScenarioKeepsSessionAliveWhenPortBecomesOccupiedRightAfterStartup
 		t.Fatalf("parse host: %v", err)
 	}
 
-	listenKey := ListenKey{Protocol: "tcp", IP: "127.0.0.1", Port: 21021}
+	listenKey := controlbind.ListenKey{Protocol: "tcp", IP: "127.0.0.1", Port: 21021}
 	listenerFactory := bindtest.NewScriptedListenerFactory()
 	repo := &mutableRepository{
-		group: GroupRuntime{
+		group: controlrepo.GroupRuntime{
 			ID:               1,
 			Name:             "group-a",
 			Enabled:          true,
 			EffectiveIP:      "127.0.0.1",
 			ClientSecretHash: tokenHash,
-			Snapshot: ConfigSnapshot{
+			Snapshot: controlrepo.ConfigSnapshot{
 				Version:       1,
 				GeneratedAtMs: 100,
 				Tunnels: []protocol.TunnelEntry{
@@ -1035,16 +1037,16 @@ func TestServerScenarioShrinksToEmptyConfigWhenEffectiveIPBecomesInvalidRightAft
 		t.Fatalf("parse host: %v", err)
 	}
 
-	listenKey := ListenKey{Protocol: "tcp", IP: "127.0.0.1", Port: 21031}
+	listenKey := controlbind.ListenKey{Protocol: "tcp", IP: "127.0.0.1", Port: 21031}
 	listenerFactory := bindtest.NewScriptedListenerFactory()
 	repo := &mutableRepository{
-		group: GroupRuntime{
+		group: controlrepo.GroupRuntime{
 			ID:               1,
 			Name:             "group-a",
 			Enabled:          true,
 			EffectiveIP:      "127.0.0.1",
 			ClientSecretHash: tokenHash,
-			Snapshot: ConfigSnapshot{
+			Snapshot: controlrepo.ConfigSnapshot{
 				Version:       1,
 				GeneratedAtMs: 100,
 				Tunnels: []protocol.TunnelEntry{
@@ -1097,7 +1099,7 @@ func TestServerScenarioShrinksToEmptyConfigWhenEffectiveIPBecomesInvalidRightAft
 	}
 
 	repo.group.EffectiveIP = "127.0.0.2"
-	repo.group.Snapshot = ConfigSnapshot{
+	repo.group.Snapshot = controlrepo.ConfigSnapshot{
 		Version:       2,
 		GeneratedAtMs: 200,
 		Tunnels: []protocol.TunnelEntry{
@@ -1264,7 +1266,7 @@ func requireObservedTunnel(t *testing.T, state sharedtestsupport.ServerObservedS
 	return *tunnel
 }
 
-func handleCountForPort(state sharedtestsupport.ObservedState, key ListenKey) int {
+func handleCountForPort(state sharedtestsupport.ObservedState, key controlbind.ListenKey) int {
 	if state.Listeners == nil {
 		return 0
 	}
@@ -1276,7 +1278,7 @@ func handleCountForPort(state sharedtestsupport.ObservedState, key ListenKey) in
 	return 0
 }
 
-func listenerWorldHasCall(state sharedtestsupport.ObservedState, key ListenKey, kind BindKind) bool {
+func listenerWorldHasCall(state sharedtestsupport.ObservedState, key controlbind.ListenKey, kind controlbind.BindKind) bool {
 	if state.Listeners == nil {
 		return false
 	}
@@ -1319,27 +1321,27 @@ func assertHeartbeatStillWorks(t *testing.T, clientConn net.Conn) {
 
 type scriptedRuntimeRepository struct {
 	mu          sync.RWMutex
-	group       GroupRuntime
+	group       controlrepo.GroupRuntime
 	loadErr     error
 	listStarted chan struct{}
 	allowList   chan struct{}
 }
 
-func (r *scriptedRuntimeRepository) LoadGroupRuntimeByClientID(_ context.Context, _ [16]byte) (GroupRuntime, error) {
+func (r *scriptedRuntimeRepository) LoadGroupRuntimeByClientID(_ context.Context, _ [16]byte) (controlrepo.GroupRuntime, error) {
 	if r.loadErr != nil {
-		return GroupRuntime{}, r.loadErr
+		return controlrepo.GroupRuntime{}, r.loadErr
 	}
 	return r.currentGroup(), nil
 }
 
-func (r *scriptedRuntimeRepository) LoadGroupRuntimeByID(_ context.Context, _ int64) (GroupRuntime, error) {
+func (r *scriptedRuntimeRepository) LoadGroupRuntimeByID(_ context.Context, _ int64) (controlrepo.GroupRuntime, error) {
 	if r.loadErr != nil {
-		return GroupRuntime{}, r.loadErr
+		return controlrepo.GroupRuntime{}, r.loadErr
 	}
 	return r.currentGroup(), nil
 }
 
-func (r *scriptedRuntimeRepository) ListGroupRuntimes(ctx context.Context) ([]GroupRuntime, error) {
+func (r *scriptedRuntimeRepository) ListGroupRuntimes(ctx context.Context) ([]controlrepo.GroupRuntime, error) {
 	if r.loadErr != nil {
 		return nil, r.loadErr
 	}
@@ -1358,10 +1360,10 @@ func (r *scriptedRuntimeRepository) ListGroupRuntimes(ctx context.Context) ([]Gr
 			return nil, ctx.Err()
 		}
 	}
-	return []GroupRuntime{group}, nil
+	return []controlrepo.GroupRuntime{group}, nil
 }
 
-func (r *scriptedRuntimeRepository) SetGroup(group GroupRuntime) {
+func (r *scriptedRuntimeRepository) SetGroup(group controlrepo.GroupRuntime) {
 	if r == nil {
 		return
 	}
@@ -1383,9 +1385,9 @@ func (r *scriptedRuntimeRepository) ReleaseList() {
 	}
 }
 
-func (r *scriptedRuntimeRepository) currentGroup() GroupRuntime {
+func (r *scriptedRuntimeRepository) currentGroup() controlrepo.GroupRuntime {
 	if r == nil {
-		return GroupRuntime{}
+		return controlrepo.GroupRuntime{}
 	}
 
 	r.mu.RLock()
@@ -1393,12 +1395,12 @@ func (r *scriptedRuntimeRepository) currentGroup() GroupRuntime {
 	return cloneGroupRuntimeForTest(r.group)
 }
 
-func cloneGroupRuntimeForTest(group GroupRuntime) GroupRuntime {
+func cloneGroupRuntimeForTest(group controlrepo.GroupRuntime) controlrepo.GroupRuntime {
 	group.Snapshot = cloneConfigSnapshotForTest(group.Snapshot)
 	return group
 }
 
-func cloneConfigSnapshotForTest(snapshot ConfigSnapshot) ConfigSnapshot {
+func cloneConfigSnapshotForTest(snapshot controlrepo.ConfigSnapshot) controlrepo.ConfigSnapshot {
 	if len(snapshot.Tunnels) == 0 {
 		snapshot.Tunnels = nil
 		return snapshot

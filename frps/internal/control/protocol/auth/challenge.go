@@ -37,11 +37,11 @@ type ChallengeServiceOptions struct {
 }
 
 type ChallengeService struct {
-	clock  Clock
-	ttl    time.Duration
+	clock   Clock
+	ttl     time.Duration
 	ttlFunc func() time.Duration
-	key    [32]byte
-	random io.Reader
+	key     [32]byte
+	random  io.Reader
 }
 
 // IssuedChallenge carries the challenge sent to the client plus the connection binding used for verification.

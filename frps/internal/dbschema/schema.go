@@ -4,7 +4,6 @@ import (
 	"context"
 	"fmt"
 	"slices"
-	"strconv"
 	"strings"
 
 	"github.com/zightch/frp/frps/internal/storage"
@@ -841,15 +840,15 @@ func loadSQLiteTableState(ctx context.Context, store *storage.SQL, tableName str
 
 	state := tableState{columns: make(map[string]columnState, len(result.Rows))}
 	for _, row := range result.Rows {
-		columnName := strings.ToLower(strings.TrimSpace(rowString(row, "name")))
-		columnType := strings.ToLower(strings.TrimSpace(rowString(row, "type")))
-		primaryKey, err := rowBool(row, "pk")
+		columnName := strings.ToLower(strings.TrimSpace(storage.RowString(row, "name")))
+		columnType := strings.ToLower(strings.TrimSpace(storage.RowString(row, "type")))
+		primaryKey, err := storage.RowBool(row, "pk")
 		if err != nil {
 			return tableState{}, fmt.Errorf("column %s primary key metadata: %w", columnName, err)
 		}
 
 		nullable := true
-		notNull, err := rowBool(row, "notnull")
+		notNull, err := storage.RowBool(row, "notnull")
 		if err != nil {
 			return tableState{}, fmt.Errorf("column %s nullability metadata: %w", columnName, err)
 		}
@@ -873,16 +872,16 @@ func loadSQLiteTableState(ctx context.Context, store *storage.SQL, tableName str
 	}
 
 	for _, row := range indexes.Rows {
-		unique, err := rowBool(row, "unique")
+		unique, err := storage.RowBool(row, "unique")
 		if err != nil {
 			continue
 		}
 
-		if strings.EqualFold(rowString(row, "origin"), "pk") {
+		if strings.EqualFold(storage.RowString(row, "origin"), "pk") {
 			continue
 		}
 
-		indexName := rowString(row, "name")
+		indexName := storage.RowString(row, "name")
 		indexColumns, err := store.QueryContext(
 			ctx,
 			fmt.Sprintf("PRAGMA index_info(%s)", sqliteIdentifier(indexName)),
@@ -893,7 +892,7 @@ func loadSQLiteTableState(ctx context.Context, store *storage.SQL, tableName str
 
 		columns := make([]string, 0, len(indexColumns.Rows))
 		for _, indexRow := range indexColumns.Rows {
-			columns = append(columns, strings.ToLower(strings.TrimSpace(rowString(indexRow, "name"))))
+			columns = append(columns, strings.ToLower(strings.TrimSpace(storage.RowString(indexRow, "name"))))
 		}
 
 		if len(columns) > 0 {
@@ -933,11 +932,11 @@ ORDER BY ORDINAL_POSITION
 
 	state := tableState{columns: make(map[string]columnState, len(columns.Rows))}
 	for _, row := range columns.Rows {
-		columnName := strings.ToLower(strings.TrimSpace(rowString(row, "COLUMN_NAME")))
-		columnType := strings.ToLower(strings.TrimSpace(rowString(row, "COLUMN_TYPE")))
-		nullable := !strings.EqualFold(rowString(row, "IS_NULLABLE"), "NO")
-		primaryKey := strings.EqualFold(rowString(row, "COLUMN_KEY"), "PRI")
-		autoIncrement := strings.Contains(strings.ToLower(rowString(row, "EXTRA")), "auto_increment")
+		columnName := strings.ToLower(strings.TrimSpace(storage.RowString(row, "COLUMN_NAME")))
+		columnType := strings.ToLower(strings.TrimSpace(storage.RowString(row, "COLUMN_TYPE")))
+		nullable := !strings.EqualFold(storage.RowString(row, "IS_NULLABLE"), "NO")
+		primaryKey := strings.EqualFold(storage.RowString(row, "COLUMN_KEY"), "PRI")
+		autoIncrement := strings.Contains(strings.ToLower(storage.RowString(row, "EXTRA")), "auto_increment")
 
 		state.columns[columnName] = columnState{
 			columnType:    columnType,
@@ -968,19 +967,19 @@ ORDER BY INDEX_NAME, SEQ_IN_INDEX
 	indexMap := make(map[string][]string)
 	indexUnique := make(map[string]bool)
 	for _, row := range indexes.Rows {
-		if strings.EqualFold(rowString(row, "INDEX_NAME"), "PRIMARY") {
+		if strings.EqualFold(storage.RowString(row, "INDEX_NAME"), "PRIMARY") {
 			continue
 		}
 
-		nonUnique, err := rowBool(row, "NON_UNIQUE")
+		nonUnique, err := storage.RowBool(row, "NON_UNIQUE")
 		if err != nil {
 			continue
 		}
 
-		indexName := rowString(row, "INDEX_NAME")
+		indexName := storage.RowString(row, "INDEX_NAME")
 		indexMap[indexName] = append(
 			indexMap[indexName],
-			strings.ToLower(strings.TrimSpace(rowString(row, "COLUMN_NAME"))),
+			strings.ToLower(strings.TrimSpace(storage.RowString(row, "COLUMN_NAME"))),
 		)
 		indexUnique[indexName] = !nonUnique
 	}
@@ -1000,95 +999,6 @@ ORDER BY INDEX_NAME, SEQ_IN_INDEX
 	}
 
 	return state, nil
-}
-
-func rowString(row storage.Row, key string) string {
-	value, ok := rowValue(row, key)
-	if !ok || value == nil {
-		return ""
-	}
-
-	switch typed := value.(type) {
-	case string:
-		return typed
-	case []byte:
-		return string(typed)
-	default:
-		return fmt.Sprint(typed)
-	}
-}
-
-func rowInt64(row storage.Row, key string) (int64, error) {
-	value, ok := rowValue(row, key)
-	if !ok || value == nil {
-		return 0, nil
-	}
-
-	switch typed := value.(type) {
-	case int:
-		return int64(typed), nil
-	case int8:
-		return int64(typed), nil
-	case int16:
-		return int64(typed), nil
-	case int32:
-		return int64(typed), nil
-	case int64:
-		return typed, nil
-	case uint:
-		return int64(typed), nil
-	case uint8:
-		return int64(typed), nil
-	case uint16:
-		return int64(typed), nil
-	case uint32:
-		return int64(typed), nil
-	case uint64:
-		return int64(typed), nil
-	case bool:
-		if typed {
-			return 1, nil
-		}
-		return 0, nil
-	case string:
-		return strconv.ParseInt(strings.TrimSpace(typed), 10, 64)
-	case []byte:
-		return strconv.ParseInt(strings.TrimSpace(string(typed)), 10, 64)
-	default:
-		return 0, fmt.Errorf("unsupported numeric value %T", value)
-	}
-}
-
-func rowValue(row storage.Row, key string) (any, bool) {
-	value, ok := row[key]
-	if ok {
-		return value, true
-	}
-
-	for candidateKey, candidateValue := range row {
-		if strings.EqualFold(candidateKey, key) {
-			return candidateValue, true
-		}
-	}
-
-	return nil, false
-}
-
-func rowBool(row storage.Row, key string) (bool, error) {
-	value, err := rowInt64(row, key)
-	if err == nil {
-		return value != 0, nil
-	}
-
-	text := strings.ToLower(strings.TrimSpace(rowString(row, key)))
-	switch text {
-	case "", "0", "false", "no":
-		return false, nil
-	case "1", "true", "yes":
-		return true, nil
-	default:
-		return false, err
-	}
 }
 
 func uniqueIndexSignature(columns []string) string {

@@ -2,13 +2,9 @@
 
 ## 当前包边界
 
-当前控制面只保留一个稳定入口：`frps/internal/control`。这个根包面向
-`internal/app` 和 `internal/api`，职责已经收敛到 facade：`Options`、`Server`、
-`NewServer`、生命周期方法、运行态刷新、观测查询，以及控制面 TLS 配置入口都通过
-type alias / wrapper 暴露。
-
-`frps/internal/controlv2` 已经删除。新增控制面能力必须回到 `control` 这条主线，
-通过子包逐层拆分，而不是继续形成双轨实现。
+`frps/internal/control` 根目录不提供 Go 入口。`internal/app` 直接 import
+`internal/control/wiring`，由 `wiring.NewServer` 组装控制面 server；`internal/api`
+通过 app 注入的接口访问运行态。
 
 当前包边界如下：
 
@@ -17,12 +13,10 @@ type alias / wrapper 暴露。
 - `control/runtime/*`：具体运行态状态、listener 启停、TCP/UDP 数据面、runtime scan、recovery、conflict、issues 和观测投影。
 - `control/domain/*`：`GroupRuntime`、`ConfigSnapshot`、desired/applied snapshot 转换、tunnel helper 和版本语义。
 - `control/repo/*`：SQL 查询、row decode、持久化配置到 domain runtime model 的投影。
-- `control/wiring/*`：业务拼装层，组合 repo、protocol、session、runtime、observer、scanner，并承载白盒场景测试。
-- 根 `control`：只保留 app/api 稳定入口和兼容 alias，不承载业务拼装实现。
+- `control/bind/*`：listener 绑定 seam，供 runtime listener 启停和测试脚本共用。
+- `control/wiring/*`：业务拼装层，组合 repo、protocol、session、runtime、observer、scanner，并承载白盒场景测试；直接使用 `controlrepo` / `controlbind` 类型。
 
-根包后续不应直接实现 frame handler、listener serve loop、runtime scan 算法或
-recovery 策略。现在根包只有 `facade.go`，实际协议、session、runtime 和拼装逻辑由子包承载。
-发现循环依赖时，优先下沉 domain model 或提取更小 capability，不用 `any` 或 placeholder type 扩大边界。
+新增控制面能力放在对应子包。发现循环依赖时，优先下沉 domain model 或提取更小 capability，不用 `any` 或 placeholder type 扩大边界。
 
 ## 状态所有权
 
@@ -30,7 +24,7 @@ recovery 策略。现在根包只有 `facade.go`，实际协议、session、runt
 
 - `control/runtime/state.ConcreteSessionState` 持有单个 session 的控制状态、desired/applied/pending 配置、恢复模式、listener、TCP stream 和 UDP session。
 - `control/session` 只表达纯状态机、事件和 agent 执行，不保存另一份运行态副本。
-- `control/session/supervisor` 负责 session agent、group slot、session 注册和事件分发，不再维护独立的 `stateBySession` 投影缓存。
+- `control/session/supervisor` 负责 session agent、group slot、session 注册和事件分发，不维护独立的 `stateBySession` 投影缓存。
 - `control/wiring/sessionState` 只是拼装层薄包装，用于把 `ConcreteSessionState` 接到连接、写锁、frame IO 和 runtime executor。
 - 读侧投影统一从状态所有者生成：`ProjectedSessionState` 给 session/supervisor 使用，`RuntimeObservedConfig` 给 runtime snapshot/index 使用。
 
@@ -38,9 +32,8 @@ recovery 策略。现在根包只有 `facade.go`，实际协议、session、runt
 
 ## Runtime Capability 边界
 
-`control/runtime.RuntimeOperator` 聚合接口已经删除。scan、recovery、listener start
-和数据面现在通过小能力接口接入 `control/wiring` 拼装层；新增 runtime 依赖必须继续落到小 capability，
-不能重新引入跨扫描、恢复、listener、serve、repo、scheduler 的大接口。
+scan、recovery、listener start 和数据面通过小能力接口接入 `control/wiring` 拼装层；
+新增 runtime 依赖落在小 capability，不引入跨扫描、恢复、listener、serve、repo、scheduler 的大接口。
 
 当前主要 capability 包括：
 
@@ -152,12 +145,25 @@ frps -> start listeners
 5. 读取 `auth.finish`，常量时间校验 token 签名、过期和绑定关系
 6. 按 `client_id` 读取 `GroupRuntime`；不存在时统一失败
 7. 使用数据库中的 `client_secret_hash` 和 challenge `salt` 计算 HMAC-SHA512，常量时间比较 proof
-8. 统一失败路径先随机等待 `[auth_fail_delay_min, auth_fail_delay_max]`，再返回 `1110 auth_failed`
+8. 统一失败路径先随机等待 `[auth_fail_delay_min, auth_fail_delay_max]`，再返回 `1110 auth_failed`，不暴露 `client_id` 是否存在
 9. proof 正确后判断分组禁用（`1103`）
 10. 以 `group_id + client_id + session_id` 认领单 `proxy_group` 单客户端槽位
 11. 该分组的槽位已被占用时返回 `1107 auth_client_limit_reached`，错误消息尽量携带当前在线 `frpc` 的 `ip:port`，并立即结束登录；不区分 `client_id`
 12. 旧会话退出时释放本组槽位，之后的新登录才能认领；不同 `proxy_group` 的槽位互相独立
 13. 返回 `server.hello` 并下发首次 `config.push`
+
+challenge token 是自包含的不透明字节串，布局固定为：
+
+| 字段 | 类型 |
+| --- | --- |
+| version | `u8`，当前为 `1` |
+| expiresAtMs | `u64` big-endian |
+| connectionID | `[8]byte` |
+| clientID | `[16]byte` |
+| salt | `[16]byte` |
+| mac | HMAC-SHA256（32 字节） |
+
+客户端把 token 当不透明字节串原样回传，不解析字段。proof 和 work secret 的比较都使用常量时间实现。
 
 ## 运行态巡检与重试
 
@@ -180,15 +186,27 @@ frps -> start listeners
 - `GeneratedAtMs`
 - `Tunnels`
 
+`Tunnels` 每项包含：
+
+- `tunnelName`
+- wire tunnel id
+- `protocol`
+- `tunnelFlags`
+- `remoteStart` / `remoteEnd`
+- `localHost`
+- `localStart` / `localEnd`
+- `revision`
+- `ratePolicy`（本地运行态字段，编码 `config.push` 时剔除）
+
+`config.push` 不下发 ACL、限速策略执行字段、抓包控制、反向代理配置和任何证书或私钥材料。限速策略和抓包只在 `frps` 本地运行态使用。
+
 使用边界：
 
 - 首次登录与在线热重载复用同一快照路径
 - `config.ack` 成功后才启动或重启 listener
 - 管理面写库成功且命中运行态字段时，如果 `proxy_group` 在线，会触发整组补推
 
-`repo` 只负责把 SQL row decode 为 domain runtime model；根 `control` 通过
-facade 暴露 app/api 需要的稳定 API，`wiring` 通过 alias 连接 repo、bind 和 runtime。
-持久化模型、wire snapshot 和 runtime state 的转换不应回流到 app/api 层。
+`repo` 只负责把 SQL row decode 为 domain runtime model；`wiring` 直接使用 `controlrepo` / `controlbind` 类型完成拼装。持久化模型、wire snapshot 和 runtime state 的转换不回流到 app/api 层。
 
 ## 在线热重载
 
@@ -206,12 +224,56 @@ facade 暴露 app/api 需要的稳定 API，`wiring` 通过 alias 连接 repo、
 
 ## 运行态恢复
 
-当前未监听轮询与刷新路径已经确定为统一恢复编排：
+未监听轮询与刷新路径使用统一恢复编排：
 
+- 启动后后台按 `runtime_scan_poll` 轮询“当前没有 listener 的启用 tunnel”。
+- 对离线 `proxy_group`，只写入和清理 runtime issue。
+- 对在线但只拉起部分 tunnel 的 `proxy_group`，在现有 session 上补启动缺失 tunnel。
+- session 之前因 `effective_ip` 失效收到空配置时，先补发完整快照，等待 `config.ack`，再恢复 listener。
 - 运行态问题记录在 `control/runtime.IssueStore`
 - 在线 session 和 group slot 由 `control/session/supervisor` 管理
 - listener、TCP stream、UDP session 和恢复模式由 `ConcreteSessionState` 管理
 - 轮询恢复和 `RefreshGroup()` 共用同一套恢复语义
+
+## TCP 数据面
+
+- listener 只在对应 `config.ack` 后启动。
+- `frps` 为在线 session 维持 `tcp work connection` 池，每条连接可并发承载多条流。
+- 公网连接进入后，`frps` 选择活跃流最少的连接，再分配 `streamId`；单连接并发流不设上限。
+- `frps` 在该 work conn 上发送 `stream.open`，`frpc` 返回 `stream.opened`。
+- 成功建链后，两个方向用 `stream.data` / `stream.close` 转发。
+- 接收缓冲跨过水位时，接收方发 `stream.pause` / `stream.resume`，发送方停读该流的源连接，拥塞控制交还 TCP。
+- 限速只在 `frps` 数据面执行，按 `streamId` 归属。
+- 两个方向都半关闭后，释放这条流占用的并发槽位，连接继续服务其他流。
+- 读写失败、reload、重连或 shutdown 时，关闭该 work conn，其上的所有流一起失败。
+
+## UDP 数据面
+
+- 第一次看到某个公网会话时，`frps` 发送 `udp.open`；首包和后续包都通过 `udp.data` 转发。
+- `sessionId` 由 `frps` 分配；会话按 `tunnelId + remotePort + public client addr` 识别。
+- `frps` 按 `udp_idle_ms` 判断空闲、按 `udp_idle_sweep_ms` 周期 sweep，超时后删除会话并发送 `udp.close`。
+- 限速只在 `frps` 数据面执行，保持整包等待、不拆 datagram。
+- 会话生命周期语义见 [协议文档 §10](../../protocol.md#10-udp-会话协议)。
+
+## 连接计量
+
+`frps` 在中继读取到数据时累加连接字节数：
+
+- TCP 两个方向各一个计数器：客户端到后端、后端到客户端。
+- UDP 按每个数据报的 payload 长度累加。
+- 计数器挂在运行时 `Stream` / `UDPSession` 上，只被诊断面读取。
+- 诊断面每秒读取一次运行时连接快照，用相邻两次计数差算出每条连接、每条隧道和每个分组的吞吐。
+- 诊断面不使用“上行 / 下行”字样：`to_backend`（客户端到后端）显示为“送入后端”，`to_client`（后端到客户端）显示为“送回客户端”。方向定义见 [限速策略设计 §10](../design/rate-policy.md#10-上下行语义)。
+
+## 抓包实现
+
+抓包从 `frps` 自己的连接上取数据：
+
+- 中继读取到 payload 时，如果该连接挂了抓包 sink，就复制一份交给 sink。
+- sink 把两个方向的 payload 按到达顺序交给 `pkg/tap`，由它序列化成 pcap：链路类型 `101`，IPv4 / IPv6 和 TCP / UDP 头用连接两端地址与端口合成，序号按方向累加。
+- 合成的两端固定为公网客户端地址（实际访问 `frps` 的源地址与端口）和隧道后端目标地址（`local_host` 加映射后的本地端口），不使用 `frps` 的公网监听地址。
+- 写入时套一层 gzip，文件名为 `<id>-<分组>-<隧道>-<时间>.pcap.gz`，放在 `capture.dir`。
+- 抓包不引入任何抓包库，也不调用 `tcpdump`；只覆盖 `frps` 转发的连接，不采集系统其他连接。
 
 ## 当前 TLS 边界
 

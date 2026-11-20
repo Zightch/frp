@@ -3,14 +3,10 @@ package entrycerts
 import (
 	"context"
 	"fmt"
-	"strconv"
-	"strings"
 	"time"
 
 	"github.com/zightch/frp/frps/internal/storage"
 )
-
-const schemaTimestampLayout = "2006-01-02 15:04:05.000000"
 
 func ListUsages(ctx context.Context, conn storage.Conn) ([]Usage, error) {
 	if conn == nil {
@@ -156,18 +152,18 @@ func formatTimestamp(value time.Time) string {
 	if value.IsZero() {
 		value = time.Now().UTC()
 	}
-	return value.UTC().Format(schemaTimestampLayout)
+	return value.UTC().Format(storage.TimestampLayout)
 }
 
 func decodeUsageRow(row storage.Row) (Usage, error) {
 	var item Usage
 	var err error
 
-	if item.ID, err = rowInt64(row, "id"); err != nil {
+	if item.ID, err = storage.RowInt64(row, "id"); err != nil {
 		return Usage{}, fmt.Errorf("id: %w", err)
 	}
-	item.UsageType = NormalizeUsageType(rowString(row, "usage_type"))
-	if item.AssetID, err = rowInt64(row, "asset_id"); err != nil {
+	item.UsageType = NormalizeUsageType(storage.RowString(row, "usage_type"))
+	if item.AssetID, err = storage.RowInt64(row, "asset_id"); err != nil {
 		return Usage{}, fmt.Errorf("asset_id: %w", err)
 	}
 	item.CreatedAt = rowTime(row, "created_at")
@@ -175,67 +171,8 @@ func decodeUsageRow(row storage.Row) (Usage, error) {
 	return item, nil
 }
 
-func rowString(row storage.Row, key string) string {
-	value, ok := rowValue(row, key)
-	if !ok || value == nil {
-		return ""
-	}
-
-	switch typed := value.(type) {
-	case string:
-		return typed
-	case []byte:
-		return string(typed)
-	case time.Time:
-		return typed.UTC().Format(schemaTimestampLayout)
-	default:
-		return fmt.Sprint(typed)
-	}
-}
-
-func rowInt64(row storage.Row, key string) (int64, error) {
-	value, ok := rowValue(row, key)
-	if !ok || value == nil {
-		return 0, nil
-	}
-
-	switch typed := value.(type) {
-	case int:
-		return int64(typed), nil
-	case int8:
-		return int64(typed), nil
-	case int16:
-		return int64(typed), nil
-	case int32:
-		return int64(typed), nil
-	case int64:
-		return typed, nil
-	case uint:
-		return int64(typed), nil
-	case uint8:
-		return int64(typed), nil
-	case uint16:
-		return int64(typed), nil
-	case uint32:
-		return int64(typed), nil
-	case uint64:
-		return int64(typed), nil
-	case bool:
-		if typed {
-			return 1, nil
-		}
-		return 0, nil
-	case string:
-		return strconv.ParseInt(strings.TrimSpace(typed), 10, 64)
-	case []byte:
-		return strconv.ParseInt(strings.TrimSpace(string(typed)), 10, 64)
-	default:
-		return 0, fmt.Errorf("unsupported numeric value %T", value)
-	}
-}
-
 func rowTime(row storage.Row, key string) time.Time {
-	value, ok := rowValue(row, key)
+	value, ok := storage.RowValue(row, key)
 	if !ok || value == nil {
 		return time.Time{}
 	}
@@ -244,40 +181,10 @@ func rowTime(row storage.Row, key string) time.Time {
 	case time.Time:
 		return typed.UTC()
 	case string:
-		return parseTimestamp(typed)
+		return storage.ParseTimestamp(typed)
 	case []byte:
-		return parseTimestamp(string(typed))
+		return storage.ParseTimestamp(string(typed))
 	default:
-		return parseTimestamp(fmt.Sprint(typed))
+		return storage.ParseTimestamp(fmt.Sprint(typed))
 	}
-}
-
-func parseTimestamp(value string) time.Time {
-	value = strings.TrimSpace(value)
-	if value == "" {
-		return time.Time{}
-	}
-
-	for _, layout := range []string{
-		schemaTimestampLayout,
-		time.RFC3339Nano,
-		"2006-01-02 15:04:05",
-	} {
-		if parsed, err := time.Parse(layout, value); err == nil {
-			return parsed.UTC()
-		}
-	}
-	return time.Time{}
-}
-
-func rowValue(row storage.Row, key string) (any, bool) {
-	if value, ok := row[key]; ok {
-		return value, true
-	}
-	for candidateKey, candidateValue := range row {
-		if strings.EqualFold(candidateKey, key) {
-			return candidateValue, true
-		}
-	}
-	return nil, false
 }

@@ -4,14 +4,161 @@ import (
 	"context"
 	"database/sql"
 	"fmt"
+	"strconv"
 	"strings"
 	"sync"
+	"time"
 	"unicode/utf8"
 )
 
 const defaultObjectID = "default"
 
+// TimestampLayout 是数据库 TEXT / DATETIME(6) 列统一使用的时间格式。
+const TimestampLayout = "2006-01-02 15:04:05.000000"
+
 type Row map[string]any
+
+// RowValue 从行中读取指定列。先按 key 精确匹配，未命中时再按大小写不敏感匹配，
+// 以兼容 SQLite 与 MySQL 返回列名大小写不一致的情况。
+func RowValue(row Row, key string) (any, bool) {
+	if value, ok := row[key]; ok {
+		return value, true
+	}
+
+	for candidateKey, candidateValue := range row {
+		if strings.EqualFold(candidateKey, key) {
+			return candidateValue, true
+		}
+	}
+
+	return nil, false
+}
+
+// RowString 读取文本列：string 与 []byte 原样返回，time.Time 按 UTC 格式化为
+// TimestampLayout，其余类型使用 fmt.Sprint。缺失或 NULL 返回空串。
+func RowString(row Row, key string) string {
+	value, ok := RowValue(row, key)
+	if !ok || value == nil {
+		return ""
+	}
+
+	switch typed := value.(type) {
+	case string:
+		return typed
+	case []byte:
+		return string(typed)
+	case time.Time:
+		return typed.UTC().Format(TimestampLayout)
+	default:
+		return fmt.Sprint(typed)
+	}
+}
+
+// RowTimeString 读取时间列的文本表示：time.Time 按 UTC 格式化为 TimestampLayout；
+// string 与 []byte 去除首尾空白后原样返回，不做格式解析或校验。缺失或 NULL 返回空串。
+func RowTimeString(row Row, key string) string {
+	value, ok := RowValue(row, key)
+	if !ok || value == nil {
+		return ""
+	}
+
+	switch typed := value.(type) {
+	case time.Time:
+		return typed.UTC().Format(TimestampLayout)
+	case string:
+		return strings.TrimSpace(typed)
+	case []byte:
+		return strings.TrimSpace(string(typed))
+	default:
+		return fmt.Sprint(typed)
+	}
+}
+
+// RowInt64 读取整数列：支持有符号/无符号整数、bool、float32/float64，以及可解析的
+// string 与 []byte（均会去除首尾空白）。缺失或 NULL 返回 0；类型不支持或解析失败返回错误。
+func RowInt64(row Row, key string) (int64, error) {
+	value, ok := RowValue(row, key)
+	if !ok || value == nil {
+		return 0, nil
+	}
+
+	switch typed := value.(type) {
+	case int:
+		return int64(typed), nil
+	case int8:
+		return int64(typed), nil
+	case int16:
+		return int64(typed), nil
+	case int32:
+		return int64(typed), nil
+	case int64:
+		return typed, nil
+	case uint:
+		return int64(typed), nil
+	case uint8:
+		return int64(typed), nil
+	case uint16:
+		return int64(typed), nil
+	case uint32:
+		return int64(typed), nil
+	case uint64:
+		return int64(typed), nil
+	case bool:
+		if typed {
+			return 1, nil
+		}
+		return 0, nil
+	case float32:
+		return int64(typed), nil
+	case float64:
+		return int64(typed), nil
+	case string:
+		return strconv.ParseInt(strings.TrimSpace(typed), 10, 64)
+	case []byte:
+		return strconv.ParseInt(strings.TrimSpace(string(typed)), 10, 64)
+	default:
+		return 0, fmt.Errorf("unsupported numeric value %T", value)
+	}
+}
+
+// RowBool 读取布尔列：先按整数解析（非 0 即 true）；失败时按文本解析，接受
+// "", "0", "false", "no" 与 "1", "true", "yes"（大小写不敏感）。
+func RowBool(row Row, key string) (bool, error) {
+	value, err := RowInt64(row, key)
+	if err == nil {
+		return value != 0, nil
+	}
+
+	switch strings.ToLower(strings.TrimSpace(RowString(row, key))) {
+	case "", "0", "false", "no":
+		return false, nil
+	case "1", "true", "yes":
+		return true, nil
+	default:
+		return false, err
+	}
+}
+
+// ParseTimestamp 解析数据库时间文本，依次尝试 TimestampLayout、RFC3339Nano 与
+// "2006-01-02 15:04:05"。空串或无法解析时返回零值，成功结果统一为 UTC。
+func ParseTimestamp(value string) time.Time {
+	value = strings.TrimSpace(value)
+	if value == "" {
+		return time.Time{}
+	}
+
+	for _, layout := range []string{
+		TimestampLayout,
+		time.RFC3339Nano,
+		"2006-01-02 15:04:05",
+	} {
+		if parsed, err := time.Parse(layout, value); err == nil {
+			return parsed.UTC()
+		}
+	}
+
+	return time.Time{}
+}
 
 type Result struct {
 	Columns         []string

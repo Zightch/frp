@@ -5,18 +5,6 @@ import (
 	"github.com/zightch/frp/frps/internal/system"
 )
 
-type ClaimOwner struct {
-	GroupID   int64
-	SessionID uint64
-	Epoch     uint64
-	TunnelID  uint32
-}
-
-type Conflict struct {
-	Key   session.BindingKey
-	Owner ClaimOwner
-}
-
 func ExpandBindings(effectiveIP string, tunnels []session.DesiredTunnelRuntime) []session.BindingKey {
 	keys := make([]session.BindingKey, 0, len(tunnels))
 	listenIPs := system.ExpandListenIPs(effectiveIP)

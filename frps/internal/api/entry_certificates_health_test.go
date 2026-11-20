@@ -85,8 +85,8 @@ func insertExpiredEntryCertificateAsset(t *testing.T, store *storage.SQL, name s
 		crtPEM,
 		hex.EncodeToString(sum[:]),
 		keyPEM,
-		now.Format(schemaTimestampLayout),
-		now.Format(schemaTimestampLayout),
+		now.Format(storage.TimestampLayout),
+		now.Format(storage.TimestampLayout),
 	)
 	if err != nil {
 		t.Fatalf("insert expired certificate asset: %v", err)

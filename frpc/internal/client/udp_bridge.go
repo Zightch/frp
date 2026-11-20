@@ -12,8 +12,6 @@ import (
 
 type localUDPSession struct {
 	conn      *net.UDPConn
-	target    string
-	open      protocol.UDPOpen
 	closeOnce sync.Once
 }
 
@@ -30,11 +28,10 @@ func (c *Client) handleUDPOpen(conn net.Conn, state *sessionState, frame protoco
 		return err
 	}
 
-	target, err := state.localUDPTarget(open)
+	tunnel, target, err := state.localUDPTarget(open)
 	if err != nil {
 		return c.sendUDPClose(conn, state, frame.StreamID, protocol.CloseReasonProtocolError, err.Error())
 	}
-	tunnel, _ := state.tunnelByID(open.TunnelID)
 
 	localAddr, err := net.ResolveUDPAddr("udp", target)
 	if err != nil {
@@ -50,9 +47,7 @@ func (c *Client) handleUDPOpen(conn net.Conn, state *sessionState, frame protoco
 	c.clearBackendDialFailure(tunnel, target)
 
 	udpSession := &localUDPSession{
-		conn:   localConn,
-		target: target,
-		open:   open,
+		conn: localConn,
 	}
 	if !state.addUDPSession(frame.StreamID, udpSession) {
 		udpSession.close()
@@ -164,7 +159,7 @@ func (s *sessionState) closeUDPSession(sessionID uint32) bool {
 	return ok
 }
 
-func (s *sessionState) closeAllUDPSessions() int {
+func (s *sessionState) closeAllUDPSessions() {
 	s.udpMu.Lock()
 	sessions := make([]*localUDPSession, 0, len(s.udpSessions))
 	for sessionID := range s.udpSessions {
@@ -177,7 +172,6 @@ func (s *sessionState) closeAllUDPSessions() int {
 	for _, udpSession := range sessions {
 		udpSession.close()
 	}
-	return len(sessions)
 }
 
 func (c *Client) copyLocalUDPToServer(conn net.Conn, state *sessionState, sessionID uint32, udpSession *localUDPSession) {

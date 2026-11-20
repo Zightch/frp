@@ -191,21 +191,21 @@ WHERE t.id = ?
 	}
 
 	item := bindingTunnel{
-		GroupName:  rowString(row, "group_name"),
-		Name:       rowString(row, "name"),
-		Protocol:   rowString(row, "protocol"),
-		RemoteType: rowString(row, "remote_type"),
+		GroupName:  storage.RowString(row, "group_name"),
+		Name:       storage.RowString(row, "name"),
+		Protocol:   storage.RowString(row, "protocol"),
+		RemoteType: storage.RowString(row, "remote_type"),
 	}
-	if item.ID, err = rowInt64(row, "id"); err != nil {
+	if item.ID, err = storage.RowInt64(row, "id"); err != nil {
 		return bindingTunnel{}, fmt.Errorf("decode tunnel id: %w", err)
 	}
-	if item.GroupID, err = rowInt64(row, "group_id"); err != nil {
+	if item.GroupID, err = storage.RowInt64(row, "group_id"); err != nil {
 		return bindingTunnel{}, fmt.Errorf("decode tunnel group id: %w", err)
 	}
-	if item.RemoteStart, err = rowInt64(row, "remote_start"); err != nil {
+	if item.RemoteStart, err = storage.RowInt64(row, "remote_start"); err != nil {
 		return bindingTunnel{}, fmt.Errorf("decode tunnel remote_start: %w", err)
 	}
-	if item.RemoteEnd, err = rowInt64(row, "remote_end"); err != nil {
+	if item.RemoteEnd, err = storage.RowInt64(row, "remote_end"); err != nil {
 		return bindingTunnel{}, fmt.Errorf("decode tunnel remote_end: %w", err)
 	}
 	return item, nil
@@ -236,7 +236,7 @@ func loadBoundPolicyID(ctx context.Context, conn storage.Conn, tunnelID int64) (
 		return 0, fmt.Errorf("load existing rate policy binding: %w", err)
 	}
 
-	boundPolicyID, err := rowInt64(row, "rate_policy_id")
+	boundPolicyID, err := storage.RowInt64(row, "rate_policy_id")
 	if err != nil {
 		return 0, fmt.Errorf("decode existing bound rate policy id: %w", err)
 	}

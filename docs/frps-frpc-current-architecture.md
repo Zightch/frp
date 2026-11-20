@@ -1,10 +1,10 @@
 # frps / frpc 当前代码架构图
 
-本文根据当前代码实现绘制，不包含尚未实现的设计目标。代码现状以 `2026-11-14` 的工作区为准。
+本文描述当前代码实现，不包含尚未实现的设计目标。
 
 ## 1. 总体运行拓扑
 
-当前已完整跑通的主链路是：
+当前主链路是：
 
 ```text
 Python 外网客户端 <-> frps <-> frpc <-> Python 内网主机
@@ -59,8 +59,7 @@ flowchart TB
     App --> Network[internal/system NetworkSnapshotService]
 
     App --> API[internal/api Server]
-    App --> ControlFacade[internal/control facade]
-    ControlFacade --> Control[internal/control/wiring Server]
+    App --> Control[internal/control/wiring Server]
 
     API --> WebUI[configured webui.dist_dir static assets]
     API --> GroupConfig[internal/api/groupconfig]
@@ -104,7 +103,7 @@ flowchart TB
 - `internal/app`：按顺序初始化认证管理器、数据库、超时设置、证书资产运行时、本机网络快照，再并发启动管理面、控制面和证书校验刷新循环。
 - `internal/dbschema`：同时提供 SQLite / MySQL 建表语句和严格的表结构校验；启动时只校验当前代码依赖的业务表，额外残留表不参与业务关系，不做 schema 迁移兼容。
 - `internal/api`：根包只保留认证、健康检查、系统信息、WebUI 静态托管和子路由装配；业务按 `groupconfig`、`ratepolicy`、`certassets`、`settings`、`diagnostics` 分包。
-- `internal/control`：根包只保留 app/api 稳定 facade；实际业务由 `wiring` 拼装 `protocol`、`session`、`runtime`、`domain/runtime`、`repo` 和 `bind` 子包。`ConcreteSessionState` 是单 session 控制状态、desired/applied/pending 配置、listener、TCP stream、UDP session 和恢复模式的状态所有者；`session/supervisor` 只负责 group slot、agent 生命周期和事件分发。
+- `internal/control`：`internal/app` 直接 import `internal/control/wiring`；`wiring` 拼装 `protocol`、`session`、`runtime`、`domain/runtime`、`repo` 和 `bind` 子包。`ConcreteSessionState` 是单 session 控制状态、desired/applied/pending 配置、listener、TCP stream、UDP session 和恢复模式的状态所有者；`session/supervisor` 只负责 group slot、agent 生命周期和事件分发。
 - `internal/control/runtime`：负责监听器启动、失败重试、巡检恢复和数据面 serve；`TunnelRetryTracker` 按隧道做指数退避。
 - `internal/settings`：`entrycerts` 管理全局入口证书绑定（WebUI HTTPS、控制端口 TLS），`timeouts` 管理可持久化的超时设置和变更历史。
 - `internal/certassets` + `internal/tlscerts`：证书资产生命周期与按 SNI / usage 的证书选择规则。
@@ -113,7 +112,7 @@ flowchart TB
 - `pkg/tap`：连接旁路 sink 和 pcap 序列化；链路类型 `101`，IPv4 / IPv6 与 TCP / UDP 头由连接两端地址合成。
 - `internal/storage`：包装已打开的 `*sql.DB` / `*sql.Tx`，提供统一查询、执行、事务接口。
 - `pkg/protocol`：定义业务帧、消息类型、错误码、隧道结构和编解码，并承接跨端共享纯规则 `ComputeAuthProof`（HMAC-SHA512）。
-- `pkg/streamflow`：提供单流单方向的接收缓冲和暂停闸门，供两端 work connection mux 共用。
+- `pkg/streamflow`：提供单流单方向的接收缓冲和暂停控制，供两端 work connection mux 共用。
 - `pkg/transport`：只负责帧定界，定义 4 字节长度前缀的读长度、读帧体、写帧、超时和最大帧限制；不认识业务头。
 - `pkg/framebuf`：按业务 body 档位池化读取业务帧（`64 B` 到 `64 KiB` 九档，实际缓冲为档位加 `protocol.HeaderLen`），供两端 work connection mux 共用；传输层与业务格式的分界在这一层。
 - `pkg/ratepolicy`：令牌桶实现，供 `frps` 数据面执行限速。
@@ -124,12 +123,12 @@ flowchart TB
 
 ```mermaid
 flowchart TB
-    Main[cmd/frpc/main.go] --> Flags[--server / --key / --tls / --version]
+    Main[cmd/frpc/main.go] --> Flags[--server / --key / --tls / --debug / --version]
     Main --> Config[internal/config Config.Validate]
     Config --> Key[ParseKey client_id + client_secret]
     Main --> Client[internal/client Client.Run]
 
-    Client --> Reconnect[runOnce retry with exponential backoff]
+    Client --> Reconnect[runOnce retry with fixed 5s timer]
     Reconnect --> Dial[dial frps control server]
     Dial --> Login[transport hello / optional TLS / auth]
     Login --> Session[runSession]
@@ -160,13 +159,13 @@ flowchart TB
 
 主要职责：
 
-- `cmd/frpc/main.go`：接收 `--server`、`--key`、`--tls` 和 `--version`，日志级别通过 `FRPC_LOG_LEVEL` 控制。
+- `cmd/frpc/main.go`：接收 `--server`、`--key`、`--tls`、`--debug`、`--version`，日志级别也可通过 `FRPC_LOG_LEVEL` 控制，`--debug` 优先。
 - `internal/config`：校验 server 地址，按固定长度解析 `key` 为 `client_id` 和 `client_secret`。
 - `internal/client.Client`：连接 `frps`、登录、失败后固定 `5s` 重试（一次性定时器，不退避），启动读循环和心跳循环；`ObserveState()` 返回 `pkg/observe` 观测态。
 - `sessionState`：保存配置快照、活跃本地 TCP / UDP 运行态、心跳间隔、已确认配置版本、恢复模式和写锁。
 - `targets.go`：统一 tunnel 查找、本地 target 解析和 range 端口换算。
 - `work_conn.go` / `work_pool.go` / `tcp_work_pool.go`：承接 `tcp work connection` 的建连、注册和池化。
-- `work_conn_mux.go` / `tcp_work_runtime.go` / `tcp_bridge.go`：承接连接级读分发、`stream.open` 建链、按 `streamId` 的每流缓冲与 `stream.pause` / `stream.resume` 停走。
+- `work_conn_mux.go` / `stream_registry.go`：`work_conn_mux.go` 承接连接级读分发、`stream.open` 建链、按 `streamId` 的每流缓冲与 `stream.pause` / `stream.resume` 停走，以及 `closeTCPWrite`；`stream_registry.go` 承接本地 TCP stream 注册、本地拨号和整段写入。
 - `udp_bridge.go`：承接 UDP session 的本地桥接逻辑。
 - `runtime_info.go`：提供主机名、OS、架构等登录期运行时信息。
 
@@ -179,32 +178,17 @@ sequenceDiagram
     participant R as SQLRepository
     participant D as Database
 
-    opt 控制端口启用全局 TLS（frpc_tls 入口证书）
-        C->>S: TLS handshake
-    end
-    C->>S: transport.client_hello(client_id)
-    C->>S: auth.begin(client_id, client metadata)
-    S->>C: auth.challenge(salt, token)   # 无条件下发，不查数据库
-    C->>C: client_secret_hash = sha256(client_secret)
-    C->>C: proof = HMAC-SHA512(client_secret_hash, salt)
-    C->>S: auth.finish(token, proof)
-    S->>S: verify token
+    C->>S: 登录握手
+    Note over C,S: 消息序列与 1110/1107 语义见 protocol.md §6.6 / §11.3
     S->>R: LoadGroupRuntimeByClientID(client_id)
-    R->>D: SELECT proxy_groups
-    R->>D: SELECT tunnels
-    S->>S: verify proof; 失败则随机延迟后返回 1110
-    S->>S: ClaimAuthenticatedGroupSlot(group_id, session_id, client_id)
-    alt slot available or same client_id reconnect
-        S->>S: replace stale session when client_id matches
+    R->>D: SELECT proxy_groups / tunnels
+    S->>S: 校验 proof
+    S->>S: ClaimAuthenticatedGroupSlot(group_id, session_id, remote_endpoint)
+    alt 槽位可用
         S->>S: AttachSession(desired runtime)
-        S->>C: server.hello(session_id, heartbeat interval, tcp work config)
-        S->>C: config.push(config_version, tunnels)
-        C->>C: replace runtime snapshot
-        C->>S: config.ack(config_version)
-        C->>S: prewarm tcp work pool
-        S->>S: ensureTunnelListeners
-    else occupied by another client_id
-        S->>C: error(1107, retryable=false, current online frpc ip:port)
+        S->>C: 登录成功并下发配置
+    else 槽位被占用
+        Note over S,C: 返回 1107，不区分 client_id
     end
 ```
 
@@ -214,7 +198,7 @@ sequenceDiagram
 - `transport.client_hello` 必须在 `auth.begin` 前到达；服务端只记录 `client_id`，此阶段不查分组、不升级 TLS。
 - challenge 阶段不查数据库；token 无效、分组不存在和 proof 错误统一返回 `1110 auth_failed`，并在 `auth_fail_delay_min_ms .. auth_fail_delay_max_ms` 间随机延迟。
 - 控制端口 TLS 由全局 `frpc_tls` 入口证书决定，握手发生在首帧之前；`frpc --tls` 与服务端状态不一致时在传输层直接失败。
-- `frps` 内存中的 `groupSlots` 固定表示每个 `proxy_group` 只有一个已登录客户端槽位；槽位被占用时第二条登录一律收到 `1107 auth_client_limit_reached`，相同 `client_id` 也不例外。
+- `frps` 内存中的 `groupSlots` 固定表示每个 `proxy_group` 只有一个已登录客户端槽位。
 - `ClaimAuthenticatedGroupSlot` 先于 `AttachSession`，`AttachSession` 只接受已持有槽位的 session；旧会话退出时 `ReleaseGroupSlot` 释放槽位，之后重连才能登录。
 - 该拒绝错误当前会尽量携带当前在线 `frpc` 的 `ip:port`，便于直接定位占用者。
 - 槽位判定只发生在 proof 校验通过之后：key 错误一律按 `1110 auth_failed` 拒绝，不会进入槽位检查，因此也无法用错误 key 探测某个分组是否在线。
@@ -261,18 +245,18 @@ sequenceDiagram
 当前实际数据面边界：
 
 - `frps` 会为 `enabled` 的 TCP 单端口 / range 隧道，以及 `enabled` 的 UDP 单端口 / range 隧道启动公网 listener；`config.ack` 之后才启动。
-- listener 绑定失败直接记录真实 bind 错误，隧道状态只保留 `启用 / 禁用 / 异常`；异常原因会带上占用端口的进程名和 PID，同 PID 标注“本进程”。
+- listener 绑定失败直接记录实际 bind 错误，隧道状态只保留 `启用 / 禁用 / 异常`；异常原因会带上占用端口的进程名和 PID，同 PID 标注“本进程”。
 - 巡检 `runtime_scan_poll` 到达时对未监听隧道重新绑定；`TunnelRetryTracker` 以 `runtime_scan_poll` 为基准做指数退避，上限 1 分钟；配置版本变化立即重置退避。
 - `frps` 当前不会再把 TCP 业务字节写回 `control connection`；`control connection` 上只剩 `config.push/config.ack`、heartbeat、UDP 和少量错误帧。
 - `frps` 为每个在线 session 维护 `tcp work connection` 连接集合；公网 TCP accept 先选一条活跃流最少的连接，拿不到就直接关闭该公网连接，不保留悬挂 stream。单连接并发流不设上限。
-- 每条流在两个方向各有一个接收缓冲；达到 `512 KiB` 高水位时发 `stream.pause`，排水到 `256 KiB` 低水位时发 `stream.resume`；暂停超过 `5 分钟` 按中止语义关闭该流。
+- 每条流在两个方向各有一个接收缓冲，高 / 低水位触发 `stream.pause` / `stream.resume`，暂停超时后按中止语义关闭该流；语义见 protocol.md §9.8。
 - 单端口 TCP / UDP 隧道在 `frps` 数据面执行限速策略，`frpc` 不执行限速，`config.push` 不下发限速字段。
 - `frps` 在中继路径上按方向累加连接字节数：TCP 两个方向各一个计数器，UDP 按数据报 payload 长度累加；计数只用于管理面展示，不参与转发判定。
 - 诊断面按 1 秒读取一次运行时连接快照，用相邻两次计数差计算每条连接、每条隧道和每个分组的吞吐。
 - 抓包只在 `frps` 进程内完成：中继读取到的 payload 复制给挂在该连接上的 sink，由 `pkg/tap` 序列化成 pcap 后经 gzip 写入 `capture.dir`；不引入抓包库，也不调用 `tcpdump`。
 - `frps` 能把公网 UDP datagram 按 `tunnelId + remotePort + 公网客户端地址` 绑定到 `sessionId`，并向 `frpc` 顺序发送 `udp.open` / `udp.data`，同时接收 `udp.data` 回写公网客户端。
 - `frps` 是 UDP session 生命周期的唯一裁决方；按 `udp_idle_ms` 和 `udp_idle_sweep_ms` 清理空闲会话并下发 `udp.close`。
-- TCP / UDP range 都按 `offset = remotePort - remoteStart` 计算目标本地端口。
+- `frps` 在运行态可以把一个 range tunnel 展开为多个实际公网 listener，协议里仍只使用同一个 `tunnelId` 并携带实际命中的 `remotePort`；TCP / UDP range 偏移语义见 protocol.md §8.4。
 
 ## 6. 数据库模型关系
 
@@ -283,138 +267,9 @@ erDiagram
     rate_policies ||--o{ rate_policy_bindings : applies
     certificate_assets ||--o{ certificate_asset_relations : parent_of
     certificate_assets ||--o{ certificate_asset_usages : bound_as
-
-    proxy_groups {
-        integer id
-        text name
-        text client_id
-        text client_secret_hash
-        text effective_ip
-        integer enabled
-        text created_at
-        text updated_at
-    }
-
-    tunnels {
-        integer id
-        integer group_id
-        text name
-        text protocol
-        text remote_type
-        integer remote_start
-        integer remote_end
-        text local_host
-        integer local_start
-        integer local_end
-        integer enabled
-        text created_at
-        text updated_at
-    }
-
-    rate_policies {
-        integer id
-        text name
-        text mode
-        integer downlink_bps
-        integer uplink_bps
-        text created_at
-        text updated_at
-    }
-
-    rate_policy_bindings {
-        integer id
-        integer rate_policy_id
-        integer tunnel_id
-        text created_at
-        text updated_at
-    }
-
-    certificate_assets {
-        integer id
-        text name
-        text remark
-        text source
-        text asset_type
-        text format_type
-        text crt
-        text crt_hash
-        text key
-        text created_at
-        text updated_at
-    }
-
-    certificate_asset_relations {
-        integer id
-        integer child_asset_id
-        integer parent_asset_id
-        text relation_type
-        text created_at
-        text updated_at
-    }
-
-    certificate_asset_usages {
-        integer id
-        text usage_type
-        integer asset_id
-        text created_at
-        text updated_at
-    }
-
-    timeout_settings {
-        integer id
-        integer control_read_ms
-        integer control_write_ms
-        integer control_challenge_ttl_ms
-        integer heartbeat_interval_ms
-        integer tcp_work_acquire_wait_ms
-        integer udp_idle_ms
-        integer udp_idle_sweep_ms
-        integer runtime_scan_poll_ms
-        integer network_snapshot_poll_ms
-        integer cert_validate_interval_ms
-        integer management_reload_ms
-        integer shutdown_ms
-        integer http_read_header_ms
-        integer auth_fail_delay_min_ms
-        integer auth_fail_delay_max_ms
-    }
-
-    timeout_settings_history {
-        integer id
-        integer version
-        text before_json
-        text created_at
-    }
-
-    capture_records {
-        integer id
-        integer group_id
-        text group_name
-        integer tunnel_id
-        text tunnel_name
-        text protocol
-        text connection_kind
-        integer connection_id
-        text client_addr
-        text format
-        text status
-        text file_name
-        integer packet_count
-        integer byte_count
-        text error
-        text started_at
-        text stopped_at
-    }
 ```
 
-说明：
-
-- 关系图表达的是当前代码中的逻辑关联，schema 中未声明外键约束。
-- `proxy_groups`、`tunnels`、`rate_policies`、`rate_policy_bindings`、`certificate_assets`、`certificate_asset_relations`、`certificate_asset_usages`、`timeout_settings`、`timeout_settings_history`、`capture_records` 是当前正式 schema 的全部业务表。
-- 证书资产通过 `certificate_asset_usages` 绑定到全局入口用途（`webui_https`、`frpc_tls`），通过 `certificate_asset_relations` 表达签发链。
-- `capture_records` 只保存抓包任务元数据；抓包文件写在 `capture.dir`，删除记录时连带删除文件。
-- 启动时只校验这些表的列 / 类型 / 可空性 / 主键 / 索引签名；任何不一致直接拒绝启动，不做迁移兼容。
-- `frps/data/config.json` 等配置文件与 HTTP / 控制面报文只使用已声明字段，未知字段忽略；已知字段类型不符仍然拒绝。
+表关系图如上，字段定义见 [数据模型](frps/technical/data-model.md)。关系图表达当前代码中的逻辑关联，schema 中未声明外键约束。启动时只校验当前 schema 的列 / 类型 / 可空性 / 主键 / 索引签名；任何不一致直接拒绝启动，不做迁移兼容。
 
 ## 7. 源码依据
 
@@ -428,7 +283,6 @@ erDiagram
 - `frps/internal/api/settings/{entry_certificates,timeouts}.go`
 - `frps/internal/api/diagnostics/`
 - `frps/internal/diagnostics/`
-- `frps/internal/control/facade.go`
 - `frps/internal/control/wiring/{server,auth,refresh,runtime_executor,data_plane_adapter,diagnostics}.go`
 - `frps/internal/control/protocol/`
 - `frps/internal/control/session/`
@@ -457,5 +311,5 @@ erDiagram
 - `frpc/cmd/frpc/main.go`
 - `frpc/internal/config/config.go`
 - `frpc/internal/client/{client,login,session,targets}.go`
-- `frpc/internal/client/{tcp_bridge,udp_bridge,work_conn_mux}.go`
+- `frpc/internal/client/{stream_registry,udp_bridge,work_conn_mux,work_conn,work_pool,tcp_work_pool}.go`
 - `frpc/internal/client/{reconnect,config_push_validation,remote_error}.go`

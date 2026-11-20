@@ -51,14 +51,6 @@ func (s *Service) DownloadOptions(ctx context.Context, id int64) (DownloadOption
 	return buildDownloadOptionsFromAssets(assets, id)
 }
 
-func buildDownloadOptions(prepared []PreparedAsset, id int64) (DownloadOptions, error) {
-	assets := make([]Asset, 0, len(prepared))
-	for _, item := range prepared {
-		assets = append(assets, item.Asset)
-	}
-	return buildDownloadOptionsFromAssets(assets, id)
-}
-
 func buildDownloadOptionsFromAssets(assets []Asset, id int64) (DownloadOptions, error) {
 	target, ok := findAssetByID(assets, id)
 	if !ok {

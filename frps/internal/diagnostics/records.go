@@ -3,7 +3,6 @@ package diagnostics
 import (
 	"context"
 	"fmt"
-	"strconv"
 	"strings"
 	"time"
 
@@ -17,7 +16,6 @@ const (
 	CaptureStatusFailed      = "failed"
 
 	captureFormatPcap = "pcap"
-	schemaTimestamp   = "2006-01-02 15:04:05.000000"
 )
 
 func insertCaptureRecord(ctx context.Context, store *storage.SQL, record CaptureRecord) (int64, error) {
@@ -94,7 +92,7 @@ WHERE status = ?
 `,
 		CaptureStatusInterrupted,
 		"frps restarted before the capture stopped",
-		now.UTC().Format(schemaTimestamp),
+		now.UTC().Format(storage.TimestampLayout),
 		CaptureStatusActive,
 	); err != nil {
 		return fmt.Errorf("mark interrupted captures: %w", err)
@@ -156,10 +154,10 @@ func deleteCaptureRecord(ctx context.Context, store *storage.SQL, id int64) erro
 func decodeCaptureRecord(row storage.Row) (CaptureRecord, error) {
 	var record CaptureRecord
 	var err error
-	if record.ID, err = rowInt64(row, "id"); err != nil {
+	if record.ID, err = storage.RowInt64(row, "id"); err != nil {
 		return record, fmt.Errorf("capture id: %w", err)
 	}
-	if record.GroupID, err = rowInt64(row, "group_id"); err != nil {
+	if record.GroupID, err = storage.RowInt64(row, "group_id"); err != nil {
 		return record, fmt.Errorf("capture group_id: %w", err)
 	}
 	if record.TunnelID, err = rowUint32(row, "tunnel_id"); err != nil {
@@ -168,22 +166,22 @@ func decodeCaptureRecord(row storage.Row) (CaptureRecord, error) {
 	if record.ConnectionID, err = rowUint32(row, "connection_id"); err != nil {
 		return record, fmt.Errorf("capture connection_id: %w", err)
 	}
-	if record.PacketCount, err = rowInt64(row, "packet_count"); err != nil {
+	if record.PacketCount, err = storage.RowInt64(row, "packet_count"); err != nil {
 		return record, fmt.Errorf("capture packet_count: %w", err)
 	}
-	if record.ByteCount, err = rowInt64(row, "byte_count"); err != nil {
+	if record.ByteCount, err = storage.RowInt64(row, "byte_count"); err != nil {
 		return record, fmt.Errorf("capture byte_count: %w", err)
 	}
 
-	record.GroupName = rowString(row, "group_name")
-	record.TunnelName = rowString(row, "tunnel_name")
-	record.Protocol = rowString(row, "protocol")
-	record.ConnectionKind = rowString(row, "connection_kind")
-	record.ClientAddr = rowString(row, "client_addr")
-	record.Format = rowString(row, "format")
-	record.Status = rowString(row, "status")
-	record.FileName = rowString(row, "file_name")
-	record.Error = rowString(row, "error")
+	record.GroupName = storage.RowString(row, "group_name")
+	record.TunnelName = storage.RowString(row, "tunnel_name")
+	record.Protocol = storage.RowString(row, "protocol")
+	record.ConnectionKind = storage.RowString(row, "connection_kind")
+	record.ClientAddr = storage.RowString(row, "client_addr")
+	record.Format = storage.RowString(row, "format")
+	record.Status = storage.RowString(row, "status")
+	record.FileName = storage.RowString(row, "file_name")
+	record.Error = storage.RowString(row, "error")
 	record.StartedAtMs = rowMillis(row, "started_at")
 	record.StoppedAtMs = rowMillis(row, "stopped_at")
 	return record, nil
@@ -193,7 +191,7 @@ func formatTimestamp(ms uint64) string {
 	if ms == 0 {
 		return ""
 	}
-	return time.UnixMilli(int64(ms)).UTC().Format(schemaTimestamp)
+	return time.UnixMilli(int64(ms)).UTC().Format(storage.TimestampLayout)
 }
 
 func nullableTimestamp(ms uint64) any {
@@ -228,7 +226,7 @@ func parseMillis(value string) uint64 {
 	if value == "" {
 		return 0
 	}
-	for _, layout := range []string{schemaTimestamp, time.RFC3339Nano, "2006-01-02 15:04:05"} {
+	for _, layout := range []string{storage.TimestampLayout, time.RFC3339Nano, "2006-01-02 15:04:05"} {
 		if parsed, err := time.Parse(layout, value); err == nil {
 			return uint64(parsed.UTC().UnixMilli())
 		}
@@ -236,55 +234,8 @@ func parseMillis(value string) uint64 {
 	return 0
 }
 
-func rowString(row storage.Row, key string) string {
-	value, ok := row[key]
-	if !ok || value == nil {
-		return ""
-	}
-	switch typed := value.(type) {
-	case string:
-		return typed
-	case []byte:
-		return string(typed)
-	case time.Time:
-		return typed.UTC().Format(schemaTimestamp)
-	default:
-		return fmt.Sprint(typed)
-	}
-}
-
-func rowInt64(row storage.Row, key string) (int64, error) {
-	value, ok := row[key]
-	if !ok || value == nil {
-		return 0, nil
-	}
-	switch typed := value.(type) {
-	case int:
-		return int64(typed), nil
-	case int32:
-		return int64(typed), nil
-	case int64:
-		return typed, nil
-	case uint32:
-		return int64(typed), nil
-	case uint64:
-		return int64(typed), nil
-	case bool:
-		if typed {
-			return 1, nil
-		}
-		return 0, nil
-	case string:
-		return strconv.ParseInt(strings.TrimSpace(typed), 10, 64)
-	case []byte:
-		return strconv.ParseInt(strings.TrimSpace(string(typed)), 10, 64)
-	default:
-		return 0, fmt.Errorf("unsupported numeric value %T", value)
-	}
-}
-
 func rowUint32(row storage.Row, key string) (uint32, error) {
-	value, err := rowInt64(row, key)
+	value, err := storage.RowInt64(row, key)
 	if err != nil {
 		return 0, err
 	}

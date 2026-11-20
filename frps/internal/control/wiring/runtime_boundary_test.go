@@ -8,6 +8,7 @@ import (
 	"testing"
 	"time"
 
+	controlrepo "github.com/zightch/frp/frps/internal/control/repo"
 	controlruntime "github.com/zightch/frp/frps/internal/control/runtime"
 	controlobserve "github.com/zightch/frp/frps/internal/control/runtime/observe"
 	controlsession "github.com/zightch/frp/frps/internal/control/session"
@@ -44,13 +45,13 @@ func TestSupervisorSnapshotBuildsSessionAndActiveRuntimeGroups(t *testing.T) {
 	}
 	defer controlruntime.CloseStartedTunnelListeners([]net.Listener{listener}, nil)
 
-	group := GroupRuntime{
+	group := controlrepo.GroupRuntime{
 		ID:          1,
 		Name:        "group-a",
 		Enabled:     true,
 		EffectiveIP: "127.0.0.1",
 	}
-	snapshot := ConfigSnapshot{
+	snapshot := controlrepo.ConfigSnapshot{
 		Version: 3,
 		Tunnels: []protocol.TunnelEntry{
 			{
@@ -118,14 +119,14 @@ func TestSupervisorSnapshotBuildsSessionAndActiveRuntimeGroups(t *testing.T) {
 		t.Fatalf("unexpected attached listener port: %#v", supervisorSnapshot.sessions[0].Runtime.AttachedListeners)
 	}
 
-	activeGroups := controlruntime.SupervisorActiveRuntimeGroups(supervisor, nil)
+	activeGroups := supervisor.ActiveRuntimeGroups(nil)
 	if len(activeGroups) != 1 {
 		t.Fatalf("expected one active runtime group, got %#v", activeGroups)
 	}
 	if activeGroups[0].Group.ID != group.ID || len(activeGroups[0].Snapshot.Tunnels) != 1 || activeGroups[0].Snapshot.Tunnels[0].TunnelID != 7 {
 		t.Fatalf("unexpected active runtime group snapshot: %#v", activeGroups)
 	}
-	if groups := controlruntime.SupervisorActiveRuntimeGroups(supervisor, session); len(groups) != 0 {
+	if groups := supervisor.ActiveRuntimeGroups(session); len(groups) != 0 {
 		t.Fatalf("expected excluded session to be absent from runtime groups, got %#v", groups)
 	}
 }
@@ -139,13 +140,13 @@ func TestRuntimeSnapshotIndexBuildsSessionTunnelAndConnectionTargets(t *testing.
 
 	activePort := uint16(listener.Addr().(*net.TCPAddr).Port)
 	missingPort := activePort + 1
-	group := GroupRuntime{
+	group := controlrepo.GroupRuntime{
 		ID:          1,
 		Name:        "group-a",
 		Enabled:     true,
 		EffectiveIP: "127.0.0.1",
 	}
-	snapshot := ConfigSnapshot{
+	snapshot := controlrepo.ConfigSnapshot{
 		Version: 3,
 		Tunnels: []protocol.TunnelEntry{
 			{
@@ -248,7 +249,7 @@ func TestRuntimeSnapshotIndexBuildsSessionTunnelAndConnectionTargets(t *testing.
 	}
 
 	targetTunnels := viewIndex.SelectTunnels(
-		[]GroupRuntime{group},
+		[]controlrepo.GroupRuntime{group},
 		map[int64]string{8: "bind failed"},
 		controlobserve.TunnelStatus,
 		controlobserve.RuntimeIssueKind,
@@ -290,13 +291,13 @@ func TestRuntimeSnapshotIndexBuildsSessionTunnelAndConnectionTargets(t *testing.
 }
 
 func TestRuntimeSnapshotBuildsProjectionFromSessionState(t *testing.T) {
-	group := GroupRuntime{
+	group := controlrepo.GroupRuntime{
 		ID:          1,
 		Name:        "group-a",
 		Enabled:     true,
 		EffectiveIP: "127.0.0.1",
 	}
-	snapshot := ConfigSnapshot{Version: 1}
+	snapshot := controlrepo.ConfigSnapshot{Version: 1}
 	group.Snapshot = snapshot
 
 	state := controlsession.NewState(group.ID, 11)
@@ -312,7 +313,7 @@ func TestRuntimeSnapshotBuildsProjectionFromSessionState(t *testing.T) {
 		SessionID: 11,
 		Config: controlruntime.ObservedConfigState{
 			State: state,
-			Group: GroupRuntime{
+			Group: controlrepo.GroupRuntime{
 				ID:          group.ID,
 				Name:        group.Name,
 				Enabled:     group.Enabled,
@@ -338,70 +339,6 @@ func TestRuntimeSnapshotBuildsProjectionFromSessionState(t *testing.T) {
 	}
 }
 
-func TestSessionConfigApplyTracksPendingAndAppliedRecoveryModes(t *testing.T) {
-	group := GroupRuntime{ID: 1, Name: "group-a"}
-	snapshot := ConfigSnapshot{Version: 1}
-	session := newSessionState(11, group, snapshot, 0)
-
-	initialState := controlsession.NewState(group.ID, session.ID)
-	group.Snapshot = snapshot
-	desired := controlruntime.DesiredRuntimeFromGroup(group)
-	initialState.Desired = &desired
-	initialState.Applied = &controlsession.AppliedRuntimeSnapshot{Snapshot: desired}
-	initialState.Conn = controlsession.ControlConnState{Attached: true, ConnID: "test-conn"}
-	initialState.Phase = controlsession.SessionPhaseOnline
-	initialState.RuntimePhase = controlsession.RuntimePhaseEmpty
-	session.SetControlState(initialState)
-
-	fullSnapshot := ConfigSnapshot{
-		Version: 2,
-		Tunnels: []protocol.TunnelEntry{
-			{TunnelID: 7, Protocol: protocol.ProtocolTCP, TunnelFlags: protocol.TunnelFlagEnabled},
-		},
-	}
-	pushOp, err := session.PrepareConfigPush(GroupRuntime{ID: 1, Name: "group-a"}, fullSnapshot)
-	if err != nil {
-		t.Fatalf("prepare config push: %v", err)
-	}
-	if pushOp.RequestID == 0 {
-		t.Fatal("expected non-zero request id")
-	}
-	if got := session.RecoveryModeValue(); got != testsupport.RecoveryModePendingFullConfig {
-		t.Fatalf("expected pending full-config recovery mode, got %s", got)
-	}
-
-	applied, err := session.AcceptConfigAck(pushOp.RequestID, fullSnapshot.Version)
-	if err != nil {
-		t.Fatalf("accept config ack: %v", err)
-	}
-	if applied.RecoveryMode != testsupport.RecoveryModeRunning {
-		t.Fatalf("expected running recovery mode after ack, got %s", applied.RecoveryMode)
-	}
-	if got := session.RecoveryModeValue(); got != testsupport.RecoveryModeRunning {
-		t.Fatalf("expected running recovery mode on session, got %s", got)
-	}
-
-	emptySnapshot := ConfigSnapshot{Version: 3}
-	emptyPush, err := session.PrepareConfigPush(GroupRuntime{ID: 1, Name: "group-a"}, emptySnapshot)
-	if err != nil {
-		t.Fatalf("prepare empty config push: %v", err)
-	}
-	if got := session.RecoveryModeValue(); got != testsupport.RecoveryModePendingEmptyConfig {
-		t.Fatalf("expected pending empty-config recovery mode, got %s", got)
-	}
-
-	emptyApplied, err := session.AcceptConfigAck(emptyPush.RequestID, emptySnapshot.Version)
-	if err != nil {
-		t.Fatalf("accept empty config ack: %v", err)
-	}
-	if emptyApplied.RecoveryMode != testsupport.RecoveryModeEmptyConfig {
-		t.Fatalf("expected empty-config recovery mode after ack, got %s", emptyApplied.RecoveryMode)
-	}
-	if got := session.RecoveryModeValue(); got != testsupport.RecoveryModeEmptyConfig {
-		t.Fatalf("expected empty-config recovery mode on session, got %s", got)
-	}
-}
-
 func TestServerPlanSessionRuntimeStartSeparatesActiveAndPendingTunnels(t *testing.T) {
 	activeListener, err := net.Listen("tcp", "127.0.0.1:0")
 	if err != nil {
@@ -412,8 +349,8 @@ func TestServerPlanSessionRuntimeStartSeparatesActiveAndPendingTunnels(t *testin
 	activePort := uint16(activeListener.Addr().(*net.TCPAddr).Port)
 	session := newSessionState(
 		11,
-		GroupRuntime{ID: 1, Name: "group-a", EffectiveIP: "127.0.0.1"},
-		ConfigSnapshot{
+		controlrepo.GroupRuntime{ID: 1, Name: "group-a", EffectiveIP: "127.0.0.1"},
+		controlrepo.ConfigSnapshot{
 			Version: 4,
 			Tunnels: []protocol.TunnelEntry{
 				{TunnelID: 6, Protocol: protocol.ProtocolTCP},
@@ -458,7 +395,7 @@ func TestSessionPreparePublicStreamOpenBuildsFrameAndTracksConnectionMetadata(t 
 	defer publicClient.Close()
 	defer publicServer.Close()
 
-	session := newSessionState(11, GroupRuntime{ID: 1, Name: "group-a"}, ConfigSnapshot{Version: 2}, 0)
+	session := newSessionState(11, controlrepo.GroupRuntime{ID: 1, Name: "group-a"}, controlrepo.ConfigSnapshot{Version: 2}, 0)
 	session.RuntimeMu.Lock()
 	session.Runtime.Listeners.Started = true
 	session.Runtime.Generation = 2
@@ -534,7 +471,7 @@ func TestSessionPreparePublicUDPDatagramForwardReusesSessionAndTracksConnectionM
 	}
 	defer listener.Close()
 
-	session := newSessionState(11, GroupRuntime{ID: 1, Name: "group-a"}, ConfigSnapshot{Version: 4}, 0)
+	session := newSessionState(11, controlrepo.GroupRuntime{ID: 1, Name: "group-a"}, controlrepo.ConfigSnapshot{Version: 4}, 0)
 	session.RuntimeMu.Lock()
 	session.Runtime.Listeners.Started = true
 	session.Runtime.Generation = 4

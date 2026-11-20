@@ -1,15 +1,14 @@
 <script setup lang="ts">
 import { computed, onMounted, ref } from 'vue'
-import { useRouter } from 'vue-router'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import {
-  authApi,
   timeoutSettingsApi,
   type TimeoutSettingsHistoryItem,
   type TimeoutSettingsKey,
   type TimeoutSettingsState,
   type TimeoutSettingsValues
 } from '@/api'
+import { useAuthGuard } from '@/composables/useAuthGuard'
 import { useMobile } from '@/composables/useMobile'
 
 defineOptions({
@@ -49,14 +48,11 @@ const fixedLabels: Record<string, string> = {
   auth_watch_poll_ms: 'auth.json 删除检测间隔'
 }
 
-const router = useRouter()
 const { isMobile } = useMobile()
+const { checking, authenticated, error, ensureAuthenticated } = useAuthGuard()
 
-const checking = ref(true)
-const authenticated = ref(false)
 const loading = ref(false)
 const saving = ref(false)
-const error = ref('')
 
 const state = ref<TimeoutSettingsState | null>(null)
 const form = ref<Record<TimeoutSettingsKey, number>>(emptyForm())
@@ -190,23 +186,9 @@ function validateForm(): string {
 }
 
 onMounted(async () => {
-  const authResult = await authApi.state()
-  checking.value = false
-
-  if (!authResult.data) {
-    error.value = '无法检查认证状态'
+  if (!(await ensureAuthenticated())) {
     return
   }
-  if (!authResult.data.initialized) {
-    router.replace({ name: 'Init' })
-    return
-  }
-  if (!authResult.data.authenticated) {
-    router.replace({ name: 'Login' })
-    return
-  }
-
-  authenticated.value = true
   await loadData()
 })
 

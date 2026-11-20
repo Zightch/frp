@@ -97,16 +97,6 @@ type BindingState struct {
 	LastError string
 }
 
-type UDPSessionState struct {
-	SessionID   uint32
-	TunnelID    uint32
-	Epoch       uint64
-	RemotePort  uint16
-	ClientAddr  string
-	Opened      bool
-	LastPayload int
-}
-
 type SessionState struct {
 	GroupID   int64
 	SessionID uint64
@@ -122,10 +112,8 @@ type SessionState struct {
 	Conn          ControlConnState
 	Epoch         uint64
 	NextRequestID uint32
-	NextStreamID  uint32
 
-	Bindings    map[BindingKey]BindingState
-	UDPSessions map[uint32]UDPSessionState
+	Bindings map[BindingKey]BindingState
 }
 
 func NewState(groupID int64, sessionID uint64) SessionState {
@@ -136,9 +124,7 @@ func NewState(groupID int64, sessionID uint64) SessionState {
 		RuntimePhase:  RuntimePhaseEmpty,
 		BlockReason:   BlockReasonNone,
 		NextRequestID: 1,
-		NextStreamID:  1,
 		Bindings:      make(map[BindingKey]BindingState),
-		UDPSessions:   make(map[uint32]UDPSessionState),
 	}
 }
 
@@ -164,10 +150,6 @@ func cloneState(state SessionState) SessionState {
 	next.Bindings = make(map[BindingKey]BindingState, len(state.Bindings))
 	for key, value := range state.Bindings {
 		next.Bindings[key] = value
-	}
-	next.UDPSessions = make(map[uint32]UDPSessionState, len(state.UDPSessions))
-	for key, value := range state.UDPSessions {
-		next.UDPSessions[key] = value
 	}
 
 	return next
@@ -208,15 +190,6 @@ func nextRequestID(state *SessionState) uint32 {
 	return requestID
 }
 
-func nextStreamID(state *SessionState) uint32 {
-	streamID := state.NextStreamID
-	state.NextStreamID++
-	if state.NextStreamID == 0 {
-		state.NextStreamID = 1
-	}
-	return streamID
-}
-
 func bindingKeys(bindings map[BindingKey]BindingState) []BindingKey {
 	keys := make([]BindingKey, 0, len(bindings))
 	for key := range bindings {
@@ -232,15 +205,6 @@ func desiredHasEnabledTunnels(snapshot DesiredRuntimeSnapshot) bool {
 		}
 	}
 	return false
-}
-
-func findUDPSession(state SessionState, tunnelID uint32, remotePort uint16, clientAddr string) (UDPSessionState, bool) {
-	for _, session := range state.UDPSessions {
-		if session.TunnelID == tunnelID && session.RemotePort == remotePort && session.ClientAddr == clientAddr {
-			return session, true
-		}
-	}
-	return UDPSessionState{}, false
 }
 
 func snapshotsEqual(left, right DesiredRuntimeSnapshot) bool {

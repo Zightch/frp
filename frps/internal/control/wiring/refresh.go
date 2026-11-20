@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 
+	controlrepo "github.com/zightch/frp/frps/internal/control/repo"
 	controlruntime "github.com/zightch/frp/frps/internal/control/runtime"
 )
 
@@ -33,30 +34,30 @@ func (s *Server) refreshGroupActiveSession(groupID int64) (*activeSession, bool)
 	return active, true
 }
 
-func (s *Server) loadLatestRefreshGroup(groupID int64, active *activeSession) (GroupRuntime, bool) {
+func (s *Server) loadLatestRefreshGroup(groupID int64, active *activeSession) (controlrepo.GroupRuntime, bool) {
 	ctx, cancel := context.WithTimeout(context.Background(), s.timeouts().ControlRead)
 	group, err := s.repo.LoadGroupRuntimeByID(ctx, groupID)
 	cancel()
 	if err != nil {
 		switch {
-		case errors.Is(err, ErrGroupNotFound):
+		case errors.Is(err, controlrepo.ErrGroupNotFound):
 			s.logger.Info("closing active session for deleted proxy group", "group_id", groupID, "session_id", active.session.ID)
 			_ = active.conn.Close()
 		default:
 			s.logger.Warn("refresh proxy group runtime failed", "group_id", groupID, "session_id", active.session.ID, "error", err)
 		}
-		return GroupRuntime{}, false
+		return controlrepo.GroupRuntime{}, false
 	}
 	return group, true
 }
 
-func (s *Server) computeRuntimeRefreshGroup(group GroupRuntime) GroupRuntime {
+func (s *Server) computeRuntimeRefreshGroup(group controlrepo.GroupRuntime) controlrepo.GroupRuntime {
 	snapshot, _, _ := s.runtimeRefreshSnapshot(group, controlruntime.RuntimeSnapshotForGroup(group))
 	group.Snapshot = snapshot
 	return group
 }
 
-func (s *Server) updateActiveSessionDesiredRuntime(active *activeSession, group GroupRuntime) {
+func (s *Server) updateActiveSessionDesiredRuntime(active *activeSession, group controlrepo.GroupRuntime) {
 	if active == nil || active.session == nil || s.supervisor == nil {
 		return
 	}
@@ -64,7 +65,7 @@ func (s *Server) updateActiveSessionDesiredRuntime(active *activeSession, group 
 	s.supervisor.DispatchBySessionID(active.session.ID, event)
 }
 
-func (s *Server) runtimeRefreshSnapshot(group GroupRuntime, snapshot ConfigSnapshot) (ConfigSnapshot, error, bool) {
+func (s *Server) runtimeRefreshSnapshot(group controlrepo.GroupRuntime, snapshot controlrepo.ConfigSnapshot) (controlrepo.ConfigSnapshot, error, bool) {
 	enabled := controlruntime.EnabledTunnels(snapshot)
 	if len(enabled) == 0 {
 		return snapshot, nil, false

@@ -10,7 +10,7 @@ import (
 	"github.com/zightch/frp/frps/internal/auth"
 	"github.com/zightch/frp/frps/internal/certassets"
 	"github.com/zightch/frp/frps/internal/config"
-	"github.com/zightch/frp/frps/internal/control"
+	"github.com/zightch/frp/frps/internal/control/wiring"
 	"github.com/zightch/frp/frps/internal/diagnostics"
 	"github.com/zightch/frp/frps/internal/settings/entrycerts"
 	"github.com/zightch/frp/frps/internal/settings/timeouts"
@@ -24,7 +24,7 @@ type App struct {
 	version        string
 	api            *api.Server
 	auth           *auth.Manager
-	control        *control.Server
+	control        *wiring.Server
 	diagnostics    *diagnostics.Service
 	network        *system.NetworkSnapshotService
 	store          *storage.SQL
@@ -34,7 +34,7 @@ type App struct {
 	certificates   certificateRevalidator
 }
 
-var newControlServer = control.NewServer
+var newControlServer = wiring.NewServer
 
 func New(cfg config.Config, logger *slog.Logger, version string) *App {
 	return &App{
@@ -74,7 +74,7 @@ func (a *App) Run(parent context.Context) error {
 	}
 
 	a.control = newControlServer(
-		control.Options{
+		wiring.Options{
 			Addr:     a.config.ControlListenAddr,
 			Store:    a.store,
 			Network:  a.network,

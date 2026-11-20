@@ -12,7 +12,9 @@ import (
 	"testing"
 	"time"
 
+	controlbind "github.com/zightch/frp/frps/internal/control/bind"
 	"github.com/zightch/frp/frps/internal/control/bind/bindtest"
+	controlrepo "github.com/zightch/frp/frps/internal/control/repo"
 	controllistener "github.com/zightch/frp/frps/internal/control/runtime/listener"
 	"github.com/zightch/frp/frps/internal/system"
 	"github.com/zightch/frp/frps/internal/testhooks"
@@ -24,18 +26,18 @@ func TestServerScenarioKeepsSessionAliveWhenTCPRecoveryBindFailsWithPermissionDe
 	tokenID, tokenHash := fixedTestToken()
 	host := mustParseTestHost(t, "127.0.0.1")
 
-	listenKey := ListenKey{Protocol: "tcp", IP: "127.0.0.1", Port: uint16(freeTCPPort(t))}
+	listenKey := controlbind.ListenKey{Protocol: "tcp", IP: "127.0.0.1", Port: uint16(freeTCPPort(t))}
 	listenerFactory := bindtest.NewScriptedListenerFactory()
 	listenerFactory.SetExternallyOccupied(listenKey, true)
 
 	repo := &mutableRepository{
-		group: GroupRuntime{
+		group: controlrepo.GroupRuntime{
 			ID:               1,
 			Name:             "group-a",
 			Enabled:          true,
 			EffectiveIP:      "127.0.0.1",
 			ClientSecretHash: tokenHash,
-			Snapshot: ConfigSnapshot{
+			Snapshot: controlrepo.ConfigSnapshot{
 				Version:       1,
 				GeneratedAtMs: 100,
 				Tunnels: []protocol.TunnelEntry{
@@ -92,7 +94,7 @@ func TestServerScenarioKeepsSessionAliveWhenTCPRecoveryBindFailsWithPermissionDe
 
 	listenerFactory.AddFailure(bindtest.ScriptedListenerFailure{
 		Op:         "listen_tcp",
-		Kind:       BindKindRuntimeStart,
+		Kind:       controlbind.BindKindRuntimeStart,
 		Key:        listenKey,
 		Occurrence: 1,
 		Err:        syscall.EACCES,
@@ -164,7 +166,7 @@ func TestServerScenarioClosesPartiallyStartedTCPListenersAcrossRepeatedEMFILERec
 	host := mustParseTestHost(t, "127.0.0.1")
 
 	rangeStart := freeTCPPortRange(t, 4)
-	listenKeys := []ListenKey{
+	listenKeys := []controlbind.ListenKey{
 		{Protocol: "tcp", IP: "127.0.0.1", Port: uint16(rangeStart)},
 		{Protocol: "tcp", IP: "127.0.0.1", Port: uint16(rangeStart + 1)},
 		{Protocol: "tcp", IP: "127.0.0.1", Port: uint16(rangeStart + 2)},
@@ -176,7 +178,7 @@ func TestServerScenarioClosesPartiallyStartedTCPListenersAcrossRepeatedEMFILERec
 	for range 3 {
 		listenerFactory.AddFailure(bindtest.ScriptedListenerFailure{
 			Op:         "listen_tcp",
-			Kind:       BindKindRuntimeStart,
+			Kind:       controlbind.BindKindRuntimeStart,
 			Key:        failingKey,
 			Occurrence: 1,
 			Err:        syscall.EMFILE,
@@ -184,13 +186,13 @@ func TestServerScenarioClosesPartiallyStartedTCPListenersAcrossRepeatedEMFILERec
 	}
 
 	repo := &mutableRepository{
-		group: GroupRuntime{
+		group: controlrepo.GroupRuntime{
 			ID:               1,
 			Name:             "group-a",
 			Enabled:          true,
 			EffectiveIP:      "127.0.0.1",
 			ClientSecretHash: tokenHash,
-			Snapshot: ConfigSnapshot{
+			Snapshot: controlrepo.ConfigSnapshot{
 				Version:       1,
 				GeneratedAtMs: 100,
 			},
@@ -226,7 +228,7 @@ func TestServerScenarioClosesPartiallyStartedTCPListenersAcrossRepeatedEMFILERec
 	}
 	waitForIdleConfig(t, active.session)
 
-	repo.group.Snapshot = ConfigSnapshot{
+	repo.group.Snapshot = controlrepo.ConfigSnapshot{
 		Version:       2,
 		GeneratedAtMs: 200,
 		Tunnels: []protocol.TunnelEntry{
@@ -337,18 +339,18 @@ func TestServerScenarioKeepsSessionAliveWhenUDPRecoveryBindFailsWithPermissionDe
 	tokenID, tokenHash := fixedTestToken()
 	host := mustParseTestHost(t, "127.0.0.1")
 
-	listenKey := ListenKey{Protocol: "udp", IP: "127.0.0.1", Port: uint16(freeTCPPort(t))}
+	listenKey := controlbind.ListenKey{Protocol: "udp", IP: "127.0.0.1", Port: uint16(freeTCPPort(t))}
 	listenerFactory := bindtest.NewScriptedListenerFactory()
 	listenerFactory.SetExternallyOccupied(listenKey, true)
 
 	repo := &mutableRepository{
-		group: GroupRuntime{
+		group: controlrepo.GroupRuntime{
 			ID:               1,
 			Name:             "group-a",
 			Enabled:          true,
 			EffectiveIP:      "127.0.0.1",
 			ClientSecretHash: tokenHash,
-			Snapshot: ConfigSnapshot{
+			Snapshot: controlrepo.ConfigSnapshot{
 				Version:       1,
 				GeneratedAtMs: 100,
 				Tunnels: []protocol.TunnelEntry{
@@ -405,7 +407,7 @@ func TestServerScenarioKeepsSessionAliveWhenUDPRecoveryBindFailsWithPermissionDe
 
 	listenerFactory.AddFailure(bindtest.ScriptedListenerFailure{
 		Op:         "listen_udp",
-		Kind:       BindKindRuntimeStart,
+		Kind:       controlbind.BindKindRuntimeStart,
 		Key:        listenKey,
 		Occurrence: 1,
 		Err:        syscall.EACCES,
@@ -481,24 +483,24 @@ func TestServerScenarioKeepsSessionAliveWhenUDPResolveFailsRightAfterStartupAck(
 	tokenID, tokenHash := fixedTestToken()
 	host := mustParseTestHost(t, "127.0.0.1")
 
-	listenKey := ListenKey{Protocol: "udp", IP: "127.0.0.1", Port: uint16(freeUDPPort(t))}
+	listenKey := controlbind.ListenKey{Protocol: "udp", IP: "127.0.0.1", Port: uint16(freeUDPPort(t))}
 	listenerFactory := bindtest.NewScriptedListenerFactory()
 	listenerFactory.AddFailure(bindtest.ScriptedListenerFailure{
 		Op:         "resolve_udp",
-		Kind:       BindKindRuntimeStart,
+		Kind:       controlbind.BindKindRuntimeStart,
 		Key:        listenKey,
 		Occurrence: 1,
 		Err:        syscall.EACCES,
 	})
 
 	repo := &mutableRepository{
-		group: GroupRuntime{
+		group: controlrepo.GroupRuntime{
 			ID:               1,
 			Name:             "group-a",
 			Enabled:          true,
 			EffectiveIP:      "127.0.0.1",
 			ClientSecretHash: tokenHash,
-			Snapshot: ConfigSnapshot{
+			Snapshot: controlrepo.ConfigSnapshot{
 				Version:       1,
 				GeneratedAtMs: 100,
 				Tunnels: []protocol.TunnelEntry{
@@ -623,18 +625,18 @@ func TestServerScenarioServesHeartbeatWhileEmptyAndFullRecoveryConfigsArePending
 	host := mustParseTestHost(t, "127.0.0.1")
 
 	port := uint16(freeTCPPort(t))
-	initialListenKey := ListenKey{Protocol: "tcp", IP: "127.0.0.1", Port: port}
-	recoveredListenKey := ListenKey{Protocol: "tcp", IP: "127.0.0.2", Port: port}
+	initialListenKey := controlbind.ListenKey{Protocol: "tcp", IP: "127.0.0.1", Port: port}
+	recoveredListenKey := controlbind.ListenKey{Protocol: "tcp", IP: "127.0.0.2", Port: port}
 	listenerFactory := bindtest.NewScriptedListenerFactory()
 
 	repo := &mutableRepository{
-		group: GroupRuntime{
+		group: controlrepo.GroupRuntime{
 			ID:               1,
 			Name:             "group-a",
 			Enabled:          true,
 			EffectiveIP:      "127.0.0.1",
 			ClientSecretHash: tokenHash,
-			Snapshot: ConfigSnapshot{
+			Snapshot: controlrepo.ConfigSnapshot{
 				Version:       1,
 				GeneratedAtMs: 100,
 				Tunnels: []protocol.TunnelEntry{
@@ -697,7 +699,7 @@ func TestServerScenarioServesHeartbeatWhileEmptyAndFullRecoveryConfigsArePending
 	}
 
 	repo.group.EffectiveIP = "127.0.0.2"
-	repo.group.Snapshot = ConfigSnapshot{
+	repo.group.Snapshot = controlrepo.ConfigSnapshot{
 		Version:       2,
 		GeneratedAtMs: 200,
 		Tunnels: []protocol.TunnelEntry{
@@ -898,7 +900,7 @@ func mustParseTestHost(t *testing.T, value string) protocol.Host {
 	return host
 }
 
-func assertNoListenerHandles(t *testing.T, observed sharedtestsupport.ObservedState, keys ...ListenKey) {
+func assertNoListenerHandles(t *testing.T, observed sharedtestsupport.ObservedState, keys ...controlbind.ListenKey) {
 	t.Helper()
 
 	for _, key := range keys {
@@ -908,7 +910,7 @@ func assertNoListenerHandles(t *testing.T, observed sharedtestsupport.ObservedSt
 	}
 }
 
-func assertSingleListenerHandles(t *testing.T, observed sharedtestsupport.ObservedState, keys ...ListenKey) {
+func assertSingleListenerHandles(t *testing.T, observed sharedtestsupport.ObservedState, keys ...controlbind.ListenKey) {
 	t.Helper()
 
 	for _, key := range keys {

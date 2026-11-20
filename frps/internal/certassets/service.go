@@ -1,7 +1,6 @@
 package certassets
 
 import (
-	"bytes"
 	"context"
 	"crypto/rand"
 	"crypto/x509"
@@ -409,87 +408,6 @@ func inferImportedAssetType(leaf *x509.Certificate) AssetType {
 		return AssetTypeCA
 	}
 	return AssetTypeCertificate
-}
-
-func inferImportedIssuerAssetID(preparedExisting []PreparedAsset, certs []*x509.Certificate) *int64 {
-	if len(certs) == 0 || certs[0] == nil || isSelfSigned(certs[0]) {
-		return nil
-	}
-
-	candidates := make([]PreparedAsset, 0)
-	for _, item := range preparedExisting {
-		if item.Asset.AssetType != AssetTypeCA || item.Leaf == nil {
-			continue
-		}
-		if certs[0].CheckSignatureFrom(item.Leaf) != nil {
-			continue
-		}
-		candidates = append(candidates, item)
-	}
-	if len(candidates) == 0 {
-		return nil
-	}
-
-	candidates = narrowIssuerCandidatesByEmbeddedChain(candidates, certs)
-	candidates = narrowIssuerCandidatesByAuthorityKeyID(candidates, certs[0])
-	candidates = narrowIssuerCandidatesByKeyPresence(candidates)
-	sort.Slice(candidates, func(left, right int) bool {
-		return candidates[left].Asset.ID < candidates[right].Asset.ID
-	})
-
-	issuerAssetID := candidates[0].Asset.ID
-	return &issuerAssetID
-}
-
-func narrowIssuerCandidatesByEmbeddedChain(candidates []PreparedAsset, certs []*x509.Certificate) []PreparedAsset {
-	if len(candidates) == 0 || len(certs) < 2 || certs[1] == nil {
-		return candidates
-	}
-
-	matches := make([]PreparedAsset, 0)
-	for _, item := range candidates {
-		if item.Leaf != nil && bytes.Equal(item.Leaf.Raw, certs[1].Raw) {
-			matches = append(matches, item)
-		}
-	}
-	if len(matches) == 0 {
-		return candidates
-	}
-	return matches
-}
-
-func narrowIssuerCandidatesByAuthorityKeyID(candidates []PreparedAsset, leaf *x509.Certificate) []PreparedAsset {
-	if len(candidates) == 0 || leaf == nil || len(leaf.AuthorityKeyId) == 0 {
-		return candidates
-	}
-
-	matches := make([]PreparedAsset, 0)
-	for _, item := range candidates {
-		if item.Leaf != nil && bytes.Equal(item.Leaf.SubjectKeyId, leaf.AuthorityKeyId) {
-			matches = append(matches, item)
-		}
-	}
-	if len(matches) == 0 {
-		return candidates
-	}
-	return matches
-}
-
-func narrowIssuerCandidatesByKeyPresence(candidates []PreparedAsset) []PreparedAsset {
-	if len(candidates) <= 1 {
-		return candidates
-	}
-
-	matches := make([]PreparedAsset, 0)
-	for _, item := range candidates {
-		if item.Asset.HasKey() {
-			matches = append(matches, item)
-		}
-	}
-	if len(matches) == 0 {
-		return candidates
-	}
-	return matches
 }
 
 func buildGeneratedAsset(existing []Asset, preparedExisting []PreparedAsset, input GenerateInput, now time.Time) (Asset, error) {
@@ -1000,72 +918,6 @@ func validationError(message string, issues ...ValidationIssue) error {
 	return &ValidationError{
 		Message: message,
 		Issues:  append([]ValidationIssue(nil), issues...),
-	}
-}
-
-func validationErrorFromPrepare(candidate Asset, err error) error {
-	if err == nil {
-		return nil
-	}
-
-	prefix := fmt.Sprintf("certificate asset %d (%s): ", candidate.ID, candidate.Name)
-	lines := strings.Split(strings.TrimSpace(err.Error()), "\n")
-	issues := make([]ValidationIssue, 0, len(lines))
-	for _, line := range lines {
-		line = strings.TrimSpace(strings.TrimPrefix(strings.TrimSpace(line), prefix))
-		if line == "" {
-			continue
-		}
-		issues = append(issues, ValidationIssue{
-			Field:   inferIssueField(line),
-			Code:    inferIssueCode(line),
-			Message: line,
-		})
-	}
-	if len(issues) == 0 {
-		issues = append(issues, ValidationIssue{
-			Field:   "crt",
-			Code:    "validation_failed",
-			Message: err.Error(),
-		})
-	}
-	return &ValidationError{
-		Message: issues[0].Message,
-		Issues:  issues,
-	}
-}
-
-func inferIssueField(message string) string {
-	switch {
-	case strings.Contains(message, "source"):
-		return "source"
-	case strings.Contains(message, "asset_type"):
-		return "asset_type"
-	case strings.Contains(message, "format_type"):
-		return "format_type"
-	case strings.Contains(message, "issuer"):
-		return "issuer_asset_id"
-	case strings.Contains(message, "key"):
-		return "key"
-	default:
-		return "crt"
-	}
-}
-
-func inferIssueCode(message string) string {
-	switch {
-	case strings.Contains(message, "expired at"), strings.Contains(message, "not valid before"), strings.Contains(message, "invalid time range"):
-		return "certificate_time_invalid"
-	case strings.Contains(message, "crt_hash mismatch"):
-		return "crt_hash_mismatch"
-	case strings.Contains(message, "issuer"):
-		return "issuer_invalid"
-	case strings.Contains(message, "key"):
-		return "key_invalid"
-	case strings.Contains(message, "pem"):
-		return "invalid_pem"
-	default:
-		return "validation_failed"
 	}
 }
 

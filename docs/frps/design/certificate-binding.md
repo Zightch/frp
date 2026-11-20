@@ -1,6 +1,6 @@
 # 证书绑定设计：全局入口证书
 
-本文档描述 `certificate_assets` 之上的全局入口证书绑定层，覆盖 `webui_https` 和 `frpc_tls` 两个用途。
+本文档描述 `certificate_assets` 之上的全局入口证书绑定层，覆盖 `webui_https` 和 `frpc_tls` 两个用途。管理接口见 [管理 API](../technical/management-api.md#入口证书接口)。
 
 ## 1. 目标
 
@@ -100,71 +100,15 @@
 
 `frpc --tls` 必须与服务端当前状态一致；不一致时连接在传输层直接失败，不发送业务错误帧。
 
-## 6. 管理 API
+## 6. 当前校验规则
 
-### 6.1 全局入口证书
-
-- `GET /api/v1/settings/entry-certificates`
-- `POST /api/v1/settings/entry-certificates/{usage_type}`，请求体 `{"asset_id": 3}`，新增一条绑定
-- `DELETE /api/v1/settings/entry-certificates/{usage_type}/{asset_id}`，移除一条绑定
-- `DELETE /api/v1/settings/entry-certificates/{usage_type}`，解绑全部
-
-`GET` 返回每个用途的聚合状态和绑定列表：
-
-```json
-{
-  "items": [
-    {
-      "usage_type": "frpc_tls",
-      "status": "warning",
-      "bindings": [
-        {
-          "asset_id": 3,
-          "asset_name": "staticplant.top",
-          "status": "enabled",
-          "status_reason": "",
-          "is_default": true,
-          "effective_names": ["staticplant.top", "www.staticplant.top"],
-          "dns_names": ["staticplant.top", "www.staticplant.top"],
-          "ip_addresses": [],
-          "not_after": "2026-11-07T23:59:59Z",
-          "resolved_chain_length": 1,
-          "created_at": "2026-08-10T14:10:25Z"
-        }
-      ]
-    }
-  ]
-}
-```
-
-字段语义：
-
-- `is_default`：无 SNI 或没有任何证书匹配时实际使用的证书，同一用途内最多一张
-- `effective_names`：按 4.1 规则由这张证书实际承接的域名 / IP；被其他证书覆盖的域名不会出现在这里
-- 原来的 `PUT {asset_id, enabled}` 删除；`enabled=false` 原本就等价于解绑，多绑定下没有独立语义
-
-### 6.2 隧道接口
-
-`GET /api/v1/tunnels`、`POST /api/v1/tunnels`、`PATCH /api/v1/tunnels/{id}` 只处理端口映射和本地目标，不接收也不返回证书字段。
-
-## 7. 当前校验规则
-
-- 绑定前必须能解析出可用的 `tls.Certificate`，解析失败返回 400，不会写入绑定
+- 绑定前必须能解析出可用的 `tls.Certificate`，解析失败返回 `422 certificate_usage_validation_failed`，不会写入绑定
 - 同一用途下重复绑定同一资产返回 409
 - 多个证书覆盖同一域名允许存在，不拒绝；最终由 4.1 的选择规则决定哪张生效
 - 已绑定的资产被删改导致无法解析时，绑定行保留，状态转为 `broken`，不影响其余证书
 - 绑定对象必须是证书资产且带私钥
 
-## 8. 前端接入
-
-全局入口证书页：
-
-- 数据只走 `settings/entry-certificates`，资产候选列表复用 `GET /api/v1/certificate-assets`
-- 每个使用点渲染为「聚合状态 + 绑定证书列表」，列表项展示证书名、CN、覆盖域名、到期时间、单条状态和 `is_default` 标记
-- 增删都是单项操作：`POST .../{usage_type}` 添加，`DELETE .../{usage_type}/{asset_id}` 移除；全部解绑单独确认
-- 页面不重复实现选择规则，直接展示服务端返回的 `effective_names`
-
-## 9. 当前边界
+## 7. 当前边界
 
 - 已支持 `webui_https` / `frpc_tls` 多证书绑定，并按 SNI 做精确优先、最近绑定兜底的选择
 - 已支持运行期按 `cert_validate_interval_ms` 重算集合

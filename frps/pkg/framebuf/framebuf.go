@@ -76,7 +76,10 @@ func ReadFrameOwned(conn net.Conn, timeout time.Duration) ([]byte, func(), error
 		frameBuffers.put(buffer, class)
 		return nil, nil, err
 	}
-	return frame, func() { frameBuffers.put(buffer, class) }, nil
+	var once sync.Once
+	return frame, func() {
+		once.Do(func() { frameBuffers.put(buffer, class) })
+	}, nil
 }
 
 // ReadFrameFrom 在真实传输上走池化读；脚本化或自定义 FrameIO 退回它自己的

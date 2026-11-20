@@ -8,8 +8,6 @@ import (
 
 const Path = "/api/v1/certificate-assets"
 
-type SessionGuard func(http.ResponseWriter, *http.Request) bool
-
 type AssetView struct {
 	ID            int64    `json:"id"`
 	Name          string   `json:"name"`
@@ -106,10 +104,10 @@ type entryCertificateView struct {
 
 type Handler struct {
 	service        *Service
-	requireSession SessionGuard
+	requireSession httpx.SessionGuard
 }
 
-func NewHandler(service *Service, requireSession SessionGuard) *Handler {
+func NewHandler(service *Service, requireSession httpx.SessionGuard) *Handler {
 	return &Handler{
 		service:        service,
 		requireSession: requireSession,

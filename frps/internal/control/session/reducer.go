@@ -178,51 +178,6 @@ func Reduce(state SessionState, event Event) (SessionState, []Action) {
 			ActionRequestReconcile{Reason: "binding_closed"},
 		}
 
-	case UDPDatagramReceived:
-		if next.Phase != SessionPhaseOnline || next.RuntimePhase != RuntimePhaseActive || !next.Conn.Attached {
-			return next, nil
-		}
-		if existing, ok := findUDPSession(next, typed.TunnelID, typed.RemotePort, typed.ClientAddr); ok {
-			existing.LastPayload = typed.PayloadLen
-			next.UDPSessions[existing.SessionID] = existing
-			return next, []Action{
-				ActionSendUDPData{SessionID: existing.SessionID, PayloadLen: typed.PayloadLen},
-			}
-		}
-
-		sessionID := nextStreamID(&next)
-		next.UDPSessions[sessionID] = UDPSessionState{
-			SessionID:   sessionID,
-			TunnelID:    typed.TunnelID,
-			Epoch:       next.Epoch,
-			RemotePort:  typed.RemotePort,
-			ClientAddr:  typed.ClientAddr,
-			Opened:      true,
-			LastPayload: typed.PayloadLen,
-		}
-		return next, []Action{
-			ActionSendUDPStart{
-				SessionID:  sessionID,
-				TunnelID:   typed.TunnelID,
-				RemotePort: typed.RemotePort,
-				ClientAddr: typed.ClientAddr,
-			},
-			ActionSendUDPData{SessionID: sessionID, PayloadLen: typed.PayloadLen},
-		}
-
-	case UDPIdleTimeoutReached:
-		delete(next.UDPSessions, typed.SessionID)
-		return next, []Action{
-			ActionSendUDPClose{SessionID: typed.SessionID, Message: "udp idle timeout"},
-		}
-
-	case UDPDataReceived:
-		return next, nil
-
-	case UDPCloseReceived:
-		delete(next.UDPSessions, typed.SessionID)
-		return next, nil
-
 	case HeartbeatPingReceived:
 		return next, []Action{
 			ActionSendHeartbeatPong{
@@ -268,11 +223,6 @@ func Reduce(state SessionState, event Event) (SessionState, []Action) {
 		return next, []Action{
 			ActionCloseControlConn{Reason: typed.Reason},
 		}
-
-	case DrainCompleted:
-		next.Phase = SessionPhaseClosed
-		next.Conn = ControlConnState{}
-		return next, nil
 
 	default:
 		return next, nil

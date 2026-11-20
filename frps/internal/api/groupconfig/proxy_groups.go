@@ -153,7 +153,7 @@ func (s *Service) DeleteProxyGroup(ctx context.Context, id int64) error {
 			return fmt.Errorf("load proxy group tunnels before delete: %w", err)
 		}
 		for _, row := range tunnelRows.Rows {
-			tunnelID, err := rowInt64(row, "id")
+			tunnelID, err := storage.RowInt64(row, "id")
 			if err != nil {
 				return fmt.Errorf("decode proxy group tunnel id: %w", err)
 			}

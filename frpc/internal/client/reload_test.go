@@ -64,12 +64,7 @@ func TestClientApplyConfigPushClosesLocalRuntimeBeforeAck(t *testing.T) {
 	defer udpConn.Close()
 
 	if !state.addUDPSession(52, &localUDPSession{
-		conn:   udpConn,
-		target: udpServer.LocalAddr().String(),
-		open: protocol.UDPOpen{
-			TunnelID:   8,
-			RemotePort: 21000,
-		},
+		conn: udpConn,
 	}) {
 		t.Fatal("failed to register existing udp session")
 	}

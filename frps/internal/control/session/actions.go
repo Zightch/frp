@@ -31,29 +31,6 @@ type ActionSendHeartbeatPong struct {
 
 func (ActionSendHeartbeatPong) sessionAction() {}
 
-type ActionSendUDPStart struct {
-	SessionID  uint32
-	TunnelID   uint32
-	RemotePort uint16
-	ClientAddr string
-}
-
-func (ActionSendUDPStart) sessionAction() {}
-
-type ActionSendUDPData struct {
-	SessionID  uint32
-	PayloadLen int
-}
-
-func (ActionSendUDPData) sessionAction() {}
-
-type ActionSendUDPClose struct {
-	SessionID uint32
-	Message   string
-}
-
-func (ActionSendUDPClose) sessionAction() {}
-
 type ActionCloseControlConn struct {
 	Reason string
 }

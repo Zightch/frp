@@ -18,12 +18,12 @@ const (
 	portOwnerTCPTableClass = 5
 	portOwnerUDPTableClass = 1
 
-	portOwnerTCPListen          = 2
-	portOwnerErrorInsufficient  = 122
-	portOwnerTCP4RowSize        = 24
-	portOwnerTCP6RowSize        = 56
-	portOwnerUDP4RowSize        = 12
-	portOwnerUDP6RowSize        = 28
+	portOwnerTCPListen         = 2
+	portOwnerErrorInsufficient = 122
+	portOwnerTCP4RowSize       = 24
+	portOwnerTCP6RowSize       = 56
+	portOwnerUDP4RowSize       = 12
+	portOwnerUDP6RowSize       = 28
 )
 
 var (

@@ -6,24 +6,24 @@ import (
 	"testing"
 	"time"
 
-	"github.com/zightch/frp/frps/internal/control"
+	controlrepo "github.com/zightch/frp/frps/internal/control/repo"
 )
 
 type blockingControlRepository struct {
-	group          control.GroupRuntime
+	group          controlrepo.GroupRuntime
 	loadAllStarted chan struct{}
 	allowLoadAll   chan struct{}
 }
 
-func (r *blockingControlRepository) LoadGroupRuntimeByClientID(_ context.Context, _ [16]byte) (control.GroupRuntime, error) {
+func (r *blockingControlRepository) LoadGroupRuntimeByClientID(_ context.Context, _ [16]byte) (controlrepo.GroupRuntime, error) {
 	return r.group, nil
 }
 
-func (r *blockingControlRepository) LoadGroupRuntimeByID(_ context.Context, _ int64) (control.GroupRuntime, error) {
+func (r *blockingControlRepository) LoadGroupRuntimeByID(_ context.Context, _ int64) (controlrepo.GroupRuntime, error) {
 	return r.group, nil
 }
 
-func (r *blockingControlRepository) ListGroupRuntimes(ctx context.Context) ([]control.GroupRuntime, error) {
+func (r *blockingControlRepository) ListGroupRuntimes(ctx context.Context) ([]controlrepo.GroupRuntime, error) {
 	if r.loadAllStarted != nil {
 		select {
 		case r.loadAllStarted <- struct{}{}:
@@ -37,7 +37,7 @@ func (r *blockingControlRepository) ListGroupRuntimes(ctx context.Context) ([]co
 			return nil, ctx.Err()
 		}
 	}
-	return []control.GroupRuntime{r.group}, nil
+	return []controlrepo.GroupRuntime{r.group}, nil
 }
 
 func freeTCPPort(t *testing.T) int {

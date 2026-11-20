@@ -14,13 +14,16 @@ import (
 )
 
 type stubDiagnosticsRuntime struct {
+	state  observe.RuntimeConnectionObservedState
 	closed map[string]bool
 }
 
 func (r *stubDiagnosticsRuntime) ConnectionRuntimeState() observe.RuntimeConnectionObservedState {
-	return observe.RuntimeConnectionObservedState{
-		CapturedAtMs: uint64(time.Now().UTC().UnixMilli()),
+	state := r.state
+	if state.CapturedAtMs == 0 {
+		state.CapturedAtMs = uint64(time.Now().UTC().UnixMilli())
 	}
+	return state
 }
 
 func (r *stubDiagnosticsRuntime) CloseConnection(groupID int64, kind string, connectionID uint32) error {
@@ -47,8 +50,33 @@ func TestDiagnosticsEndpointsRequireSessionAndReturnReadModels(t *testing.T) {
 	); err != nil {
 		t.Fatalf("insert proxy group: %v", err)
 	}
+	insertTunnel(t, store, 7, 1, "tcp-single", "tcp", 20000, 20000, true)
+	insertTunnel(t, store, 8, 1, "udp-range", "udp", 30000, 30009, true)
 
-	runtime := &stubDiagnosticsRuntime{}
+	runtime := &stubDiagnosticsRuntime{
+		state: observe.RuntimeConnectionObservedState{
+			Connections: []observe.ConnectionObservedState{
+				{
+					GroupID:        1,
+					ConnectionID:   21,
+					Kind:           "tcp_stream",
+					TunnelID:       7,
+					RemotePort:     20000,
+					ClientAddr:     "203.0.113.5:45678",
+					BytesToBackend: 1024,
+					BytesToClient:  2048,
+				},
+				{
+					GroupID:      1,
+					ConnectionID: 22,
+					Kind:         "udp_session",
+					TunnelID:     8,
+					RemotePort:   30004,
+					ClientAddr:   "203.0.113.6:45679",
+				},
+			},
+		},
+	}
 	service := diagnostics.NewService(diagnostics.Options{
 		Runtime:    runtime,
 		Store:      store,
@@ -106,6 +134,44 @@ func TestDiagnosticsEndpointsRequireSessionAndReturnReadModels(t *testing.T) {
 	}
 	if _, ok := connectionsResponse.JSON["tunnels"]; !ok {
 		t.Fatalf("expected tunnels in connections response: %#v", connectionsResponse.JSON)
+	}
+	connections, _ := connectionsResponse.JSON["connections"].([]any)
+	if len(connections) != 2 {
+		t.Fatalf("unexpected connections: %#v", connectionsResponse.JSON)
+	}
+	connectionByKey := make(map[string]map[string]any, len(connections))
+	for _, raw := range connections {
+		connection, ok := raw.(map[string]any)
+		if !ok {
+			t.Fatalf("unexpected connection item: %#v", raw)
+		}
+		key, _ := connection["key"].(string)
+		connectionByKey[key] = connection
+	}
+	targets := map[string]string{
+		"1-tcp_stream-21":  "127.0.0.1:8080",
+		"1-udp_session-22": "127.0.0.1:8084",
+	}
+	for key, wantTarget := range targets {
+		connection, ok := connectionByKey[key]
+		if !ok {
+			t.Fatalf("missing connection %q: %#v", key, connectionsResponse.JSON)
+		}
+		if connection["target_addr"] != wantTarget {
+			t.Fatalf("connection %q target_addr = %#v，期望 %q", key, connection["target_addr"], wantTarget)
+		}
+		if _, ok := connection["to_backend_bps"].(float64); !ok {
+			t.Fatalf("connection %q 缺少 to_backend_bps: %#v", key, connection)
+		}
+		if _, ok := connection["to_client_bps"].(float64); !ok {
+			t.Fatalf("connection %q 缺少 to_client_bps: %#v", key, connection)
+		}
+	}
+	if connectionByKey["1-tcp_stream-21"]["bytes_to_backend"] != float64(1024) {
+		t.Fatalf("unexpected bytes_to_backend: %#v", connectionByKey["1-tcp_stream-21"])
+	}
+	if connectionByKey["1-tcp_stream-21"]["bytes_to_client"] != float64(2048) {
+		t.Fatalf("unexpected bytes_to_client: %#v", connectionByKey["1-tcp_stream-21"])
 	}
 
 	capturesResponse := performRequest(t, server.Handler(), http.MethodGet, "/api/v1/diagnostics/captures", nil, http.StatusOK, cookie)

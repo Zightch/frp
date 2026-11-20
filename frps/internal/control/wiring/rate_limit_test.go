@@ -5,6 +5,7 @@ import (
 	"testing"
 	"time"
 
+	controlrepo "github.com/zightch/frp/frps/internal/control/repo"
 	"github.com/zightch/frp/frps/pkg/protocol"
 	"github.com/zightch/frp/frps/pkg/ratepolicy"
 )
@@ -23,11 +24,11 @@ func TestSessionStateAddPublicStreamRegistersTunnelRateLimiters(t *testing.T) {
 			UplinkBPS:   5_000_000,
 		},
 	}
-	snapshot := ConfigSnapshot{
+	snapshot := controlrepo.ConfigSnapshot{
 		Version: 3,
 		Tunnels: []protocol.TunnelEntry{tunnel},
 	}
-	session := newSessionState(11, GroupRuntime{ID: 1, Snapshot: snapshot}, snapshot, 0)
+	session := newSessionState(11, controlrepo.GroupRuntime{ID: 1, Snapshot: snapshot}, snapshot, 0)
 	session.RuntimeMu.Lock()
 	session.Runtime.Listeners.Started = true
 	session.Runtime.Generation = snapshot.Version
@@ -99,11 +100,11 @@ func TestSessionStateAddPublicStreamRegistersSharedPolicyAcrossTunnels(t *testin
 	tunnelB.TunnelID = 8
 	tunnelB.RemoteStart = 20001
 	tunnelB.RemoteEnd = 20001
-	snapshot := ConfigSnapshot{
+	snapshot := controlrepo.ConfigSnapshot{
 		Version: 4,
 		Tunnels: []protocol.TunnelEntry{tunnelA, tunnelB},
 	}
-	session := newSessionState(11, GroupRuntime{ID: 1, Snapshot: snapshot}, snapshot, 0)
+	session := newSessionState(11, controlrepo.GroupRuntime{ID: 1, Snapshot: snapshot}, snapshot, 0)
 	session.RuntimeMu.Lock()
 	session.Runtime.Listeners.Started = true
 	session.Runtime.Generation = snapshot.Version
@@ -150,11 +151,11 @@ func TestSessionStateClosePublicStreamCancelsRateLimitContext(t *testing.T) {
 			UplinkBPS:   5_000_000,
 		},
 	}
-	snapshot := ConfigSnapshot{
+	snapshot := controlrepo.ConfigSnapshot{
 		Version: 3,
 		Tunnels: []protocol.TunnelEntry{tunnel},
 	}
-	session := newSessionState(11, GroupRuntime{ID: 1, Snapshot: snapshot}, snapshot, 0)
+	session := newSessionState(11, controlrepo.GroupRuntime{ID: 1, Snapshot: snapshot}, snapshot, 0)
 	session.RuntimeMu.Lock()
 	session.Runtime.Listeners.Started = true
 	session.Runtime.Generation = snapshot.Version
@@ -198,11 +199,11 @@ func TestSessionStateFreezeTunnelRuntimeRebuildsStreamRateLimitersAfterReload(t 
 			UplinkBPS:   5_000_000,
 		},
 	}
-	snapshot := ConfigSnapshot{
+	snapshot := controlrepo.ConfigSnapshot{
 		Version: 3,
 		Tunnels: []protocol.TunnelEntry{tunnel},
 	}
-	session := newSessionState(11, GroupRuntime{ID: 1, Snapshot: snapshot}, snapshot, 0)
+	session := newSessionState(11, controlrepo.GroupRuntime{ID: 1, Snapshot: snapshot}, snapshot, 0)
 	session.RuntimeMu.Lock()
 	session.Runtime.Listeners.Started = true
 	session.Runtime.Generation = snapshot.Version
@@ -262,7 +263,7 @@ func TestSessionStateFreezeTunnelRuntimeRebuildsStreamRateLimitersAfterReload(t 
 }
 
 func TestSessionStateStreamRateLimitMissingStream(t *testing.T) {
-	session := newSessionState(11, GroupRuntime{ID: 1}, ConfigSnapshot{}, 0)
+	session := newSessionState(11, controlrepo.GroupRuntime{ID: 1}, controlrepo.ConfigSnapshot{}, 0)
 	ctx, limiters, ok := session.StreamRateLimit(404)
 	if ok || ctx != nil || limiters.Downlink != nil || limiters.Uplink != nil {
 		t.Fatalf("expected missing stream rate limit lookup to fail, got ok=%v ctx=%v limiters=%#v", ok, ctx, limiters)
@@ -283,11 +284,11 @@ func TestSessionStateBindPublicUDPSessionRegistersTunnelRateLimiters(t *testing.
 			UplinkBPS:   5_000_000,
 		},
 	}
-	snapshot := ConfigSnapshot{
+	snapshot := controlrepo.ConfigSnapshot{
 		Version: 3,
 		Tunnels: []protocol.TunnelEntry{tunnel},
 	}
-	session := newSessionState(11, GroupRuntime{ID: 1, Snapshot: snapshot}, snapshot, 0)
+	session := newSessionState(11, controlrepo.GroupRuntime{ID: 1, Snapshot: snapshot}, snapshot, 0)
 	session.RuntimeMu.Lock()
 	session.Runtime.Listeners.Started = true
 	session.Runtime.Generation = snapshot.Version
@@ -337,11 +338,11 @@ func TestSessionStateBindPublicUDPSessionRegistersSharedPolicyAcrossTunnels(t *t
 	tunnelB.TunnelID = 8
 	tunnelB.RemoteStart = 20001
 	tunnelB.RemoteEnd = 20001
-	snapshot := ConfigSnapshot{
+	snapshot := controlrepo.ConfigSnapshot{
 		Version: 4,
 		Tunnels: []protocol.TunnelEntry{tunnelA, tunnelB},
 	}
-	session := newSessionState(11, GroupRuntime{ID: 1, Snapshot: snapshot}, snapshot, 0)
+	session := newSessionState(11, controlrepo.GroupRuntime{ID: 1, Snapshot: snapshot}, snapshot, 0)
 	session.RuntimeMu.Lock()
 	session.Runtime.Listeners.Started = true
 	session.Runtime.Generation = snapshot.Version
@@ -395,11 +396,11 @@ func TestSessionStateSharedPolicyReusesLimiterPairAcrossSessionsAndProtocols(t *
 		RatePolicy:  tcpTunnel.RatePolicy,
 	}
 
-	tcpSession := newSessionState(11, GroupRuntime{ID: 1, Snapshot: ConfigSnapshot{Version: 3, Tunnels: []protocol.TunnelEntry{tcpTunnel}}}, ConfigSnapshot{Version: 3, Tunnels: []protocol.TunnelEntry{tcpTunnel}}, 0)
+	tcpSession := newSessionState(11, controlrepo.GroupRuntime{ID: 1, Snapshot: controlrepo.ConfigSnapshot{Version: 3, Tunnels: []protocol.TunnelEntry{tcpTunnel}}}, controlrepo.ConfigSnapshot{Version: 3, Tunnels: []protocol.TunnelEntry{tcpTunnel}}, 0)
 	tcpSession.SetSharedRateLimitStore(shared)
 	markSessionRateLimitRuntimeStarted(tcpSession, 3)
 
-	udpSession := newSessionState(12, GroupRuntime{ID: 2, Snapshot: ConfigSnapshot{Version: 4, Tunnels: []protocol.TunnelEntry{udpTunnel}}}, ConfigSnapshot{Version: 4, Tunnels: []protocol.TunnelEntry{udpTunnel}}, 0)
+	udpSession := newSessionState(12, controlrepo.GroupRuntime{ID: 2, Snapshot: controlrepo.ConfigSnapshot{Version: 4, Tunnels: []protocol.TunnelEntry{udpTunnel}}}, controlrepo.ConfigSnapshot{Version: 4, Tunnels: []protocol.TunnelEntry{udpTunnel}}, 0)
 	udpSession.SetSharedRateLimitStore(shared)
 	markSessionRateLimitRuntimeStarted(udpSession, 4)
 
@@ -455,11 +456,11 @@ func TestSessionStateSharedPolicyConfigChangeBuildsNewLimiterPairAcrossSessions(
 	newTunnel.RatePolicy.DownlinkBPS = 20_000_000
 	newTunnel.RatePolicy.UplinkBPS = 8_000_000
 
-	oldSession := newSessionState(11, GroupRuntime{ID: 1, Snapshot: ConfigSnapshot{Version: 3, Tunnels: []protocol.TunnelEntry{oldTunnel}}}, ConfigSnapshot{Version: 3, Tunnels: []protocol.TunnelEntry{oldTunnel}}, 0)
+	oldSession := newSessionState(11, controlrepo.GroupRuntime{ID: 1, Snapshot: controlrepo.ConfigSnapshot{Version: 3, Tunnels: []protocol.TunnelEntry{oldTunnel}}}, controlrepo.ConfigSnapshot{Version: 3, Tunnels: []protocol.TunnelEntry{oldTunnel}}, 0)
 	oldSession.SetSharedRateLimitStore(shared)
 	markSessionRateLimitRuntimeStarted(oldSession, 3)
 
-	newSession := newSessionState(12, GroupRuntime{ID: 2, Snapshot: ConfigSnapshot{Version: 4, Tunnels: []protocol.TunnelEntry{newTunnel}}}, ConfigSnapshot{Version: 4, Tunnels: []protocol.TunnelEntry{newTunnel}}, 0)
+	newSession := newSessionState(12, controlrepo.GroupRuntime{ID: 2, Snapshot: controlrepo.ConfigSnapshot{Version: 4, Tunnels: []protocol.TunnelEntry{newTunnel}}}, controlrepo.ConfigSnapshot{Version: 4, Tunnels: []protocol.TunnelEntry{newTunnel}}, 0)
 	newSession.SetSharedRateLimitStore(shared)
 	markSessionRateLimitRuntimeStarted(newSession, 4)
 
@@ -508,7 +509,7 @@ func TestSessionStateSharedPolicyReleaseRemovesServerEntry(t *testing.T) {
 		},
 	}
 
-	sessionA := newSessionState(11, GroupRuntime{ID: 1, Snapshot: ConfigSnapshot{Version: 3, Tunnels: []protocol.TunnelEntry{tunnel}}}, ConfigSnapshot{Version: 3, Tunnels: []protocol.TunnelEntry{tunnel}}, 0)
+	sessionA := newSessionState(11, controlrepo.GroupRuntime{ID: 1, Snapshot: controlrepo.ConfigSnapshot{Version: 3, Tunnels: []protocol.TunnelEntry{tunnel}}}, controlrepo.ConfigSnapshot{Version: 3, Tunnels: []protocol.TunnelEntry{tunnel}}, 0)
 	sessionA.SetSharedRateLimitStore(shared)
 	markSessionRateLimitRuntimeStarted(sessionA, 3)
 
@@ -516,7 +517,7 @@ func TestSessionStateSharedPolicyReleaseRemovesServerEntry(t *testing.T) {
 	tunnelB.TunnelID = 8
 	tunnelB.RemoteStart = 20001
 	tunnelB.RemoteEnd = 20001
-	sessionB := newSessionState(12, GroupRuntime{ID: 2, Snapshot: ConfigSnapshot{Version: 4, Tunnels: []protocol.TunnelEntry{tunnelB}}}, ConfigSnapshot{Version: 4, Tunnels: []protocol.TunnelEntry{tunnelB}}, 0)
+	sessionB := newSessionState(12, controlrepo.GroupRuntime{ID: 2, Snapshot: controlrepo.ConfigSnapshot{Version: 4, Tunnels: []protocol.TunnelEntry{tunnelB}}}, controlrepo.ConfigSnapshot{Version: 4, Tunnels: []protocol.TunnelEntry{tunnelB}}, 0)
 	sessionB.SetSharedRateLimitStore(shared)
 	markSessionRateLimitRuntimeStarted(sessionB, 4)
 
@@ -563,11 +564,11 @@ func TestSessionStateClosePublicUDPSessionCancelsRateLimitContext(t *testing.T) 
 			UplinkBPS:   5_000_000,
 		},
 	}
-	snapshot := ConfigSnapshot{
+	snapshot := controlrepo.ConfigSnapshot{
 		Version: 3,
 		Tunnels: []protocol.TunnelEntry{tunnel},
 	}
-	session := newSessionState(11, GroupRuntime{ID: 1, Snapshot: snapshot}, snapshot, 0)
+	session := newSessionState(11, controlrepo.GroupRuntime{ID: 1, Snapshot: snapshot}, snapshot, 0)
 	session.RuntimeMu.Lock()
 	session.Runtime.Listeners.Started = true
 	session.Runtime.Generation = snapshot.Version
@@ -608,11 +609,11 @@ func TestSessionStateFreezeTunnelRuntimeCancelsUDPRateLimitContext(t *testing.T)
 			UplinkBPS:   5_000_000,
 		},
 	}
-	snapshot := ConfigSnapshot{
+	snapshot := controlrepo.ConfigSnapshot{
 		Version: 3,
 		Tunnels: []protocol.TunnelEntry{tunnel},
 	}
-	session := newSessionState(11, GroupRuntime{ID: 1, Snapshot: snapshot}, snapshot, 0)
+	session := newSessionState(11, controlrepo.GroupRuntime{ID: 1, Snapshot: snapshot}, snapshot, 0)
 	session.RuntimeMu.Lock()
 	session.Runtime.Listeners.Started = true
 	session.Runtime.Generation = snapshot.Version
@@ -651,11 +652,11 @@ func TestSessionStateTakeIdlePublicUDPSessionsSkipsActiveTransfer(t *testing.T) 
 			UplinkBPS:   5_000_000,
 		},
 	}
-	snapshot := ConfigSnapshot{
+	snapshot := controlrepo.ConfigSnapshot{
 		Version: 3,
 		Tunnels: []protocol.TunnelEntry{tunnel},
 	}
-	session := newSessionState(11, GroupRuntime{ID: 1, Snapshot: snapshot}, snapshot, 0)
+	session := newSessionState(11, controlrepo.GroupRuntime{ID: 1, Snapshot: snapshot}, snapshot, 0)
 	session.RuntimeMu.Lock()
 	session.Runtime.Listeners.Started = true
 	session.Runtime.Generation = snapshot.Version
@@ -693,7 +694,7 @@ func TestSessionStateTakeIdlePublicUDPSessionsSkipsActiveTransfer(t *testing.T) 
 }
 
 func TestSessionStateUDPSessionRateLimitMissingSession(t *testing.T) {
-	session := newSessionState(11, GroupRuntime{ID: 1}, ConfigSnapshot{}, 0)
+	session := newSessionState(11, controlrepo.GroupRuntime{ID: 1}, controlrepo.ConfigSnapshot{}, 0)
 	ctx, limiters, ok := session.UDPSessionRateLimit(404)
 	if ok || ctx != nil || limiters.Downlink != nil || limiters.Uplink != nil {
 		t.Fatalf("expected missing udp session rate limit lookup to fail, got ok=%v ctx=%v limiters=%#v", ok, ctx, limiters)

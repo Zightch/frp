@@ -1,9 +1,7 @@
 <script setup lang="ts">
 import { computed, onMounted, ref, watch } from 'vue'
-import { useRouter } from 'vue-router'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import {
-  authApi,
   bindableTunnelsApi,
   ratePoliciesApi,
   type RatePolicy,
@@ -12,6 +10,7 @@ import {
   type RatePolicyUnit,
   type TunnelBinding
 } from '@/api'
+import { useAuthGuard } from '@/composables/useAuthGuard'
 import { useMobile } from '@/composables/useMobile'
 import RatePolicyBindingEditor from './rate-policy/RatePolicyBindingEditor.vue'
 import RatePolicyFormDialog from './rate-policy/RatePolicyFormDialog.vue'
@@ -21,11 +20,8 @@ defineOptions({
   name: 'RatePolicyView'
 })
 
-const router = useRouter()
 const { isMobile } = useMobile()
-
-const checking = ref(true)
-const authenticated = ref(false)
+const { checking, authenticated, error, ensureAuthenticated } = useAuthGuard()
 
 const policies = ref<RatePolicy[]>([])
 const boundTunnels = ref<TunnelBinding[]>([])
@@ -33,7 +29,6 @@ const bindableTunnels = ref<TunnelBinding[]>([])
 const selectedPolicyId = ref<number | null>(null)
 const loading = ref(false)
 const bindingsLoading = ref(false)
-const error = ref('')
 
 const modeFilter = ref<'all' | 'independent' | 'shared'>('all')
 
@@ -68,25 +63,9 @@ watch(modeFilter, () => {
 })
 
 onMounted(async () => {
-  const authResult = await authApi.state()
-  checking.value = false
-
-  if (!authResult.data) {
-    error.value = '无法检查认证状态'
+  if (!(await ensureAuthenticated())) {
     return
   }
-
-  if (!authResult.data.initialized) {
-    router.replace({ name: 'Init' })
-    return
-  }
-
-  if (!authResult.data.authenticated) {
-    router.replace({ name: 'Login' })
-    return
-  }
-
-  authenticated.value = true
   await loadData()
 })
 
@@ -370,11 +349,11 @@ async function handleUnbindTunnel(tunnel: TunnelBinding) {
                 </span>
               </span>
               <span class="policy-info-item">
-                <span class="policy-info-label" title="公网客户端 → 本地服务">下行</span>
+                <span class="policy-info-label">下行</span>
                 <span class="policy-info-value">{{ formatRate(selectedPolicy.downlink_value, selectedPolicy.downlink_unit) }}</span>
               </span>
               <span class="policy-info-item">
-                <span class="policy-info-label" title="本地服务 → 公网客户端">上行</span>
+                <span class="policy-info-label">上行</span>
                 <span class="policy-info-value">{{ formatRate(selectedPolicy.uplink_value, selectedPolicy.uplink_unit) }}</span>
               </span>
               <span class="policy-info-item">
@@ -413,7 +392,7 @@ async function handleUnbindTunnel(tunnel: TunnelBinding) {
                 <el-radio-button value="independent">独享</el-radio-button>
               </el-radio-group>
 
-              <el-empty v-if="filteredPolicies.length === 0" description="暂无策略，请新建" />
+              <el-empty v-if="filteredPolicies.length === 0" description="暂无策略" />
               <el-table
                 v-else
                 :data="filteredPolicies"
@@ -446,10 +425,7 @@ async function handleUnbindTunnel(tunnel: TunnelBinding) {
             <el-card class="list-card">
               <template #header>
                 <el-row justify="space-between" align="middle">
-                  <span class="list-title">
-                    绑定隧道
-                    <span v-if="selectedPolicy" class="tunnel-list-subtitle">（{{ selectedPolicy.name }}）</span>
-                  </span>
+                  <span class="list-title">绑定隧道</span>
                   <el-button
                     v-if="selectedPolicyId"
                     type="primary"
@@ -462,7 +438,7 @@ async function handleUnbindTunnel(tunnel: TunnelBinding) {
                 </el-row>
               </template>
 
-              <el-empty v-if="!selectedPolicyId" description="请选择策略查看绑定隧道" />
+              <el-empty v-if="!selectedPolicyId" description="暂无绑定隧道" />
               <el-empty v-else-if="!bindingsLoading && boundTunnels.length === 0" description="该策略暂无绑定隧道" />
               <el-table v-else :data="boundTunnels" height="100%" stripe v-loading="bindingsLoading">
                 <el-table-column prop="name" label="隧道名称" min-width="160" />
@@ -554,8 +530,7 @@ async function handleUnbindTunnel(tunnel: TunnelBinding) {
   border-left: 1px solid var(--el-border-color-light);
   padding-left: var(--spacing-lg);
 }
-.policy-info-label,
-.tunnel-list-subtitle {
+.policy-info-label {
   color: var(--el-text-color-secondary);
 }
 .policy-info-value {

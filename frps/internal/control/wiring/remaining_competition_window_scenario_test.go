@@ -11,7 +11,9 @@ import (
 	"testing"
 	"time"
 
+	controlbind "github.com/zightch/frp/frps/internal/control/bind"
 	"github.com/zightch/frp/frps/internal/control/bind/bindtest"
+	controlrepo "github.com/zightch/frp/frps/internal/control/repo"
 	"github.com/zightch/frp/frps/internal/testhooks"
 	"github.com/zightch/frp/frps/pkg/protocol"
 	sharedtestsupport "github.com/zightch/frp/frps/pkg/testsupport"
@@ -25,15 +27,15 @@ func TestServerScenarioSkipsOverlappingRuntimeScanRoundDuringRecoveryPush(t *tes
 	tokenID, tokenHash := fixedTestToken()
 	host := mustParseTestHost(t, "127.0.0.1")
 
-	listenKey := ListenKey{Protocol: "tcp", IP: "127.0.0.1", Port: uint16(freeTCPPort(t))}
+	listenKey := controlbind.ListenKey{Protocol: "tcp", IP: "127.0.0.1", Port: uint16(freeTCPPort(t))}
 	repo := &scriptedRuntimeRepository{
-		group: GroupRuntime{
+		group: controlrepo.GroupRuntime{
 			ID:               1,
 			Name:             "group-a",
 			Enabled:          true,
 			EffectiveIP:      "127.0.0.1",
 			ClientSecretHash: tokenHash,
-			Snapshot: ConfigSnapshot{
+			Snapshot: controlrepo.ConfigSnapshot{
 				Version:       1,
 				GeneratedAtMs: 100,
 			},
@@ -71,13 +73,13 @@ func TestServerScenarioSkipsOverlappingRuntimeScanRoundDuringRecoveryPush(t *tes
 	}
 	waitForIdleConfig(t, active.session)
 
-	repo.SetGroup(GroupRuntime{
+	repo.SetGroup(controlrepo.GroupRuntime{
 		ID:               1,
 		Name:             "group-a",
 		Enabled:          true,
 		EffectiveIP:      "127.0.0.1",
 		ClientSecretHash: tokenHash,
-		Snapshot: ConfigSnapshot{
+		Snapshot: controlrepo.ConfigSnapshot{
 			Version:       2,
 			GeneratedAtMs: 200,
 			Tunnels: []protocol.TunnelEntry{
@@ -204,17 +206,17 @@ func TestServerScenarioScanReusesFreshNetworkSnapshotBeforeRecoveryPush(t *testi
 	tokenID, tokenHash := fixedTestToken()
 	host := mustParseTestHost(t, "127.0.0.1")
 
-	initialListenKey := ListenKey{Protocol: "tcp", IP: "127.0.0.1", Port: uint16(freeTCPPort(t))}
-	recoveredListenKey := ListenKey{Protocol: "tcp", IP: "127.0.0.2", Port: uint16(freeTCPPortExcept(t, int(initialListenKey.Port)))}
+	initialListenKey := controlbind.ListenKey{Protocol: "tcp", IP: "127.0.0.1", Port: uint16(freeTCPPort(t))}
+	recoveredListenKey := controlbind.ListenKey{Protocol: "tcp", IP: "127.0.0.2", Port: uint16(freeTCPPortExcept(t, int(initialListenKey.Port)))}
 	network := &mutableSnapshotReader{snapshot: localIPv4Snapshot("127.0.0.1")}
 	repo := &mutableRepository{
-		group: GroupRuntime{
+		group: controlrepo.GroupRuntime{
 			ID:               1,
 			Name:             "group-a",
 			Enabled:          true,
 			EffectiveIP:      "127.0.0.1",
 			ClientSecretHash: tokenHash,
-			Snapshot: ConfigSnapshot{
+			Snapshot: controlrepo.ConfigSnapshot{
 				Version:       1,
 				GeneratedAtMs: 100,
 				Tunnels: []protocol.TunnelEntry{
@@ -264,13 +266,13 @@ func TestServerScenarioScanReusesFreshNetworkSnapshotBeforeRecoveryPush(t *testi
 		t.Fatalf("expected running session to occupy group slot, got %#v", runningState.Server.GroupSlots)
 	}
 
-	repo.group = GroupRuntime{
+	repo.group = controlrepo.GroupRuntime{
 		ID:               1,
 		Name:             "group-a",
 		Enabled:          true,
 		EffectiveIP:      "127.0.0.2",
 		ClientSecretHash: tokenHash,
-		Snapshot: ConfigSnapshot{
+		Snapshot: controlrepo.ConfigSnapshot{
 			Version:       2,
 			GeneratedAtMs: 200,
 			Tunnels: []protocol.TunnelEntry{
@@ -424,17 +426,17 @@ func TestServerScenarioShutdownWhileScanRecoveryBindBlockedLeavesNoListenerLeak(
 	tokenID, tokenHash := fixedTestToken()
 	host := mustParseTestHost(t, "127.0.0.1")
 
-	listenKey := ListenKey{Protocol: "tcp", IP: "127.0.0.1", Port: uint16(freeTCPPort(t))}
+	listenKey := controlbind.ListenKey{Protocol: "tcp", IP: "127.0.0.1", Port: uint16(freeTCPPort(t))}
 	listenerFactory := bindtest.NewScriptedListenerFactory()
 	listenerFactory.SetExternallyOccupied(listenKey, true)
 	repo := &scriptedRuntimeRepository{
-		group: GroupRuntime{
+		group: controlrepo.GroupRuntime{
 			ID:               1,
 			Name:             "group-a",
 			Enabled:          true,
 			EffectiveIP:      "127.0.0.1",
 			ClientSecretHash: tokenHash,
-			Snapshot: ConfigSnapshot{
+			Snapshot: controlrepo.ConfigSnapshot{
 				Version:       1,
 				GeneratedAtMs: 100,
 				Tunnels: []protocol.TunnelEntry{
@@ -551,17 +553,17 @@ func TestServerScenarioShutdownWhileRefreshBindBlockedDoesNotAttachStaleListener
 	tokenID, tokenHash := fixedTestToken()
 	host := mustParseTestHost(t, "127.0.0.1")
 
-	initialListenKey := ListenKey{Protocol: "tcp", IP: "127.0.0.1", Port: uint16(freeTCPPort(t))}
-	refreshedListenKey := ListenKey{Protocol: "tcp", IP: "127.0.0.1", Port: uint16(freeTCPPortExcept(t, int(initialListenKey.Port)))}
+	initialListenKey := controlbind.ListenKey{Protocol: "tcp", IP: "127.0.0.1", Port: uint16(freeTCPPort(t))}
+	refreshedListenKey := controlbind.ListenKey{Protocol: "tcp", IP: "127.0.0.1", Port: uint16(freeTCPPortExcept(t, int(initialListenKey.Port)))}
 	listenerFactory := bindtest.NewScriptedListenerFactory()
 	repo := &scriptedRuntimeRepository{
-		group: GroupRuntime{
+		group: controlrepo.GroupRuntime{
 			ID:               1,
 			Name:             "group-a",
 			Enabled:          true,
 			EffectiveIP:      "127.0.0.1",
 			ClientSecretHash: tokenHash,
-			Snapshot: ConfigSnapshot{
+			Snapshot: controlrepo.ConfigSnapshot{
 				Version:       1,
 				GeneratedAtMs: 100,
 				Tunnels: []protocol.TunnelEntry{
@@ -616,13 +618,13 @@ func TestServerScenarioShutdownWhileRefreshBindBlockedDoesNotAttachStaleListener
 	restoreHooks := testhooks.Install(controller)
 	defer restoreHooks()
 
-	repo.SetGroup(GroupRuntime{
+	repo.SetGroup(controlrepo.GroupRuntime{
 		ID:               1,
 		Name:             "group-a",
 		Enabled:          true,
 		EffectiveIP:      "127.0.0.1",
 		ClientSecretHash: tokenHash,
-		Snapshot: ConfigSnapshot{
+		Snapshot: controlrepo.ConfigSnapshot{
 			Version:       2,
 			GeneratedAtMs: 200,
 			Tunnels: []protocol.TunnelEntry{

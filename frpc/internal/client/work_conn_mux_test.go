@@ -259,7 +259,7 @@ func TestWorkMuxStopsSendingWhenPaused(t *testing.T) {
 		t.Fatalf("write local: %v", err)
 	}
 	time.Sleep(150 * time.Millisecond)
-	// 暂停生效前若已有一次读在飞，它仍会交付这一块数据；
+	// 暂停生效前若已有一次读尚未返回，它仍会交付这一块数据；
 	// 真正的不变量是暂停后不再发起新的本地读。
 	if got := counted.readCount(); got != readsBefore {
 		t.Fatalf("paused stream started %d new local reads", got-readsBefore)

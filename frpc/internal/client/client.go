@@ -12,7 +12,6 @@ import (
 
 	appconfig "github.com/zightch/frp/frpc/internal/config"
 	"github.com/zightch/frp/frps/pkg/framebuf"
-	"github.com/zightch/frp/frps/pkg/observe"
 	"github.com/zightch/frp/frps/pkg/protocol"
 	"github.com/zightch/frp/frps/pkg/transport"
 )
@@ -60,16 +59,9 @@ func New(cfg appconfig.Config, logger *slog.Logger, version string) *Client {
 	}
 }
 
-func (c *Client) Run(ctx context.Context) error {
-	if err := c.config.Validate(); err != nil {
-		return err
-	}
-
-	credentials, err := appconfig.ParseKey(c.config.Key)
-	if err != nil {
-		return err
-	}
-
+// Run 使用调用方已经校验并解析好的凭据运行客户端。
+// 配置校验（含 key 解析）只发生在启动入口，这里不再重复。
+func (c *Client) Run(ctx context.Context, credentials appconfig.Credentials) error {
 	var attempt uint64
 	for {
 		attempt++
@@ -89,9 +81,13 @@ func (c *Client) Run(ctx context.Context) error {
 	}
 }
 
+// waitReconnect 等待 delay 或上下文取消；测试可通过注入 reconnectSleep 控制。
 func (c *Client) waitReconnect(ctx context.Context, delay time.Duration) bool {
 	if c == nil {
 		return false
+	}
+	if delay <= 0 {
+		return true
 	}
 	if c.reconnectSleep != nil {
 		return c.reconnectSleep(ctx, delay)
@@ -113,11 +109,7 @@ func (c *Client) runOnce(ctx context.Context, credentials appconfig.Credentials)
 	}
 	defer conn.Close()
 
-	err = c.runSession(ctx, conn, credentials)
-	if err == nil {
-		return nil
-	}
-	return err
+	return c.runSession(ctx, conn, credentials)
 }
 
 func (c *Client) runSession(ctx context.Context, conn net.Conn, credentials appconfig.Credentials) error {
@@ -193,11 +185,6 @@ func (c *Client) applyConfigPush(conn net.Conn, state *sessionState, frame proto
 	}
 
 	reloadSummary := state.applyReloadedSnapshot(push)
-	if len(push.Tunnels) == 0 {
-		state.setRecoveryMode(observe.RecoveryModeEmptyConfig)
-	} else {
-		state.setRecoveryMode(observe.RecoveryModeRunning)
-	}
 	ackBody, err := protocol.MarshalConfigAck(protocol.ConfigAck{
 		ConfigVersion: push.ConfigVersion,
 		AppliedAtMs:   uint64(time.Now().UTC().UnixMilli()),

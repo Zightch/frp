@@ -114,15 +114,27 @@ const {
           <el-card class="filter-card">
             <el-row :gutter="16" align="middle">
               <el-col :xs="24" :sm="12" :md="6">
-                <el-select v-model="filterAssetType" placeholder="资产类型" size="small" clearable>
-                  <el-option label="全部" value="all" />
+                <el-select
+                  v-model="filterAssetType"
+                  placeholder="资产类型"
+                  size="small"
+                  clearable
+                  :value-on-clear="'all'"
+                >
+                  <el-option label="全部类型" value="all" />
                   <el-option label="证书" value="certificate" />
                   <el-option label="CA" value="ca" />
                 </el-select>
               </el-col>
               <el-col :xs="24" :sm="12" :md="6">
-                <el-select v-model="filterSource" placeholder="来源" size="small" clearable>
-                  <el-option label="全部" value="all" />
+                <el-select
+                  v-model="filterSource"
+                  placeholder="来源"
+                  size="small"
+                  clearable
+                  :value-on-clear="'all'"
+                >
+                  <el-option label="全部来源" value="all" />
                   <el-option label="上传" value="upload" />
                   <el-option label="生成" value="generated" />
                 </el-select>
@@ -386,9 +398,6 @@ const {
                     :value="ca.id"
                   />
                 </el-select>
-                <el-text size="small" type="info">
-                  选择上游 CA 将生成中间 CA，留空则生成自签根 CA
-                </el-text>
               </el-space>
             </el-form-item>
             <el-form-item label="CN" prop="common_name">
@@ -426,13 +435,6 @@ const {
                     :value="option.value"
                   />
                 </el-select>
-                <el-text
-                  v-if="isCustomGenerateKeyBitsAlgorithm(generateCaForm.key_algorithm)"
-                  size="small"
-                  type="info"
-                >
-                  RSA 密钥长度由管理员输入，必须是大于等于 {{ minimumRSAGenerateKeyBits }} 的 8 的倍数
-                </el-text>
               </el-space>
             </el-form-item>
             <el-form-item label="有效期(天)" prop="validity_days">
@@ -500,13 +502,6 @@ const {
                     :value="option.value"
                   />
                 </el-select>
-                <el-text
-                  v-if="isCustomGenerateKeyBitsAlgorithm(generateCertForm.key_algorithm)"
-                  size="small"
-                  type="info"
-                >
-                  RSA 密钥长度由管理员输入，必须是大于等于 {{ minimumRSAGenerateKeyBits }} 的 8 的倍数
-                </el-text>
               </el-space>
             </el-form-item>
             <el-form-item label="SAN 域名">
@@ -552,7 +547,7 @@ const {
           <el-descriptions-item label="更新时间">{{ detailAsset.updated_at }}</el-descriptions-item>
         </el-descriptions>
 
-        <el-divider content-position="left">证书信息</el-divider>
+        <el-divider content-position="left" />
 
         <el-descriptions :column="1" border>
           <el-descriptions-item label="Common Name">{{ detailAsset.common_name || '-' }}</el-descriptions-item>
@@ -584,7 +579,7 @@ const {
           <el-descriptions-item label="链长度">{{ detailAsset.chain_length }}</el-descriptions-item>
         </el-descriptions>
 
-        <el-divider content-position="left">私钥信息</el-divider>
+        <el-divider content-position="left" />
 
         <el-descriptions :column="1" border>
           <el-descriptions-item label="私钥状态">
@@ -640,9 +635,6 @@ const {
                 :value="item.item.id"
               />
             </el-select>
-            <el-text size="small" type="info">
-              选择祖先后，下载从当前资产到该祖先的完整证书链
-            </el-text>
           </el-space>
         </el-form-item>
 
@@ -656,9 +648,6 @@ const {
               default-expand-all
               @check="handleDownloadTreeCheck"
             />
-            <el-text size="small" type="info">
-              勾选要下载的资产，将打包为 ZIP 文件
-            </el-text>
           </el-space>
         </el-form-item>
       </el-form>

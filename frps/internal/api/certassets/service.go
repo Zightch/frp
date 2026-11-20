@@ -242,7 +242,7 @@ func (s *Service) activeEntryCertificateConflicts(ctx context.Context, assetIDs 
 		conflicts = append(conflicts, entryCertificateView{
 			UsageType: string(usage.UsageType),
 			AssetID:   &assetID,
-			UpdatedAt: usage.UpdatedAt.UTC().Format(schemaTimestampLayout),
+			UpdatedAt: usage.UpdatedAt.UTC().Format(storage.TimestampLayout),
 		})
 	}
 	return conflicts, nil

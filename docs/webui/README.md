@@ -4,7 +4,7 @@
 
 ## 当前有效条目
 
-- [当前基线](./overview.md)：技术栈、路由、已实现功能和界面结构。
+- [当前基线](./overview.md)：技术栈、路由、页面索引、认证会话和界面结构。
 - [视觉风格规范](./style-guide.md)：颜色、字体、间距和组件用法。
 - [分组配置页](./proxy-groups.md)：`/proxy-groups` 页面行为。
 - [证书资产管理页](./certificate-assets.md)：`/certificate-assets` 页面行为。

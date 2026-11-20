@@ -1,7 +1,6 @@
 package state
 
 import (
-	"errors"
 	"net"
 	"sort"
 	"strconv"
@@ -14,8 +13,8 @@ import (
 	controlconfigsync "github.com/zightch/frp/frps/internal/control/protocol/configsync"
 	controlsession "github.com/zightch/frp/frps/internal/control/session"
 	"github.com/zightch/frp/frps/internal/system"
-	"github.com/zightch/frp/frps/pkg/protocol"
 	"github.com/zightch/frp/frps/pkg/observe"
+	"github.com/zightch/frp/frps/pkg/protocol"
 	"github.com/zightch/frp/frps/pkg/tap"
 	"github.com/zightch/frp/frps/pkg/transport"
 )
@@ -26,17 +25,9 @@ type GroupRuntime = controldomainruntime.GroupRuntime
 type ConfigSnapshot = controldomainruntime.ConfigSnapshot
 
 var (
-	ErrConfigUpdateInFlight  = errors.New("config update already in flight")
 	ErrUnexpectedConfigAck   = controlconfigsync.ErrUnexpectedAck
 	ErrConfigVersionMismatch = controlconfigsync.ErrVersionMismatch
 )
-
-type ConfigPushOperation struct {
-	RequestID    uint32
-	Group        GroupRuntime
-	Snapshot     ConfigSnapshot
-	RecoveryMode observe.RecoveryMode
-}
 
 type ConfigApplyResult struct {
 	Group        GroupRuntime
@@ -540,10 +531,6 @@ func (s *ConcreteSessionState) SyncControlState(state controlsession.SessionStat
 	s.syncControlStateLocked(state)
 }
 
-func (s *ConcreteSessionState) SetControlState(state controlsession.SessionState) {
-	s.SyncControlState(state)
-}
-
 func (s *ConcreteSessionState) ApplyControlEvent(event controlsession.Event) controlsession.SessionState {
 	state := s.ControlState()
 	next := controlsession.Advance(state, event)
@@ -591,27 +578,6 @@ func (s *ConcreteSessionState) prepareDesiredGroupUpdateLocked(group GroupRuntim
 	}
 }
 
-func (s *ConcreteSessionState) PrepareConfigPush(group GroupRuntime, snapshot ConfigSnapshot) (ConfigPushOperation, error) {
-	state := s.ControlState()
-	if state.Pending != nil {
-		return ConfigPushOperation{}, ErrConfigUpdateInFlight
-	}
-
-	group.Snapshot = snapshot
-	next := s.ApplyControlEvent(s.PrepareDesiredGroupUpdate(group))
-	if next.Pending == nil {
-		return ConfigPushOperation{}, ErrConfigUpdateInFlight
-	}
-
-	recoveryMode := controldomainruntime.PendingRecoveryModeForSnapshot(snapshot)
-	return ConfigPushOperation{
-		RequestID:    next.Pending.RequestID,
-		Group:        group,
-		Snapshot:     snapshot,
-		RecoveryMode: recoveryMode,
-	}, nil
-}
-
 func (s *ConcreteSessionState) PreviewAcceptedConfig(requestID uint32, version uint64) (ConfigApplyResult, error) {
 	state := s.ControlState()
 	if state.Pending == nil || requestID != state.Pending.RequestID {
@@ -631,23 +597,6 @@ func (s *ConcreteSessionState) PreviewAcceptedConfig(requestID uint32, version u
 	return ConfigApplyResult{
 		Group:        group,
 		Snapshot:     group.Snapshot,
-		RecoveryMode: configState.RecoveryMode,
-	}, nil
-}
-
-func (s *ConcreteSessionState) AcceptConfigAck(requestID uint32, version uint64) (ConfigApplyResult, error) {
-	if _, err := s.PreviewAcceptedConfig(requestID, version); err != nil {
-		return ConfigApplyResult{}, err
-	}
-	s.ApplyControlEvent(controlsession.ConfigAckReceived{
-		RequestID:     requestID,
-		ConfigVersion: version,
-	})
-
-	configState, _ := s.ObserveState()
-	return ConfigApplyResult{
-		Group:        configState.Group,
-		Snapshot:     configState.Group.Snapshot,
 		RecoveryMode: configState.RecoveryMode,
 	}, nil
 }

@@ -10,20 +10,11 @@
 
 - 只围绕已进入真实后端链路的管理功能开发页面
 - 不提前做壳层、概览页或未来功能导航
-- 后端未落地的能力先写到 `docs/frps/design/`，不要直接做成页面事实
+- 后端未实现的能力先写到 `docs/frps/design/`，不要直接做成页面事实
 
 ## 当前页面边界
 
-当前 WebUI 承接：
-
-- `/init`
-- `/login`
-- `/proxy-groups`
-- `/rate-policies`
-- `/certificate-assets`
-- `/settings/entry-certificates`
-- `/settings/timeouts`
-- `/diagnostics`
+当前页面路由与功能清单见 [docs/webui/overview.md](../../webui/overview.md)。
 
 ## 命令
 

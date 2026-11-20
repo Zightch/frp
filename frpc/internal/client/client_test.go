@@ -197,7 +197,7 @@ func TestClientRunRetriesWithFixedDelay(t *testing.T) {
 		return false
 	}
 
-	if err := client.Run(ctx); err != nil {
+	if err := client.Run(ctx, credentials); err != nil {
 		t.Fatalf("run should keep retrying, got %v", err)
 	}
 	if dialCount != 1 {
@@ -214,6 +214,130 @@ func TestClientRunRetriesWithFixedDelay(t *testing.T) {
 	case <-serverDone:
 	case <-time.After(2 * time.Second):
 		t.Fatal("mock server did not exit")
+	}
+}
+
+func TestClientRunReconnectKeepsFixedDelayAndLogsEachDisconnect(t *testing.T) {
+	credentials := testCredentials(t)
+	logBuffer := &bytes.Buffer{}
+	client := New(
+		testConfig(),
+		slog.New(slog.NewTextHandler(logBuffer, &slog.HandlerOptions{Level: slog.LevelInfo})),
+		"test-client",
+	)
+
+	var dialCount int
+	serverDone := make(chan struct{}, 3)
+	client.dialContext = func(_ context.Context, _, _ string) (net.Conn, error) {
+		dialCount++
+		attempt := dialCount
+		clientConn, serverConn := net.Pipe()
+		go func() {
+			defer func() { serverDone <- struct{}{} }()
+			defer serverConn.Close()
+
+			performPlainTransportHello(t, serverConn, credentials.ClientID)
+
+			frame := readFrame(t, serverConn)
+			if frame.Type != protocol.TypeAuthBegin {
+				t.Errorf("expected auth.begin, got %s", frame.Type.String())
+				return
+			}
+			frame = serveAuthChallenge(t, serverConn, frame, credentials)
+
+			if attempt < 3 {
+				errorBody, err := protocol.MarshalErrorBody(protocol.ErrorBody{
+					ErrorCode: protocol.ErrorCodeAuthClientLimitReached,
+					Retryable: true,
+					Message:   "auth rejected",
+				})
+				if err != nil {
+					t.Errorf("marshal error body: %v", err)
+					return
+				}
+				writeFrame(t, serverConn, protocol.Frame{
+					Type:      protocol.TypeError,
+					RequestID: frame.RequestID,
+					Body:      errorBody,
+				})
+				return
+			}
+
+			helloBody, err := protocol.MarshalServerHello(protocol.ServerHello{
+				HeartbeatIntervalMs: 60000,
+				SessionID:           11,
+				ServerVersion:       "test-server",
+			})
+			if err != nil {
+				t.Errorf("marshal server.hello: %v", err)
+				return
+			}
+			writeFrame(t, serverConn, protocol.Frame{
+				Type:      protocol.TypeServerHello,
+				RequestID: frame.RequestID,
+				Body:      helloBody,
+			})
+
+			pushBody, err := protocol.MarshalConfigPush(protocol.ConfigPush{
+				ConfigVersion: 1,
+				GeneratedAtMs: 1,
+			})
+			if err != nil {
+				t.Errorf("marshal config.push: %v", err)
+				return
+			}
+			writeFrame(t, serverConn, protocol.Frame{
+				Type:      protocol.TypeConfigPush,
+				RequestID: 2147483648,
+				Body:      pushBody,
+			})
+
+			ack := readFrame(t, serverConn)
+			if ack.Type != protocol.TypeConfigAck {
+				t.Errorf("expected config.ack, got %s", ack.Type.String())
+			}
+			// 返回后关闭控制连接，模拟成功登录后又断线。
+		}()
+		return clientConn, nil
+	}
+
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+
+	var waits []time.Duration
+	client.reconnectSleep = func(_ context.Context, delay time.Duration) bool {
+		waits = append(waits, delay)
+		if len(waits) >= 3 {
+			cancel()
+			return false
+		}
+		return true
+	}
+
+	if err := client.Run(ctx, credentials); err != nil {
+		t.Fatalf("run: %v", err)
+	}
+	if dialCount != 3 {
+		t.Fatalf("expected three dial attempts, got %d", dialCount)
+	}
+	if len(waits) != 3 {
+		t.Fatalf("expected three reconnect waits, got %d", len(waits))
+	}
+	for index, wait := range waits {
+		if wait != reconnectDelay {
+			t.Fatalf("wait %d = %s, want fixed %s", index+1, wait, reconnectDelay)
+		}
+	}
+	if got := strings.Count(logBuffer.String(), "重连 frps 中..."); got != 2 {
+		t.Fatalf("expected one reconnect info line per disconnect (2), got %d: %q", got, logBuffer.String())
+	}
+
+	for i := 0; i < 3; i++ {
+		select {
+		case <-serverDone:
+		case <-time.After(2 * time.Second):
+			t.Fatal("mock server did not exit")
+		}
 	}
 }
 
@@ -444,7 +568,7 @@ func TestSessionStateLocalUDPTargetSupportsSingleAndRange(t *testing.T) {
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			got, err := state.localUDPTarget(tt.open)
+			_, got, err := state.localUDPTarget(tt.open)
 			if err != nil {
 				t.Fatalf("local udp target: %v", err)
 			}
@@ -508,7 +632,7 @@ func TestSessionStateLocalTargetSupportsSingleAndRange(t *testing.T) {
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			got, err := state.localTarget(tt.open)
+			_, got, err := state.localTarget(tt.open)
 			if err != nil {
 				t.Fatalf("local target: %v", err)
 			}

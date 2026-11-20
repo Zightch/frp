@@ -1,8 +1,6 @@
 import { onMounted, onUnmounted, ref, watch } from 'vue'
-import { useRouter } from 'vue-router'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import {
-  authApi,
   diagnosticsApi,
   type DiagnosticsCapture,
   type DiagnosticsConnection,
@@ -10,15 +8,12 @@ import {
   type DiagnosticsGroupConnections,
   type DiagnosticsSystem
 } from '@/api'
+import { useAuthGuard } from '@/composables/useAuthGuard'
 
 export type DiagnosticsTab = 'system' | 'groups' | 'connections' | 'captures'
 
 export function useDiagnosticsView() {
-  const router = useRouter()
-
-  const checking = ref(true)
-  const authenticated = ref(false)
-  const error = ref('')
+  const { checking, authenticated, error, ensureAuthenticated } = useAuthGuard()
 
   const activeTab = ref<DiagnosticsTab>('system')
 
@@ -221,7 +216,7 @@ export function useDiagnosticsView() {
       return
     }
 
-    ElMessage.success('抓包已开始，可在“抓包”标签查看')
+    ElMessage.success('抓包已开始')
     await loadCaptures(true)
   }
 
@@ -293,23 +288,9 @@ export function useDiagnosticsView() {
   })
 
   onMounted(async () => {
-    const authResult = await authApi.state()
-    checking.value = false
-
-    if (!authResult.data) {
-      error.value = '无法检查认证状态'
+    if (!(await ensureAuthenticated())) {
       return
     }
-    if (!authResult.data.initialized) {
-      router.replace({ name: 'Init' })
-      return
-    }
-    if (!authResult.data.authenticated) {
-      router.replace({ name: 'Login' })
-      return
-    }
-
-    authenticated.value = true
     clockTimer = window.setInterval(() => {
       nowMs.value = Date.now()
     }, 1000)

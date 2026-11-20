@@ -78,7 +78,7 @@ go run ./cmd/stabilitymatrix -profile config-churn,soak
 
 这些旋钮只改变场景规模，不改变断言标准。
 
-## 5. 当前落地场景
+## 5. 当前已实现场景
 
 稳定性补充层当前直接覆盖以下正式测试：
 

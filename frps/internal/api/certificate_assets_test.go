@@ -33,10 +33,10 @@ func TestCertificateAssetsLifecycle(t *testing.T) {
 
 	server, err := NewServer(
 		Options{
-			Addr:              "127.0.0.1:7080",
-			
-			Store:             store,
-			Auth:              manager,
+			Addr: "127.0.0.1:7080",
+
+			Store: store,
+			Auth:  manager,
 		},
 		slog.New(slog.NewTextHandler(io.Discard, nil)),
 		"test",
@@ -184,10 +184,10 @@ func TestCertificateAssetsExpiredAssetStillListsAndDeletes(t *testing.T) {
 
 	server, err := NewServer(
 		Options{
-			Addr:              "127.0.0.1:7080",
-			
-			Store:             store,
-			Auth:              manager,
+			Addr: "127.0.0.1:7080",
+
+			Store: store,
+			Auth:  manager,
 		},
 		slog.New(slog.NewTextHandler(io.Discard, nil)),
 		"test",
@@ -295,10 +295,10 @@ func TestCertificateAssetsGenerateSupportsCustomKeySpec(t *testing.T) {
 
 	server, err := NewServer(
 		Options{
-			Addr:              "127.0.0.1:7080",
-			
-			Store:             store,
-			Auth:              manager,
+			Addr: "127.0.0.1:7080",
+
+			Store: store,
+			Auth:  manager,
 		},
 		slog.New(slog.NewTextHandler(io.Discard, nil)),
 		"test",
@@ -420,10 +420,10 @@ func TestCertificateAssetsGenerateRejectsInvalidKeyBits(t *testing.T) {
 
 	server, err := NewServer(
 		Options{
-			Addr:              "127.0.0.1:7080",
-			
-			Store:             store,
-			Auth:              manager,
+			Addr: "127.0.0.1:7080",
+
+			Store: store,
+			Auth:  manager,
 		},
 		slog.New(slog.NewTextHandler(io.Discard, nil)),
 		"test",
@@ -470,10 +470,10 @@ func TestCertificateAssetsUpdateMetadata(t *testing.T) {
 
 	server, err := NewServer(
 		Options{
-			Addr:              "127.0.0.1:7080",
-			
-			Store:             store,
-			Auth:              manager,
+			Addr: "127.0.0.1:7080",
+
+			Store: store,
+			Auth:  manager,
 		},
 		slog.New(slog.NewTextHandler(io.Discard, nil)),
 		"test",
@@ -546,10 +546,10 @@ func TestCertificateAssetsUpdateMetadataRejectsNameConflict(t *testing.T) {
 
 	server, err := NewServer(
 		Options{
-			Addr:              "127.0.0.1:7080",
-			
-			Store:             store,
-			Auth:              manager,
+			Addr: "127.0.0.1:7080",
+
+			Store: store,
+			Auth:  manager,
 		},
 		slog.New(slog.NewTextHandler(io.Discard, nil)),
 		"test",
@@ -613,10 +613,10 @@ func TestCertificateAssetsPasteRejectsInvalidContent(t *testing.T) {
 
 	server, err := NewServer(
 		Options{
-			Addr:              "127.0.0.1:7080",
-			
-			Store:             store,
-			Auth:              manager,
+			Addr: "127.0.0.1:7080",
+
+			Store: store,
+			Auth:  manager,
 		},
 		slog.New(slog.NewTextHandler(io.Discard, nil)),
 		"test",
@@ -660,10 +660,10 @@ func TestCertificateAssetsPasteAutoDetectsTypeAndIssuer(t *testing.T) {
 
 	server, err := NewServer(
 		Options{
-			Addr:              "127.0.0.1:7080",
-			
-			Store:             store,
-			Auth:              manager,
+			Addr: "127.0.0.1:7080",
+
+			Store: store,
+			Auth:  manager,
 		},
 		slog.New(slog.NewTextHandler(io.Discard, nil)),
 		"test",
@@ -761,10 +761,10 @@ func TestCertificateAssetsUploadRejectsDuplicateContent(t *testing.T) {
 
 	server, err := NewServer(
 		Options{
-			Addr:              "127.0.0.1:7080",
-			
-			Store:             store,
-			Auth:              manager,
+			Addr: "127.0.0.1:7080",
+
+			Store: store,
+			Auth:  manager,
 		},
 		slog.New(slog.NewTextHandler(io.Discard, nil)),
 		"test",
@@ -832,10 +832,10 @@ func TestCertificateAssetsDeleteCascadeIncludesUploadedDependencyChain(t *testin
 
 	server, err := NewServer(
 		Options{
-			Addr:              "127.0.0.1:7080",
-			
-			Store:             store,
-			Auth:              manager,
+			Addr: "127.0.0.1:7080",
+
+			Store: store,
+			Auth:  manager,
 		},
 		slog.New(slog.NewTextHandler(io.Discard, nil)),
 		"test",
@@ -989,10 +989,10 @@ func TestCertificateAssetDownloadOptionsDifferentiateGeneratedAndUploadedAssets(
 
 	server, err := NewServer(
 		Options{
-			Addr:              "127.0.0.1:7080",
-			
-			Store:             store,
-			Auth:              manager,
+			Addr: "127.0.0.1:7080",
+
+			Store: store,
+			Auth:  manager,
 		},
 		slog.New(slog.NewTextHandler(io.Discard, nil)),
 		"test",
@@ -1106,10 +1106,10 @@ func TestCertificateAssetDownloadGeneratedLeafSingleAndChain(t *testing.T) {
 
 	server, err := NewServer(
 		Options{
-			Addr:              "127.0.0.1:7080",
-			
-			Store:             store,
-			Auth:              manager,
+			Addr: "127.0.0.1:7080",
+
+			Store: store,
+			Auth:  manager,
 		},
 		slog.New(slog.NewTextHandler(io.Discard, nil)),
 		"test",
@@ -1214,10 +1214,10 @@ func TestCertificateAssetDownloadGeneratedCATree(t *testing.T) {
 
 	server, err := NewServer(
 		Options{
-			Addr:              "127.0.0.1:7080",
-			
-			Store:             store,
-			Auth:              manager,
+			Addr: "127.0.0.1:7080",
+
+			Store: store,
+			Auth:  manager,
 		},
 		slog.New(slog.NewTextHandler(io.Discard, nil)),
 		"test",
@@ -1307,10 +1307,10 @@ func TestCertificateAssetDownloadUploadedAssetOriginalOnly(t *testing.T) {
 
 	server, err := NewServer(
 		Options{
-			Addr:              "127.0.0.1:7080",
-			
-			Store:             store,
-			Auth:              manager,
+			Addr: "127.0.0.1:7080",
+
+			Store: store,
+			Auth:  manager,
 		},
 		slog.New(slog.NewTextHandler(io.Discard, nil)),
 		"test",

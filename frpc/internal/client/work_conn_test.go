@@ -156,7 +156,7 @@ func TestClientOpenTCPWorkConn(t *testing.T) {
 	}
 
 	state := newSessionState(1000)
-	state.setIdentity(11, "conn-1")
+	state.setIdentity(11)
 	state.setTCPWorkConfig(8, workSecret)
 
 	conn, err := client.openTCPWorkConn(context.Background(), state)

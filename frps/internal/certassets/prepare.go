@@ -34,10 +34,6 @@ type Runtime struct {
 	assetsByID    map[int64]PreparedAsset
 }
 
-func PrepareRuntime(ctx context.Context, repo Repository) (*Runtime, error) {
-	return PrepareRuntimeWithOptions(ctx, repo, PrepareOptions{})
-}
-
 func PrepareRuntimeWithOptions(ctx context.Context, repo Repository, options PrepareOptions) (*Runtime, error) {
 	if repo == nil {
 		return nil, fmt.Errorf("certificate assets repository is nil")

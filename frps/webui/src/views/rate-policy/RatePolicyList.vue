@@ -39,7 +39,7 @@ const emit = defineEmits<{
     </el-radio-group>
 
     <div v-loading="loading" class="list-loading">
-      <el-empty v-if="policies.length === 0" description="暂无策略，请新建" :image-size="72" />
+      <el-empty v-if="policies.length === 0" description="暂无策略" :image-size="72" />
       <div v-else class="policy-list">
         <el-card
           v-for="policy in policies"
@@ -60,8 +60,8 @@ const emit = defineEmits<{
             </span>
           </span>
           <span class="policy-rates">
-            <span><span class="meta-label" title="公网客户端 → 本地服务">下行</span><strong>{{ formatRate(policy.downlink_value, policy.downlink_unit) }}</strong></span>
-            <span><span class="meta-label" title="本地服务 → 公网客户端">上行</span><strong>{{ formatRate(policy.uplink_value, policy.uplink_unit) }}</strong></span>
+            <span><span class="meta-label">下行</span><strong>{{ formatRate(policy.downlink_value, policy.downlink_unit) }}</strong></span>
+            <span><span class="meta-label">上行</span><strong>{{ formatRate(policy.uplink_value, policy.uplink_unit) }}</strong></span>
             <span><span class="meta-label">绑定</span><strong>{{ policy.tunnel_count }} 条</strong></span>
           </span>
         </el-card>

@@ -102,6 +102,16 @@ watch(detailCapture, value => {
 function openDetail(capture: DiagnosticsCapture) {
   detailID.value = capture.id
 }
+
+function formatConnectionKind(kind: string): string {
+  if (kind === 'tcp_stream') {
+    return 'TCP 流'
+  }
+  if (kind === 'udp_session') {
+    return 'UDP 会话'
+  }
+  return kind
+}
 </script>
 
 <template>
@@ -149,10 +159,6 @@ function openDetail(capture: DiagnosticsCapture) {
     </div>
 
     <el-card v-loading="capturesLoading" class="capture-card">
-      <template #header>
-        <span class="section-title">抓包记录</span>
-      </template>
-
       <el-table v-if="!isMobile" :data="filteredCaptures" stripe class="section-table">
         <el-table-column prop="id" label="ID" width="70" align="right" />
         <el-table-column label="分组 / 隧道" min-width="150">
@@ -262,7 +268,7 @@ function openDetail(capture: DiagnosticsCapture) {
         </el-descriptions-item>
         <el-descriptions-item label="协议">{{ detailCapture.protocol }}</el-descriptions-item>
         <el-descriptions-item label="连接">
-          {{ detailCapture.connection_kind }} #{{ detailCapture.connection_id }}
+          {{ formatConnectionKind(detailCapture.connection_kind) }} #{{ detailCapture.connection_id }}
         </el-descriptions-item>
         <el-descriptions-item label="公网客户端">
           {{ detailCapture.client_addr }}
@@ -332,10 +338,6 @@ function openDetail(capture: DiagnosticsCapture) {
 }
 .capture-card {
   min-width: 0;
-}
-.section-title {
-  font-weight: 600;
-  color: var(--el-text-color-primary);
 }
 .section-table {
   width: 100%;

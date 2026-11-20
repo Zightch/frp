@@ -32,6 +32,16 @@ jobs:
           go-version-file: frps/go.mod
           cache-dependency-path: frps/go.sum
 
+      - name: Check formatting
+        if: runner.os == 'Linux'
+        run: |
+          unformatted=$(gofmt -l frps frpc scripts)
+          if [ -n "$unformatted" ]; then
+            echo "gofmt 未通过这些文件："
+            echo "$unformatted"
+            exit 1
+          fi
+
       - name: Vet frps
         working-directory: frps
         run: go vet ./...
@@ -46,6 +56,10 @@ jobs:
 
       - name: Test frpc
         working-directory: frpc
+        run: go test ./...
+
+      - name: Test scripts/package
+        working-directory: scripts/package
         run: go test ./...
 
   webui:

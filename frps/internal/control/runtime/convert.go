@@ -5,8 +5,8 @@ import (
 
 	controldomainruntime "github.com/zightch/frp/frps/internal/control/domain/runtime"
 	controlsession "github.com/zightch/frp/frps/internal/control/session"
-	"github.com/zightch/frp/frps/pkg/protocol"
 	"github.com/zightch/frp/frps/pkg/observe"
+	"github.com/zightch/frp/frps/pkg/protocol"
 )
 
 type GroupRuntime = controldomainruntime.GroupRuntime

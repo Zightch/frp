@@ -24,7 +24,9 @@ import (
 
 	"github.com/zightch/frp/frps/internal/certassets"
 	"github.com/zightch/frp/frps/internal/config"
-	"github.com/zightch/frp/frps/internal/control"
+	controlrepo "github.com/zightch/frp/frps/internal/control/repo"
+	"github.com/zightch/frp/frps/internal/control/wiring"
+	"github.com/zightch/frp/frps/internal/dbschema"
 	"github.com/zightch/frp/frps/internal/settings/timeouts"
 	"github.com/zightch/frp/frps/internal/storage"
 	"github.com/zightch/frp/frps/internal/system"
@@ -246,13 +248,13 @@ func startStartupScenarioApp(t *testing.T) (*App, string, string, context.Cancel
 
 	tokenHash := sha256.Sum256([]byte("startup-scan-token"))
 	repo := &blockingControlRepository{
-		group: control.GroupRuntime{
+		group: controlrepo.GroupRuntime{
 			ID:               1,
 			Name:             "group-a",
 			Enabled:          true,
 			EffectiveIP:      system.AnyIPv4,
 			ClientSecretHash: tokenHash,
-			Snapshot: control.ConfigSnapshot{
+			Snapshot: controlrepo.ConfigSnapshot{
 				Version:       1,
 				GeneratedAtMs: 1,
 				Tunnels: []protocol.TunnelEntry{
@@ -272,13 +274,13 @@ func startStartupScenarioApp(t *testing.T) (*App, string, string, context.Cancel
 	}
 
 	originalNewControlServer := newControlServer
-	newControlServer = func(options control.Options, logger *slog.Logger, version string) *control.Server {
+	newControlServer = func(options wiring.Options, logger *slog.Logger, version string) *wiring.Server {
 		options.Repository = repo
 		options.Store = nil
 		values := options.Timeouts.Current()
 		values.RuntimeScanPoll = time.Hour
 		options.Timeouts = timeouts.NewProvider(values)
-		return control.NewServer(options, logger, version)
+		return wiring.NewServer(options, logger, version)
 	}
 	t.Cleanup(func() {
 		newControlServer = originalNewControlServer
@@ -400,7 +402,7 @@ func seedStartupScenarioDatabase(t *testing.T, dbPath string, blockedPort int) {
 	}
 	defer store.Close()
 
-	if err := ensureDatabaseSchema(context.Background(), store, "sqlite"); err != nil {
+	if err := dbschema.Ensure(context.Background(), store, "sqlite"); err != nil {
 		t.Fatalf("ensure startup scenario schema: %v", err)
 	}
 

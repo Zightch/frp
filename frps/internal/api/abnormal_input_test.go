@@ -8,6 +8,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/zightch/frp/frps/internal/api/groupconfig"
 	"github.com/zightch/frp/frps/internal/system"
 )
 
@@ -183,7 +184,7 @@ func TestCreateTunnelIgnoresRemovedTunnelTLSFields(t *testing.T) {
 
 	server, err := NewServer(
 		Options{
-			Addr: "127.0.0.1:7080",
+			Addr:  "127.0.0.1:7080",
 			Store: store,
 			Network: staticSnapshotReader{
 				snapshot: system.Snapshot{
@@ -313,13 +314,13 @@ func TestTunnelStatusesDisableCombinationsDeriveFromConfig(t *testing.T) {
 		statuses[item["name"].(string)] = item
 	}
 
-	if statuses["disabled-only"]["status"] != tunnelStatusDisabled {
+	if statuses["disabled-only"]["status"] != groupconfig.TunnelStatusDisabled {
 		t.Fatalf("unexpected disabled-only status: %#v", statuses["disabled-only"])
 	}
-	if statuses["group-disabled-enabled-tunnel"]["status"] != tunnelStatusDisabled {
+	if statuses["group-disabled-enabled-tunnel"]["status"] != groupconfig.TunnelStatusDisabled {
 		t.Fatalf("unexpected group-disabled-enabled-tunnel status: %#v", statuses["group-disabled-enabled-tunnel"])
 	}
-	if statuses["healthy"]["status"] != tunnelStatusEnabled {
+	if statuses["healthy"]["status"] != groupconfig.TunnelStatusEnabled {
 		t.Fatalf("unexpected healthy status: %#v", statuses["healthy"])
 	}
 	if statuses["healthy"]["status_reason"] != nil {

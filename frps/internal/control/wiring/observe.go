@@ -3,6 +3,7 @@ package wiring
 import (
 	"context"
 
+	controlrepo "github.com/zightch/frp/frps/internal/control/repo"
 	controlobserve "github.com/zightch/frp/frps/internal/control/runtime/observe"
 	"github.com/zightch/frp/frps/pkg/observe"
 )
@@ -32,7 +33,7 @@ func (s *Server) ObserveState() observe.ServerObservedState {
 	})
 }
 
-func (s *Server) observeGroups() []GroupRuntime {
+func (s *Server) observeGroups() []controlrepo.GroupRuntime {
 	if s == nil || s.repo == nil {
 		return nil
 	}

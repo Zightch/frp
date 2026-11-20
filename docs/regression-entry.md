@@ -1,6 +1,6 @@
 # 仓库级回归入口
 
-更新时间：2026-11-14
+更新时间：2026-11-20
 
 本文档是当前仓库的统一回归入口，只收录已经存在且当前有效的 Go 定向测试、模块级 `go test`、WebUI 构建和 Python e2e 命令矩阵。
 
@@ -82,8 +82,8 @@ go test ./internal/control/session ./internal/control/session/executor ./interna
 ```powershell
 cd frps
 go test ./internal/diagnostics/... ./pkg/tap/...
-go test ./internal/api -run 'TestDiagnostics'
-go test ./internal/control/wiring -run 'TestCopyTCPRawConn'
+go test ./internal/api -run 'TestDiagnosticsEndpointsRequireSessionAndReturnReadModels'
+go test ./internal/control/wiring -run 'TestRelayMuxToPublicWritesPayloadAndHalfCloses'
 ```
 
 抓包文件写在 `capture.dir`，默认 `./capture`，相对路径按配置文件所在目录解析。
@@ -108,7 +108,7 @@ go test ./...
 
 ```powershell
 cd frpc
-go test ./internal/client -run 'TestClientRunSessionMaintainsTCPWorkPool|TestClientRunSessionReplenishesClosedTCPWorkConn|TestClientRunSessionRebuildsTCPWorkPoolAcrossSessions|TestClientHandleWorkStreamOpenUsesSnapshotForFirstStream|TestClientHandleWorkStreamOpenUsesReloadedSnapshotForNewStreams|TestClientRunExitsOnTerminalRemoteErrorWithoutReconnect' -count=1
+go test ./internal/client -run 'TestClientRunSessionMaintainsTCPWorkPool|TestClientRunSessionReplenishesClosedTCPWorkConn|TestClientRunSessionRebuildsTCPWorkPoolAcrossSessions|TestClientHandleWorkStreamOpenUsesSnapshotForFirstStream|TestClientHandleWorkStreamOpenUsesReloadedSnapshotForNewStreams|TestIsTerminalRemoteErrorFollowsRetryableFlag' -count=1
 ```
 
 ### 2.3 WebUI
@@ -147,7 +147,7 @@ python test/e2e_management_webui.py --webui-prefix /frps
 - `e2e_tcp_single.py --scenario hot_reload`：在线整组热重载后，旧 TCP 运行态被关闭，新快照继续接流。
 - `e2e_tcp_single.py --scenario rate_limit_independent`：独享限速策略按 tunnel 各自持有令牌桶。
 - `e2e_tcp_single.py --scenario rate_limit_shared`：共享限速策略下多条单端口 TCP 隧道竞争同一对令牌桶。
-- `e2e_tcp_single.py --scenario rate_limit_reload`：在线策略更新后，新速率立即进入真实 TCP 数据面。
+- `e2e_tcp_single.py --scenario rate_limit_reload`：在线策略更新后，新速率立即进入实际 TCP 数据面。
 - `e2e_tcp_range.py`：TCP range 偏移映射，并同轮确认 TCP single 不回退。
 - `e2e_tcp_range.py --scenario hot_reload`：range tunnel 在线热重载后按新偏移规则继续生效。
 - `e2e_udp_single.py --scenario happy_path`：UDP 单端口最小正向链路。
@@ -185,6 +185,6 @@ python test/e2e_tcp_perf_matrix.py
 2. 控制面改动必须补跑 `go test -tags testhooks ./internal/control/...`。
 3. 当前子步骤结束后，跑受影响模块的 `go test ./...`；发布前再跑 `go test -tags testhooks ./...`。
 4. WebUI 改动跑 `npx vue-tsc -b` 与 `npm run build`。
-5. 准备归档当前阶段或关闭当前轮时，跑一遍核心 Python e2e 矩阵。
+5. 准备归档或关闭当前轮时，跑一遍核心 Python e2e 矩阵。
 6. 涉及并发、恢复、资源或平台稳定性风险时，再跑 `go run ./cmd/stabilitymatrix -profile all`。
 7. CI 是上述矩阵的兜底：push 后在 Actions 中确认 `Go`、`WebUI`、`E2E` 三个 job 全绿。

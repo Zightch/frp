@@ -402,7 +402,7 @@ func controlCoreTests() []string {
 		"TestServerScenarioRejectsOutOfOrderRecoveryAckWithoutLeavingPendingOrListeners",
 		"TestServerScenarioRejectsDuplicateRefreshAckWithoutLeavingListenersOrPending",
 		"TestServerScenarioDelayedOldHeartbeatAndErrorFramesDoNotAffectReplacementSession",
-		"TestServerUnregisterOldSessionKeepsReplacementSlotAndSession",
+		"TestServerSecondClaimRejectedWhileOldSessionOwnsSlot",
 		"TestServerScenarioReleasingBlockedStartupBindAfterClientDisconnectLeavesNoListenerLeak",
 		"TestServerScenarioReleasingBlockedStartupBindAfterDisableRefreshDoesNotAttachStaleListener",
 		"TestServerScenarioReleasingBlockedStartupBindAfterGroupDeletionLeavesNoListenerLeak",

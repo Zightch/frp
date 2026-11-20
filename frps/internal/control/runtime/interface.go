@@ -9,8 +9,8 @@ import (
 	controllistener "github.com/zightch/frp/frps/internal/control/runtime/listener"
 	controlruntimestate "github.com/zightch/frp/frps/internal/control/runtime/state"
 	controlsession "github.com/zightch/frp/frps/internal/control/session"
-	"github.com/zightch/frp/frps/pkg/protocol"
 	"github.com/zightch/frp/frps/pkg/observe"
+	"github.com/zightch/frp/frps/pkg/protocol"
 )
 
 // SessionState 是 controlsession.SessionState 的别名

@@ -22,7 +22,6 @@ function statusType(group: ProxyGroup): 'success' | 'info' | 'danger' {
 <template>
   <section class="group-selection-panel">
     <div class="panel-heading">
-      <h2>当前分组</h2>
       <el-button type="primary" :icon="Plus" @click="emit('create')">新建分组</el-button>
     </div>
 
@@ -41,7 +40,7 @@ function statusType(group: ProxyGroup): 'success' | 'info' | 'danger' {
         </span>
       </el-option>
     </el-select>
-    <el-empty v-else description="暂无分组，请新建" :image-size="72" />
+    <el-empty v-else description="暂无分组" :image-size="72" />
   </section>
 </template>
 
@@ -61,13 +60,8 @@ function statusType(group: ProxyGroup): 'success' | 'info' | 'danger' {
 }
 
 .panel-heading {
+  justify-content: flex-end;
   margin-bottom: var(--spacing-sm);
-}
-
-.panel-heading h2 {
-  margin: 0;
-  font-size: 16px;
-  line-height: 24px;
 }
 
 .group-select {

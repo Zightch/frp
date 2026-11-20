@@ -258,13 +258,13 @@ func (s *Service) Groups(ctx context.Context) ([]GroupView, error) {
 
 	groups := make([]GroupView, 0, len(rows.Rows))
 	for _, row := range rows.Rows {
-		groupID, err := rowInt64(row, "id")
+		groupID, err := storage.RowInt64(row, "id")
 		if err != nil {
 			return nil, fmt.Errorf("decode group id: %w", err)
 		}
 		group := GroupView{
 			GroupID: groupID,
-			Name:    rowString(row, "name"),
+			Name:    storage.RowString(row, "name"),
 		}
 		group.Enabled, _ = rowBool(row, "enabled")
 
@@ -297,7 +297,7 @@ func (s *Service) Connections(ctx context.Context, groupID int64) (GroupConnecti
 	}
 	view := GroupConnectionsView{
 		GroupID: groupID,
-		Name:    rowString(groupRow, "name"),
+		Name:    storage.RowString(groupRow, "name"),
 	}
 
 	tunnelRows, err := s.store.QueryContext(
@@ -329,10 +329,10 @@ func (s *Service) Connections(ctx context.Context, groupID int64) (GroupConnecti
 		if err != nil {
 			return GroupConnectionsView{}, fmt.Errorf("decode tunnel local_start: %w", err)
 		}
-		name := rowString(row, "name")
+		name := storage.RowString(row, "name")
 		tunnelNames[tunnelID] = name
 		tunnelTargets[tunnelID] = tunnelTarget{
-			host:        rowString(row, "local_host"),
+			host:        storage.RowString(row, "local_host"),
 			localStart:  uint16(localStart),
 			remoteStart: uint16(remoteStart),
 		}
@@ -340,7 +340,7 @@ func (s *Service) Connections(ctx context.Context, groupID int64) (GroupConnecti
 		view.Tunnels = append(view.Tunnels, TunnelThroughput{
 			TunnelID:    tunnelID,
 			Name:        name,
-			Protocol:    rowString(row, "protocol"),
+			Protocol:    storage.RowString(row, "protocol"),
 			RemoteStart: uint16(remoteStart),
 			RemoteEnd:   uint16(remoteEnd),
 		})
@@ -559,15 +559,15 @@ func (s *Service) loadCaptureTunnel(ctx context.Context, groupID int64, tunnelID
 	if err != nil {
 		return captureTunnel{}, fmt.Errorf("decode tunnel remote_start: %w", err)
 	}
-	protocol := rowString(tunnelRow, "protocol")
+	protocol := storage.RowString(tunnelRow, "protocol")
 	if kind == state.ConnectionKindUDP {
 		protocol = "udp"
 	}
 	return captureTunnel{
-		groupName:   rowString(groupRow, "name"),
-		tunnelName:  rowString(tunnelRow, "name"),
+		groupName:   storage.RowString(groupRow, "name"),
+		tunnelName:  storage.RowString(tunnelRow, "name"),
 		protocol:    protocol,
-		localHost:   rowString(tunnelRow, "local_host"),
+		localHost:   storage.RowString(tunnelRow, "local_host"),
 		localStart:  uint16(localStart),
 		remoteStart: uint16(remoteStart),
 	}, nil

@@ -8,37 +8,36 @@ import (
 	"github.com/zightch/frp/frps/pkg/protocol"
 )
 
-func (s *sessionState) localTarget(open protocol.StreamOpen) (string, error) {
+// localTarget 一次查出快照中的 tunnel 并解析出本地 TCP 目标地址。
+func (s *sessionState) localTarget(open protocol.StreamOpen) (protocol.TunnelEntry, string, error) {
 	return s.localTunnelTarget(open.TunnelID, open.RemotePort, protocol.ProtocolTCP)
 }
 
-func (s *sessionState) localUDPTarget(open protocol.UDPOpen) (string, error) {
+// localUDPTarget 一次查出快照中的 tunnel 并解析出本地 UDP 目标地址。
+func (s *sessionState) localUDPTarget(open protocol.UDPOpen) (protocol.TunnelEntry, string, error) {
 	return s.localTunnelTarget(open.TunnelID, open.RemotePort, protocol.ProtocolUDP)
 }
 
-func (s *sessionState) localTunnelTarget(tunnelID uint32, remotePort uint16, wantProtocol uint8) (string, error) {
+func (s *sessionState) localTunnelTarget(tunnelID uint32, remotePort uint16, wantProtocol uint8) (protocol.TunnelEntry, string, error) {
 	tunnel, ok := s.tunnelByID(tunnelID)
 	if !ok {
-		return "", fmt.Errorf("tunnel %d not found", tunnelID)
+		return protocol.TunnelEntry{}, "", fmt.Errorf("tunnel %d not found", tunnelID)
 	}
 	if tunnel.Protocol != wantProtocol {
-		return "", fmt.Errorf("tunnel %d is not %s", tunnelID, protocolName(wantProtocol))
+		return protocol.TunnelEntry{}, "", fmt.Errorf("tunnel %d is not %s", tunnelID, protocolName(wantProtocol))
 	}
 	if tunnel.TunnelFlags&protocol.TunnelFlagEnabled == 0 {
-		return "", fmt.Errorf("tunnel %d is disabled", tunnelID)
+		return protocol.TunnelEntry{}, "", fmt.Errorf("tunnel %d is disabled", tunnelID)
 	}
 
 	localPort, err := localPortForRemote(tunnel, remotePort)
 	if err != nil {
-		return "", err
+		return tunnel, "", err
 	}
 
+	// local_host 的合法性由 config.push 校验负责；这里只负责组装目标地址。
 	host := tunnel.LocalHost.String()
-	if host == "" {
-		return "", fmt.Errorf("tunnel %d has empty local host", tunnelID)
-	}
-
-	return net.JoinHostPort(host, strconv.Itoa(int(localPort))), nil
+	return tunnel, net.JoinHostPort(host, strconv.Itoa(int(localPort))), nil
 }
 
 func localPortForRemote(tunnel protocol.TunnelEntry, remotePort uint16) (uint16, error) {

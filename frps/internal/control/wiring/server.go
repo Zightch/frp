@@ -10,8 +10,10 @@ import (
 	"time"
 
 	"github.com/zightch/frp/frps/internal/clock"
+	controlbind "github.com/zightch/frp/frps/internal/control/bind"
 	controlauth "github.com/zightch/frp/frps/internal/control/protocol/auth"
 	controlhandshake "github.com/zightch/frp/frps/internal/control/protocol/handshake"
+	controlrepo "github.com/zightch/frp/frps/internal/control/repo"
 	controlruntime "github.com/zightch/frp/frps/internal/control/runtime"
 	"github.com/zightch/frp/frps/internal/settings/timeouts"
 	"github.com/zightch/frp/frps/internal/system"
@@ -22,11 +24,11 @@ type Server struct {
 	options   Options
 	logger    *slog.Logger
 	version   string
-	repo      Repository
+	repo      controlrepo.Repository
 	network   system.SnapshotReader
 	clock     clock.Clock
 	scheduler clock.Scheduler
-	listeners ListenerFactory
+	listeners controlbind.ListenerFactory
 	frames    transport.FrameIO
 
 	mu                  sync.Mutex
@@ -62,7 +64,7 @@ type activeSession struct {
 
 func NewServer(options Options, logger *slog.Logger, version string) *Server {
 	if options.Repository == nil && options.Store != nil {
-		options.Repository = NewRepository(options.Store)
+		options.Repository = controlrepo.NewSQLRepository(options.Store)
 	}
 	if options.Clock == nil {
 		realClock := clock.NewRealClock()
@@ -72,7 +74,7 @@ func NewServer(options Options, logger *slog.Logger, version string) *Server {
 		options.Scheduler = clock.NewRealScheduler()
 	}
 	if options.ListenerFactory == nil {
-		options.ListenerFactory = NewNetListenerFactory()
+		options.ListenerFactory = controlbind.NewNetListenerFactory()
 	}
 	if options.FrameIO == nil {
 		options.FrameIO = transport.RealFrameIO{}

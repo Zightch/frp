@@ -11,6 +11,7 @@ import (
 	"testing"
 	"time"
 
+	controlrepo "github.com/zightch/frp/frps/internal/control/repo"
 	"github.com/zightch/frp/frps/internal/dbschema"
 	"github.com/zightch/frp/frps/internal/storage"
 	"github.com/zightch/frp/frps/internal/system"
@@ -281,13 +282,13 @@ func newConfigAckMatrixServer(t *testing.T) (*Server, [16]byte, [32]byte) {
 	server := NewServer(
 		Options{
 			Repository: stubRepository{
-				group: GroupRuntime{
+				group: controlrepo.GroupRuntime{
 					ID:               1,
 					Name:             "group-a",
 					Enabled:          true,
 					EffectiveIP:      system.AnyIPv4,
 					ClientSecretHash: tokenHash,
-					Snapshot: ConfigSnapshot{
+					Snapshot: controlrepo.ConfigSnapshot{
 						Version:       99,
 						GeneratedAtMs: 1234,
 					},

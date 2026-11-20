@@ -68,24 +68,3 @@ func (s *Server) handleConfigAckAcceptError(conn net.Conn, session *sessionState
 	}
 	return err
 }
-
-func (s *Server) pushConfig(conn net.Conn, session *sessionState) error {
-	group, snapshot := session.CurrentGroupAndSnapshot()
-	return s.pushReloadConfig(conn, session, group, snapshot)
-}
-
-func (s *Server) pushReloadConfig(conn net.Conn, session *sessionState, group GroupRuntime, snapshot ConfigSnapshot) error {
-	body, err := controlconfigsync.BuildPushBody(snapshot)
-	if err != nil {
-		return err
-	}
-	pushOp, err := session.PrepareConfigPush(group, snapshot)
-	if err != nil {
-		return err
-	}
-	frame := controlconfigsync.NewPushFrame(pushOp.RequestID, body)
-	if err := s.writeFrameWithSession(conn, session, frame); err != nil {
-		return err
-	}
-	return nil
-}

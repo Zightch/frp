@@ -36,7 +36,7 @@ const emit = defineEmits<{
       </el-button>
     </div>
 
-    <el-empty v-if="!selectedPolicyId" description="请选择策略查看绑定隧道" :image-size="72" />
+    <el-empty v-if="!selectedPolicyId" description="暂无绑定隧道" :image-size="72" />
     <div v-else v-loading="bindingsLoading" class="bound-list">
       <el-empty v-if="!bindingsLoading && boundTunnels.length === 0" description="该策略暂无绑定隧道" :image-size="72" />
       <el-card v-for="tunnel in boundTunnels" :key="tunnel.id" class="tunnel-item" shadow="never">
@@ -52,7 +52,6 @@ const emit = defineEmits<{
           plain
           :icon="Delete"
           aria-label="解绑隧道"
-          title="解绑隧道"
           class="unbind-button"
           @click="emit('unbind', tunnel)"
         >

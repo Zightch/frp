@@ -6,7 +6,8 @@
 
 - 先做可测性基建，再做具体场景。
 - 先把关键竞态点变成“可阻塞、可放行、可注入、可重复”，再写故障测试、竞争态测试和压力测试。
-- 后续 `config.push` / `config.ack` / heartbeat / shutdown 等控制连接故障注入、状态观测、不变量断言和场景编排，也继续追加在本文档，不再回填到 [testing-debugging.md](../development/testing-debugging.md)。
+- 控制连接故障注入、状态观测、不变量断言和场景编排的 seam 设计、验收规则写在本文件；测试入口和常用命令见 [testing-debugging.md](../development/testing-debugging.md)。
+- 当前实现状态和代码位置见 [测试与调试 §2.5](../development/testing-debugging.md#25-测试基建状态与代码位置)。
 
 ## 2. 通用做法
 
@@ -30,7 +31,7 @@
 
 测试钩子统一按“业务代码只打点，测试代码才装控制器”的方式设计：
 
-- `frps` / `frpc` 各自提供同形态的 `internal/testhooks` 包，业务路径只允许调用稳定的打点函数，例如 `testhooks.Point(...)`，不允许在业务代码里直接操作 channel、`testing.T` 或测试专用状态。
+- `frps` 提供 `internal/testhooks` 包，业务路径只允许调用稳定的打点函数，例如 `testhooks.Point(...)`，不允许在业务代码里直接操作 channel、`testing.T` 或测试专用状态。
 - 默认构建使用 `//go:build !testhooks` 的空实现；该实现只保留可内联的 no-op 打点函数，不提供注册、等待、放行、枚举命中点等测试控制 API，保证生产构建默认零开销且不可误用。
 - 需要确定性编排的测试统一使用 `go test -tags testhooks`；只有在 `//go:build testhooks` 下才编译真实控制器、barrier、命中记录和测试 helper。
 - hook 点命名必须稳定，按“模块.路径.阶段”组织，例如 `startup.initial_scan.after_full_scan`、`control.config_push.before_write`、`control.config_ack.after_accept`、`session.listener.before_bind`；测试依赖 hook 名，不直接依赖具体函数名和行号。
@@ -118,16 +119,6 @@ manual clock / scheduler 的时间语义固定如下：
 - 所有写入协议或运行时状态的时间戳都必须来自同一个 `clock.Now()`，包括 `config.generated_at`、`config.ack.applied_at`、heartbeat 时间戳、UDP `lastActive`、网络快照 `captured_at` 等，避免测试里一半是手动时间、一半是真实墙钟。
 - 需要超时 `context` 的路径，禁止继续直接调用 `context.WithTimeout`；改为走 clock-aware helper 或 scheduler 包装，让测试可在手动时间下触发超时。
 
-当前与监听重试、热更新和会话恢复直接相关的落点如下：
-
-- `frps/internal/control/runtime/scan.go` 与 `frps/internal/control/wiring/runtime_scan_adapter.go`：runtime scan 轮询通过 scheduler 推进，这是“未监听 tunnel 轮询恢复”最直接的时间入口。
-- `frps/internal/system/network_snapshot.go`：`poll()` 的本机快照刷新周期切到同一套 scheduler，后续 `effective_ip` 变化、非法地址恢复、地址抖动场景都依赖它可手动推进。
-- `frpc/internal/client/client.go`：`Run()` 的重连 backoff 改成 manual timer，保证断线、踢下线、空配置保活后的重连测试不靠真实秒级等待。
-- `frpc/internal/client/session.go`：`heartbeatLoop()` 的周期发送改成 manual ticker；`frpc/internal/client/client.go` 的 `config.ack.applied_at` 也改走同一时钟。
-- `frps/internal/control/runtime/serve/tcp/tcp.go` 与 `frps/internal/control/wiring/data_plane_adapter.go`：等待 `stream.ready` 的打开超时走可控时间，保证“旧 session 晚到 / 新 session 接管 / stream open timeout”类场景可精确触发。
-- `frps/internal/control/runtime/serve/udp/udp.go` 与 `frps/internal/control/wiring/data_plane_adapter.go`：UDP idle sweep、`lastActive` 更新时间统一走同一时钟，后续空闲清理与重入竞争才能稳定复现。
-- `frps/internal/control/repo/runtime.go`、`frps/internal/control/wiring/server.go`、`frps/internal/system/network_collect.go`：凡是会写入 `GeneratedAtMs`、heartbeat pong 时间戳、本机快照采集时间的地方，都要从注入时钟取值，避免版本号和状态戳在测试中漂移。
-
 当前先不把所有“带 timeout 的标准库调用”都强塞进 manual clock：
 
 - `frps/pkg/transport/transport.go` 的 `SetReadDeadline` / `SetWriteDeadline` 依赖底层 `net.Conn` 和内核时间；需要确定性测试时，应配套 fake conn / fake transport，而不是只改 `clock`。
@@ -137,13 +128,13 @@ manual clock / scheduler 的时间语义固定如下：
 
 1. 先安装 hook / barrier 和 manual clock / scheduler。
 2. 启动 `frps` / `frpc` 或目标子模块，确认后台任务已经注册并进入等待点。
-3. 用 `Advance(...)` 推进一个明确时间步，例如一个轮询周期、一次 heartbeat 间隔、一次 backoff。
+3. 用 `Advance(...)` 推进一个明确时间步，例如一个轮询周期、一次 heartbeat 间隔、一次固定 5s 重连等待。
 4. 用 `WaitIdle()`、hook 命中确认或显式状态断言收敛本次推进结果。
 5. 若还需要交错另一条并发路径，先等 hook 到达，再继续 `Advance(...)` 或 `Release()`；整个过程中不写 `sleep`。
 
 验收规则固定如下：
 
-- 未监听 tunnel 巡检重试、`effective_ip` 变化恢复、会话 heartbeat / backoff 这几类路径，后续测试都应能在 manual 时间下推进，不再依赖真实秒级等待。
+- 未监听 tunnel 巡检重试、`effective_ip` 变化恢复、会话 heartbeat / 固定 5s 重连这几类路径，后续测试都应能在 manual 时间下推进，不再依赖真实秒级等待。work pool 补池属于次等连接，保留指数退避，也通过同一 scheduler 推进。
 - 如果某个场景仍然必须依赖真实时间，先判断是缺少 clock seam、缺少 fake transport、还是缺少 fake listener；补前置基建，不允许直接把 `sleep` 塞回测试。
 - 生产构建默认不暴露任何“手动推进时间”的入口；manual clock / scheduler 只作为测试注入实现存在。
 
@@ -215,25 +206,6 @@ const (
   3. 用 manual `Advance(...)` 推进轮询或重试。
   4. 用 `WaitIdle()` 和状态断言收敛，再决定是否放行下一道 barrier。
 
-当前 listener seam 的主要代码位置如下：
-
-- `frps/internal/control/runtime/listener/*`
-  - `StartTunnelListeners()`
-  - `CloseStartedTunnelListeners()`
-- `frps/internal/control/wiring/runtime_start_adapter.go`
-  - `ensureTunnelListeners()`
-  - `startTunnelListeners()`
-- `frps/internal/control/runtime/scan.go`
-  - `ScanNonListeningTunnelRuntimeIssues()`
-  - `RecoverScannedActiveSessionTunnels()`
-- `frps/internal/control/runtime/retry.go`
-  - `TunnelRetryTracker`
-- `frps/internal/control/runtime/state/types.go`
-  - `FreezeTunnelRuntime()`
-  - `AllowTunnelRuntimeStart()`
-- `frps/internal/control/wiring/session_shutdown.go`
-  - `shutdownSession()`
-
 其中职责边界固定如下：
 
 - `startTunnelListeners()` 只负责声明“我要按什么 key 启动正式 listener”，不私下直接调用 `net.Listen`。
@@ -299,7 +271,7 @@ type Snapshot struct {
 与现有 hook / barrier / manual scheduler 的配合方式固定如下：
 
 - hook / barrier 负责把执行流卡在“初始快照采集完成后、发布前”“轮询采集完成后、发布前后”“`resolveGroupEffectiveIP()` 读取 `Current()` 前后”这些并发边界。
-- manual scheduler 负责推进 `NetworkSnapshotService.poll()`、未监听 tunnel 轮询、heartbeat、重连 backoff 等时间相关任务；网络快照变化本身不靠真实时间自然发生，而是由 fake provider 在第 `N` 次采集返回指定脚本结果。
+- manual scheduler 负责推进 `NetworkSnapshotService.poll()`、未监听 tunnel 轮询、heartbeat、固定 5s 重连等时间相关任务；网络快照变化本身不靠真实时间自然发生，而是由 fake provider 在第 `N` 次采集返回指定脚本结果。
 - fake snapshot provider 负责决定“这一轮看到什么地址集、返回错误还是成功”；它不负责替代 barrier，也不负责直接改 listener/runtime issue。
 - 若某个场景要同时覆盖“快照切换 + 热更新 + 轮询恢复”，推荐顺序固定为：
   1. 先用 hook 卡住目标边界，例如 `storeSnapshot()` 前或 `resolveGroupEffectiveIP()` 前。
@@ -307,25 +279,6 @@ type Snapshot struct {
   3. 用 manual `Advance(...)` 推进一次快照轮询或目标业务时钟。
   4. 用 `Release()` 控制发布或读取时机。
   5. 用状态断言确认 runtime issue、pending config、listener 集合和 session 状态收敛，再进入下一步。
-
-当前 snapshot seam 的主要代码位置如下：
-
-- `frps/internal/system/network_snapshot.go`
-  - `Start()`
-  - `poll()`
-  - `storeSnapshot()`
-- `frps/internal/system/network_collect.go`
-  - platform collector 的 `Collect()`
-  - `NormalizeListenIP()` / `IsSpecialListenIP()` 所在解析路径
-- `frps/internal/control/wiring/runtime_start_adapter.go`
-  - `resolveGroupEffectiveIP()`
-- `frps/internal/control/runtime/scan.go`
-  - `ScanNonListeningTunnelRuntimeIssues()`
-- `frps/internal/control/runtime/retry.go`
-  - `TunnelRetryTracker`
-- `frps/internal/control/wiring/refresh.go`
-  - `RefreshGroup()`
-  - `runtimeRefreshSnapshot()`
 
 必须直接可观测的测试态信息固定如下，后续测试不得只从日志反推：
 
@@ -344,8 +297,6 @@ type Snapshot struct {
 ## 7. 控制连接故障注入骨架
 
 控制连接相关测试统一按“登录握手、`config.push/config.ack`、heartbeat、runtime close、session shutdown 共用同一套脚本化 transport/session harness”设计，避免一部分场景还在用真实 `net.Conn` + `net.Pipe` 撞时序，另一部分场景才 fake 消息顺序：
-
-- 当前状态：已可用（最小实现）；已落地共享 `FrameIO` seam、scripted frame transport / conn pair、基础 delay/drop/duplicate/error 规则，以及服务端/客户端读写路径接线。更复杂的跨进程控制接口、半关闭细节和旧连接残帧剧本仍待增强。
 
 - `frps/internal/control/wiring/frame_adapter.go`、`frps/internal/control/wiring/auth.go`、`frps/internal/control/wiring/configsync_adapter.go`、`frps/internal/control/wiring/refresh.go`，以及 `frpc/internal/client/client.go`、`frpc/internal/client/login.go`、`frpc/internal/client/session.go`，必须继续通过同一条“frame 级”传输 seam 交互。
 - 第一版目标不是把整个 TCP/IP 栈 fake 掉，而是稳定控制“哪一帧什么时候写出、什么时候被对端读到、是否被丢弃/延迟/重复/重排、连接何时半关闭或全关闭、旧连接残帧是否仍尝试到达”。
@@ -407,52 +358,13 @@ type FrameEvent struct {
 
 - hook / barrier 负责把执行流卡在“`config.push` 编码后未写出”“写出后未标记 pending”“`config.ack` 解析后未 accept”“旧 session 注销前”“新 session 注册后”“shutdown 已发起但连接未关闭”这些代码边界。
 - fake transport / harness 负责决定“这一帧现在到底能不能过、会不会丢、会不会重复、会不会晚到、连接当前是全关还是半关”。
-- manual scheduler 负责推进 heartbeat 周期、重连 backoff、ack 等待、轮询恢复等时间路径；控制连接里的延迟消息本身不靠真实时间到达，而是由 fake transport 显式放行。
+- manual scheduler 负责推进 heartbeat 周期、固定 5s 重连、ack 等待、轮询恢复等时间路径；控制连接里的延迟消息本身不靠真实时间到达，而是由 fake transport 显式放行。
 - 若某个场景要同时覆盖“热更新触发 `config.push` + 旧 ack 晚到 + 客户端重连”，推荐顺序固定为：
   1. 先用 hook 卡住 `pushReloadConfig()` 写出前或 `handleConfigAck()` 接收前。
   2. 用 fake transport 为旧连接、新连接分别装入脚本事件。
-  3. 用 manual `Advance(...)` 推进 heartbeat/backoff/轮询等时间事件。
+  3. 用 manual `Advance(...)` 推进 heartbeat/固定 5s 重连/轮询等时间事件。
   4. 按顺序 `Release()` 目标 barrier 或 delayed frame。
   5. 用状态观测断言 `pending config`、active session、listener 集合和最后生效快照已收敛，再进入下一步。
-
-当前 transport/session seam 的主要代码位置如下：
-
-- `frps/internal/control/wiring/frame_adapter.go`
-  - `readFrameWithTimeout()`
-  - `writeFrame()`
-- `frps/internal/control/wiring/connection.go`
-  - `runSession()`
-  - `handleHeartbeatPing()`
-- `frps/internal/control/wiring/auth.go`
-  - `authenticate()`
-- `frps/internal/control/session/supervisor/supervisor.go`
-  - `ReserveGroupSlot()`
-  - `ReleaseGroupSlot()`
-- `frps/internal/control/wiring/configsync_adapter.go`
-  - `pushConfig()`
-  - `pushReloadConfig()`
-  - `handleConfigAck()`
-- `frps/internal/control/wiring/session_frame_adapter.go`
-  - `writeFrameWithSession()`
-  - `writeRuntimeFrameWithSession()`
-- `frps/internal/control/wiring/session_shutdown.go`
-  - `shutdownSession()`
-- `frps/internal/control/wiring/refresh.go`
-  - `refreshGroupActiveSession()`
-  - `updateActiveSessionDesiredRuntime()`
-  - `RefreshGroup()`
-- `frpc/internal/client/client.go`
-  - `Run()`
-  - `runOnce()`
-  - `readMessage()`
-  - `writeMessage()`
-  - `applyConfigPush()`
-- `frpc/internal/client/login.go`
-  - `login()`
-  - `readLoginFrame()`
-- `frpc/internal/client/session.go`
-  - `readLoop()`
-  - `heartbeatLoop()`
 
 其中职责边界固定如下：
 
@@ -488,13 +400,11 @@ type FrameEvent struct {
 
 ## 8. 状态观测骨架
 
-状态观测相关测试后续统一按“业务状态快照 + 注入层状态快照 + 启停门闩状态”三层统一，避免测试继续通过日志、私有字段临时 helper、或 fake 侧反推业务结论：
-
-- 当前状态：已可用（最小实现）；`frps` server / app / network snapshot、`frpc` client、fake listener、fake transport 都已提供结构化 `ObserveState()` 出口，场景层可聚合成统一快照。跨端总快照自动聚合和更细粒度消费者视角仍待增强。
+状态观测相关测试后续统一按“业务状态快照 + 注入层状态快照 + 启停开关状态”三层统一，避免测试继续通过日志、私有字段临时 helper、或 fake 侧反推业务结论：
 
 - 业务状态快照负责回答“`frps` / `frpc` 当前认为系统处于什么状态”，例如当前 listener 集合、active session、pending config、已生效 snapshot、空配置保活状态。
 - 注入层状态快照负责回答“fake listener / fake snapshot / fake transport 当前制造了什么外部世界和消息世界”，例如端口占用脚本、快照轮次、延迟 frame 队列。
-- 启停门闩状态负责回答“哪些外部可见入口已经被放行”，例如控制端口是否已开放、管理 API 是否已首次可见。
+- 启停开关状态负责回答“哪些外部可见入口已经被放行”，例如控制端口是否已开放、管理 API 是否已首次可见。
 - 三层观测都必须返回不可变副本；测试只能读结构化快照，不能拿 live map、slice、`net.Conn`、session 指针回去自行推断。
 
 第一版统一观测入口建议固定为“按进程导出的测试态 snapshot”，而不是散落多个临时 helper：
@@ -568,7 +478,7 @@ type ObservedState struct {
 
 - hook / barrier 负责把执行流卡在“观测前后”的边界，例如 `config.push` 已写出未标记 pending、`config.ack` 已解析未 accept、管理 API 已创建未放行、巡检决定重试前。
 - fake snapshot / listener / transport 负责暴露“外部世界当前被脚本制造成什么样”，例如端口被谁占用、下一轮快照是什么、哪些 frame 仍在 delay 队列。
-- manual scheduler 负责推进“什么时候发生下一轮扫描 / heartbeat / backoff / poll”，但不直接替代业务状态观测。
+- manual scheduler 负责推进“什么时候发生下一轮扫描 / heartbeat / 固定 5s 重连 / poll”，但不直接替代业务状态观测。
 - 场景编排器负责在“放行某个 barrier 之后”拉取一份统一快照做断言，避免测试一边读服务端状态、一边读 fake 状态时跨过了两个不同时间点。
 
 当前代码落点固定如下：
@@ -608,8 +518,6 @@ type ObservedState struct {
 ## 9. 不变量断言库
 
 不变量断言相关测试后续统一按“直接消费结构化状态快照，不从日志和端口旁证反推业务结论”统一，避免测试断言本身又退回非确定性：
-
-- 当前状态：已可用（最小实现）；已提供控制端口 / 管理 API 可见性、single pending config、空配置恢复顺序、旧 session 隔离等 helper，并已有最小单测覆盖。更丰富的 diff 输出与规则矩阵仍待扩展。
 
 - 断言 helper 必须直接读取上一节状态观测骨架导出的 `ObservedState` 或等价不可变快照，不能自己重新扫描 listener、重新判定端口占用、重算 session 归属。
 - 日志只能作为失败时的补充线索，不能作为主断言输入；日志存在丢行、异步刷新、语义漂移问题，无法稳定支撑竞争态测试。
@@ -691,8 +599,6 @@ type InvariantViolation struct {
 ## 10. 场景编排基座
 
 场景编排相关测试后续统一按“统一脚本模型 + 显式 barrier 放行 + 显式快照采样 + 显式失败输出”统一，避免每个测试各自手搓 goroutine、channel、`sleep` 和临时 helper：
-
-- 当前状态：已可用（最小实现）；`frps/internal/testsupport` 已提供 step runner、trace、显式 barrier/clock/observe/assert 编排骨架和最小单测。跨进程 actor、联合 listener/snapshot/transport 注入动作仍待继续补齐。
 
 - 场景编排器的职责不是替代 hook、manual scheduler、fake listener、fake snapshot、fake transport，而是把这些底层能力组织成一套稳定的剧本执行框架。
 - 每个场景都必须能明确表达：
@@ -805,18 +711,14 @@ type ScenarioStep struct {
 - 状态观测骨架提供结构化快照，不负责管理步骤生命周期。
 - 不变量断言库负责校验规则，不负责决定“在哪一步校验哪一条规则”。
 
-第一版计划代码落点如下：
+当前实现状态与代码位置见 [测试与调试 §2.5](../development/testing-debugging.md#25-测试基建状态与代码位置)。
 
-- `frps/internal/testsupport/` 或等价测试基础设施目录：
-  - `scenario_runner.go`（当前已实现）
-  - `scenario_script.go`
-  - `scenario_trace.go`
-  - `scenario_assert.go`
-- 与现有基建衔接：
-  - `frps/internal/testhooks`
-  - `frps/internal/system` 的 fake snapshot seam
-  - `frps/internal/control` 的 fake listener / fake transport seam
-  - `frpc/internal/client` 的 session harness 接口
+场景编排器与现有基建衔接：
+
+- `frps/internal/testhooks`
+- `frps/internal/system` 的 fake snapshot seam
+- `frps/internal/control` 的 fake listener / fake transport seam
+- `frpc/internal/client` 的 session harness 接口
 
 第一版验收规则固定如下：
 

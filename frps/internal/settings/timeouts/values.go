@@ -2,6 +2,7 @@ package timeouts
 
 import (
 	"fmt"
+	"reflect"
 	"time"
 )
 
@@ -23,22 +24,33 @@ const (
 	KeyAuthFailDelayMax    = "auth_fail_delay_max_ms"
 )
 
-var orderedKeys = []string{
-	KeyControlRead,
-	KeyControlWrite,
-	KeyControlChallengeTTL,
-	KeyHeartbeatInterval,
-	KeyTCPWorkAcquireWait,
-	KeyUDPIdle,
-	KeyUDPIdleSweep,
-	KeyRuntimeScanPoll,
-	KeyNetworkSnapshotPoll,
-	KeyCertValidatePoll,
-	KeyManagementReload,
-	KeyShutdown,
-	KeyHTTPReadHeader,
-	KeyAuthFailDelayMin,
-	KeyAuthFailDelayMax,
+// timeoutField 描述单个可调超时：对外 key、Values 字段名、默认值与允许区间。
+// field 用于定位 Values 与 View 中的同名字段（View 中为 <field>MS）。
+type timeoutField struct {
+	key   string
+	field string
+	def   time.Duration
+	min   time.Duration
+	max   time.Duration
+}
+
+// timeoutFields 是超时字段的唯一来源，顺序决定 Keys() 与缺失字段报告的先后。
+var timeoutFields = []timeoutField{
+	{key: KeyControlRead, field: "ControlRead", def: 5 * time.Second, min: time.Second, max: time.Minute},
+	{key: KeyControlWrite, field: "ControlWrite", def: 5 * time.Second, min: time.Second, max: time.Minute},
+	{key: KeyControlChallengeTTL, field: "ControlChallengeTTL", def: 30 * time.Second, min: 5 * time.Second, max: 5 * time.Minute},
+	{key: KeyHeartbeatInterval, field: "HeartbeatInterval", def: 15 * time.Second, min: 5 * time.Second, max: 5 * time.Minute},
+	{key: KeyTCPWorkAcquireWait, field: "TCPWorkAcquireWait", def: 200 * time.Millisecond, min: 50 * time.Millisecond, max: 10 * time.Second},
+	{key: KeyUDPIdle, field: "UDPIdle", def: 30 * time.Second, min: 5 * time.Second, max: time.Hour},
+	{key: KeyUDPIdleSweep, field: "UDPIdleSweep", def: time.Second, min: 100 * time.Millisecond, max: 30 * time.Second},
+	{key: KeyRuntimeScanPoll, field: "RuntimeScanPoll", def: 5 * time.Second, min: time.Second, max: 5 * time.Minute},
+	{key: KeyNetworkSnapshotPoll, field: "NetworkSnapshotPoll", def: 5 * time.Second, min: time.Second, max: 5 * time.Minute},
+	{key: KeyCertValidatePoll, field: "CertValidatePoll", def: 10 * time.Minute, min: 30 * time.Second, max: 24 * time.Hour},
+	{key: KeyManagementReload, field: "ManagementReload", def: 5 * time.Second, min: time.Second, max: time.Minute},
+	{key: KeyShutdown, field: "Shutdown", def: 10 * time.Second, min: time.Second, max: 5 * time.Minute},
+	{key: KeyHTTPReadHeader, field: "HTTPReadHeader", def: 5 * time.Second, min: time.Second, max: time.Minute},
+	{key: KeyAuthFailDelayMin, field: "AuthFailDelayMin", def: 2 * time.Second, min: time.Second, max: 5 * time.Second},
+	{key: KeyAuthFailDelayMax, field: "AuthFailDelayMax", def: 5 * time.Second, min: 2 * time.Second, max: 10 * time.Second},
 }
 
 // Values is the runtime view of the tunable timeouts.
@@ -65,64 +77,60 @@ type Bound struct {
 	Max time.Duration
 }
 
+// value 返回该字段在 Values 中的值。
+func (f timeoutField) value(values Values) time.Duration {
+	return time.Duration(reflect.ValueOf(values).FieldByName(f.field).Int())
+}
+
+// setValue 写入该字段在 Values 中的值。
+func (f timeoutField) setValue(values *Values, value time.Duration) {
+	reflect.ValueOf(values).Elem().FieldByName(f.field).SetInt(int64(value))
+}
+
+// viewValue 返回该字段在 View 中的毫秒值。
+func (f timeoutField) viewValue(view View) int64 {
+	return reflect.ValueOf(view).FieldByName(f.field + "MS").Int()
+}
+
+// setViewValue 写入该字段在 View 中的毫秒值。
+func (f timeoutField) setViewValue(view *View, value int64) {
+	reflect.ValueOf(view).Elem().FieldByName(f.field + "MS").SetInt(value)
+}
+
 func Defaults() Values {
-	return Values{
-		ControlRead:         5 * time.Second,
-		ControlWrite:        5 * time.Second,
-		ControlChallengeTTL: 30 * time.Second,
-		HeartbeatInterval:   15 * time.Second,
-		TCPWorkAcquireWait:  200 * time.Millisecond,
-		UDPIdle:             30 * time.Second,
-		UDPIdleSweep:        time.Second,
-		RuntimeScanPoll:     5 * time.Second,
-		NetworkSnapshotPoll: 5 * time.Second,
-		CertValidatePoll:    10 * time.Minute,
-		ManagementReload:    5 * time.Second,
-		Shutdown:            10 * time.Second,
-		HTTPReadHeader:      5 * time.Second,
-		AuthFailDelayMin:    2 * time.Second,
-		AuthFailDelayMax:    5 * time.Second,
+	var values Values
+	for _, field := range timeoutFields {
+		field.setValue(&values, field.def)
 	}
+	return values
 }
 
 func Keys() []string {
-	return append([]string(nil), orderedKeys...)
+	keys := make([]string, 0, len(timeoutFields))
+	for _, field := range timeoutFields {
+		keys = append(keys, field.key)
+	}
+	return keys
 }
 
 func Bounds() map[string]Bound {
-	return map[string]Bound{
-		KeyControlRead:         {Min: time.Second, Max: time.Minute},
-		KeyControlWrite:        {Min: time.Second, Max: time.Minute},
-		KeyControlChallengeTTL: {Min: 5 * time.Second, Max: 5 * time.Minute},
-		KeyHeartbeatInterval:   {Min: 5 * time.Second, Max: 5 * time.Minute},
-		KeyTCPWorkAcquireWait:  {Min: 50 * time.Millisecond, Max: 10 * time.Second},
-		KeyUDPIdle:             {Min: 5 * time.Second, Max: time.Hour},
-		KeyUDPIdleSweep:        {Min: 100 * time.Millisecond, Max: 30 * time.Second},
-		KeyRuntimeScanPoll:     {Min: time.Second, Max: 5 * time.Minute},
-		KeyNetworkSnapshotPoll: {Min: time.Second, Max: 5 * time.Minute},
-		KeyCertValidatePoll:    {Min: 30 * time.Second, Max: 24 * time.Hour},
-		KeyManagementReload:    {Min: time.Second, Max: time.Minute},
-		KeyShutdown:            {Min: time.Second, Max: 5 * time.Minute},
-		KeyHTTPReadHeader:      {Min: time.Second, Max: time.Minute},
-		KeyAuthFailDelayMin:    {Min: time.Second, Max: 5 * time.Second},
-		KeyAuthFailDelayMax:    {Min: 2 * time.Second, Max: 10 * time.Second},
+	bounds := make(map[string]Bound, len(timeoutFields))
+	for _, field := range timeoutFields {
+		bounds[field.key] = Bound{Min: field.min, Max: field.max}
 	}
+	return bounds
 }
 
 func (v Values) Validate() error {
-	bounds := Bounds()
-	for _, item := range v.boundValues() {
-		bound, ok := bounds[item.key]
-		if !ok {
-			return fmt.Errorf("unknown timeout key %s", item.key)
-		}
-		if item.value < bound.Min || item.value > bound.Max {
+	for _, field := range timeoutFields {
+		value := field.value(v)
+		if value < field.min || value > field.max {
 			return fmt.Errorf(
 				"%s out of range: got %s want [%s, %s]",
-				item.key,
-				item.value,
-				bound.Min,
-				bound.Max,
+				field.key,
+				value,
+				field.min,
+				field.max,
 			)
 		}
 	}
@@ -161,31 +169,6 @@ func (v Values) Equal(other Values) bool {
 	return v == other
 }
 
-type boundValue struct {
-	key   string
-	value time.Duration
-}
-
-func (v Values) boundValues() []boundValue {
-	return []boundValue{
-		{key: KeyControlRead, value: v.ControlRead},
-		{key: KeyControlWrite, value: v.ControlWrite},
-		{key: KeyControlChallengeTTL, value: v.ControlChallengeTTL},
-		{key: KeyHeartbeatInterval, value: v.HeartbeatInterval},
-		{key: KeyTCPWorkAcquireWait, value: v.TCPWorkAcquireWait},
-		{key: KeyUDPIdle, value: v.UDPIdle},
-		{key: KeyUDPIdleSweep, value: v.UDPIdleSweep},
-		{key: KeyRuntimeScanPoll, value: v.RuntimeScanPoll},
-		{key: KeyNetworkSnapshotPoll, value: v.NetworkSnapshotPoll},
-		{key: KeyCertValidatePoll, value: v.CertValidatePoll},
-		{key: KeyManagementReload, value: v.ManagementReload},
-		{key: KeyShutdown, value: v.Shutdown},
-		{key: KeyHTTPReadHeader, value: v.HTTPReadHeader},
-		{key: KeyAuthFailDelayMin, value: v.AuthFailDelayMin},
-		{key: KeyAuthFailDelayMax, value: v.AuthFailDelayMax},
-	}
-}
-
 // View is the JSON and API representation of Values in integer milliseconds.
 type View struct {
 	ControlReadMS         int64 `json:"control_read_ms"`
@@ -206,43 +189,28 @@ type View struct {
 }
 
 func (v Values) ToView() View {
-	return View{
-		ControlReadMS:         durationMS(v.ControlRead),
-		ControlWriteMS:        durationMS(v.ControlWrite),
-		ControlChallengeTTLMS: durationMS(v.ControlChallengeTTL),
-		HeartbeatIntervalMS:   durationMS(v.HeartbeatInterval),
-		TCPWorkAcquireWaitMS:  durationMS(v.TCPWorkAcquireWait),
-		UDPIdleMS:             durationMS(v.UDPIdle),
-		UDPIdleSweepMS:        durationMS(v.UDPIdleSweep),
-		RuntimeScanPollMS:     durationMS(v.RuntimeScanPoll),
-		NetworkSnapshotPollMS: durationMS(v.NetworkSnapshotPoll),
-		CertValidatePollMS:    durationMS(v.CertValidatePoll),
-		ManagementReloadMS:    durationMS(v.ManagementReload),
-		ShutdownMS:            durationMS(v.Shutdown),
-		HTTPReadHeaderMS:      durationMS(v.HTTPReadHeader),
-		AuthFailDelayMinMS:    durationMS(v.AuthFailDelayMin),
-		AuthFailDelayMaxMS:    durationMS(v.AuthFailDelayMax),
+	var view View
+	for _, field := range timeoutFields {
+		field.setViewValue(&view, durationMS(field.value(v)))
 	}
+	return view
 }
 
 func (s View) Values() Values {
-	return Values{
-		ControlRead:         time.Duration(s.ControlReadMS) * time.Millisecond,
-		ControlWrite:        time.Duration(s.ControlWriteMS) * time.Millisecond,
-		ControlChallengeTTL: time.Duration(s.ControlChallengeTTLMS) * time.Millisecond,
-		HeartbeatInterval:   time.Duration(s.HeartbeatIntervalMS) * time.Millisecond,
-		TCPWorkAcquireWait:  time.Duration(s.TCPWorkAcquireWaitMS) * time.Millisecond,
-		UDPIdle:             time.Duration(s.UDPIdleMS) * time.Millisecond,
-		UDPIdleSweep:        time.Duration(s.UDPIdleSweepMS) * time.Millisecond,
-		RuntimeScanPoll:     time.Duration(s.RuntimeScanPollMS) * time.Millisecond,
-		NetworkSnapshotPoll: time.Duration(s.NetworkSnapshotPollMS) * time.Millisecond,
-		CertValidatePoll:    time.Duration(s.CertValidatePollMS) * time.Millisecond,
-		ManagementReload:    time.Duration(s.ManagementReloadMS) * time.Millisecond,
-		Shutdown:            time.Duration(s.ShutdownMS) * time.Millisecond,
-		HTTPReadHeader:      time.Duration(s.HTTPReadHeaderMS) * time.Millisecond,
-		AuthFailDelayMin:    time.Duration(s.AuthFailDelayMinMS) * time.Millisecond,
-		AuthFailDelayMax:    time.Duration(s.AuthFailDelayMaxMS) * time.Millisecond,
+	var values Values
+	for _, field := range timeoutFields {
+		field.setValue(&values, time.Duration(field.viewValue(s))*time.Millisecond)
 	}
+	return values
+}
+
+// ValuesFromMilliseconds 按 API key 组装 Values；缺失的 key 视为 0。
+func ValuesFromMilliseconds(milliseconds map[string]int64) Values {
+	var values Values
+	for _, field := range timeoutFields {
+		field.setValue(&values, time.Duration(milliseconds[field.key])*time.Millisecond)
+	}
+	return values
 }
 
 func durationMS(value time.Duration) int64 {

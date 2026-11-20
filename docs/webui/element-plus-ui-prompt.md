@@ -235,7 +235,9 @@ border: 1px solid var(--el-border-color);
 
 ## 第七法则：代码结构
 
-### 目录规范
+### 目录规范（生成建议）
+
+下面目录结构是生成新代码时的建议，不是 `frps/webui/src` 的当前目录事实；当前结构见 [overview.md](./overview.md) 第 7 节。
 
 ```
 src/

@@ -102,7 +102,7 @@ func (s *Service) UpdateTunnel(ctx context.Context, id int64, payload TunnelRequ
 			}
 			return fmt.Errorf("load tunnel before update: %w", err)
 		}
-		previousGID, err = rowInt64(row, "group_id")
+		previousGID, err = storage.RowInt64(row, "group_id")
 		if err != nil {
 			return fmt.Errorf("decode tunnel group_id: %w", err)
 		}
@@ -176,7 +176,7 @@ func (s *Service) DeleteTunnel(ctx context.Context, id int64) error {
 			}
 			return fmt.Errorf("load tunnel before delete: %w", err)
 		}
-		groupID, err = rowInt64(row, "group_id")
+		groupID, err = storage.RowInt64(row, "group_id")
 		if err != nil {
 			return fmt.Errorf("decode tunnel group_id: %w", err)
 		}
@@ -292,7 +292,7 @@ func normalizeTunnel(payload TunnelRequest) (normalizedTunnel, error) {
 	if _, err := protocol.ParseHost(item.LocalHost); err != nil {
 		return normalizedTunnel{}, &Error{Status: 400, Message: "local_host is invalid"}
 	}
-	if !validPort(item.RemoteStart) || !validPort(item.RemoteEnd) || !validPort(item.LocalStart) || !validPort(item.LocalEnd) {
+	if !protocol.ValidTunnelPort(item.RemoteStart) || !protocol.ValidTunnelPort(item.RemoteEnd) || !protocol.ValidTunnelPort(item.LocalStart) || !protocol.ValidTunnelPort(item.LocalEnd) {
 		return normalizedTunnel{}, &Error{Status: 400, Message: "ports must be between 1 and 65535"}
 	}
 	if item.RemoteEnd < item.RemoteStart || item.LocalEnd < item.LocalStart {
@@ -359,7 +359,7 @@ func (s *Service) ensureRatePolicyBindingCompatibleWithTunnelUpdate(
 	if err != nil {
 		return fmt.Errorf("count tunnel rate policy bindings: %w", err)
 	}
-	count, err := rowInt64(row, "count")
+	count, err := storage.RowInt64(row, "count")
 	if err != nil {
 		return fmt.Errorf("decode tunnel rate policy binding count: %w", err)
 	}

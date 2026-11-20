@@ -104,6 +104,16 @@ function openDetail(connection: DiagnosticsConnection) {
   detailKey.value = connection.key
 }
 
+function formatConnectionKind(kind: string): string {
+  if (kind === 'tcp_stream') {
+    return 'TCP 流'
+  }
+  if (kind === 'udp_session') {
+    return 'UDP 会话'
+  }
+  return kind
+}
+
 function connectionDuration(openedAtMs: number): string {
   if (openedAtMs <= 0 || props.nowMs <= openedAtMs) {
     return '00:00'
@@ -140,7 +150,7 @@ function connectionDuration(openedAtMs: number): string {
       </div>
     </div>
 
-    <el-empty v-if="!selectedGroupId" description="请选择在线分组" />
+    <el-empty v-if="!selectedGroupId" description="暂无在线分组" />
 
     <div v-else :class="['workspace', { 'workspace-mobile': isMobile }]">
       <aside v-if="!isMobile" class="tunnel-rail">
@@ -300,7 +310,7 @@ function connectionDuration(openedAtMs: number): string {
           {{ detailConnection.tunnel_name }}
         </el-descriptions-item>
         <el-descriptions-item label="连接">
-          {{ detailConnection.kind }} #{{ detailConnection.connection_id }}
+          {{ formatConnectionKind(detailConnection.kind) }} #{{ detailConnection.connection_id }}
         </el-descriptions-item>
         <el-descriptions-item label="已持续">
           {{ connectionDuration(detailConnection.opened_at_ms) }}

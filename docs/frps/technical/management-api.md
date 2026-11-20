@@ -29,24 +29,14 @@
 - `GET /api/v1/auth/session`
 - `POST /api/v1/auth/logout`
 
-管理登录语义固定为：
-
-- `POST /api/v1/auth/login` 固定先验证 `challenge_id + proof`，只要管理密钥认证还没通过，就不会进入管理员占用判断。
-- 管理密钥认证通过后，服务端会在签发管理会话前检查当前是否已有在线管理员。
-- 如果当前无人占用，则直接签发新的管理会话。
-- 如果当前已有管理员在线，则 `POST /api/v1/auth/login` 不签发正式管理会话，而是返回 `409 management_admin_occupied`，并携带一次性的 `pending_login_ticket` 与当前占用者的 `observed_generation`。
-- `pending_login_ticket` 只用于后续显式 `POST /api/v1/auth/takeover`，不表示排队资格，不表示候补资格，也不表示预留了空位。
-- `POST /api/v1/auth/takeover` 必须同时提交 `pending_login_ticket` 与 `observed_generation`；服务端要在同一原子判断里确认“当前占用者是否仍然是这一个 generation/version”。
-- 只有当当前占用者仍然等于 `observed_generation` 时，顶掉才成功，并签发新的管理会话。
-- 如果当前占用者已经下线，或已经被别人替换，则 `POST /api/v1/auth/takeover` 必须失败，并返回 `409 management_takeover_stale`，错误消息固定为“页面已失效，请重新登录”；旧等待页不能顺手抢走空闲管理位。
-- 当前管理员下线后，管理位直接回到空闲；等待页如果已经失效，必须重新走一轮新的 `challenge -> proof` 登录流程。
-
-当前关键返回体约定：
+管理登录接口返回：
 
 - `POST /api/v1/auth/login` 空闲成功 -> `200 {initialized, authenticated, expires_at}`
 - `POST /api/v1/auth/login` 占用等待 -> `409 {error, error_code: "management_admin_occupied", details: {pending_login_ticket, observed_generation}}`
 - `POST /api/v1/auth/takeover` 顶掉成功 -> `200 {initialized, authenticated, expires_at}`
 - `POST /api/v1/auth/takeover` 页面失效 -> `409 {error: "页面已失效，请重新登录", error_code: "management_takeover_stale"}`
+
+占用、顶号和等待语义见 [管理面与 WebUI](../features/management-surface.md#管理认证)。
 
 ## `proxy_group` 接口
 
@@ -74,7 +64,7 @@
 - `POST /api/v1/tunnels` -> `{item: TunnelView}`
 - `PATCH /api/v1/tunnels/{id}` -> `{item: TunnelView}`
 
-请求中携带已删除的 TLS 字段时按未知字段忽略，不报错，也不写库。
+请求中的未知字段忽略，不报错，也不写库。
 
 如果隧道已经绑定限速策略，则当前不允许直接把它改成 `remote_type=range`；应先解绑对应限速策略。
 
@@ -158,12 +148,7 @@
 - `webui_https`：WebUI HTTPS 服务端证书集合
 - `frpc_tls`：frpc 登录监听口 TLS 服务端证书集合
 
-两个使用点都允许多张绑定，服务端按客户端 SNI 选择证书：
-
-- 精确域名 / IP 优先于通配符匹配
-- 同一匹配级别下，无有效期或链路警告的证书优先
-- 仍然并列时最近绑定的优先
-- 无 SNI 或没有匹配时使用最近绑定的可用证书
+两个使用点都允许多张绑定，服务端在 TLS 握手阶段按客户端 SNI 选择证书，规则见 [证书绑定设计 §4.1](../design/certificate-binding.md#41-选择规则)。
 
 `GET` 返回结构：
 
@@ -191,6 +176,11 @@
   ]
 }
 ```
+
+字段语义：
+
+- `is_default`：无 SNI 或没有证书匹配时实际使用的证书，同一用途内最多一张
+- `effective_names`：按选择规则由这张证书实际承接的域名 / IP；被其他证书覆盖的域名不在这里出现
 
 约束：
 

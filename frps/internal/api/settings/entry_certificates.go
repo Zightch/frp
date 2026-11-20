@@ -17,10 +17,6 @@ import (
 
 const EntryCertificatesPath = "/api/v1/settings/entry-certificates"
 
-const schemaTimestampLayout = "2006-01-02 15:04:05.000000"
-
-type SessionGuard func(http.ResponseWriter, *http.Request) bool
-
 type Runtime interface {
 	EnableWebUIHTTPS(entries []tlscerts.Entry) error
 	DisableWebUIHTTPS() error
@@ -75,7 +71,7 @@ type parsedPath struct {
 
 type Handler struct {
 	service        *Service
-	requireSession SessionGuard
+	requireSession httpx.SessionGuard
 }
 
 func NewService(options Options) *Service {
@@ -90,7 +86,7 @@ func NewService(options Options) *Service {
 	}
 }
 
-func NewHandler(service *Service, requireSession SessionGuard) *Handler {
+func NewHandler(service *Service, requireSession httpx.SessionGuard) *Handler {
 	return &Handler{
 		service:        service,
 		requireSession: requireSession,
@@ -410,7 +406,7 @@ func mapBindingView(binding entrycerts.DescribedBinding) entryCertificateBinding
 		view.EffectiveNames = []string{}
 	}
 	if !binding.CreatedAt.IsZero() {
-		view.CreatedAt = binding.CreatedAt.UTC().Format(schemaTimestampLayout)
+		view.CreatedAt = binding.CreatedAt.UTC().Format(storage.TimestampLayout)
 	}
 	if binding.Asset != nil {
 		view.DNSNames = append([]string(nil), binding.Asset.DNSNames...)

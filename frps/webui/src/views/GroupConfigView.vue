@@ -149,7 +149,7 @@ const {
                   <el-button type="primary" size="small" @click="openCreateGroupDialog">新建分组</el-button>
                 </el-row>
               </template>
-              <el-empty v-if="groups.length === 0" description="暂无分组，请新建" />
+              <el-empty v-if="groups.length === 0" description="暂无分组" />
               <el-table
                 v-else
                 :data="groups"
@@ -192,14 +192,11 @@ const {
             <el-card class="list-card">
               <template #header>
                 <el-row justify="space-between" align="middle">
-                  <span class="list-title">
-                    隧道列表
-                    <span v-if="selectedGroup" class="tunnel-list-subtitle">（{{ selectedGroup.name }}）</span>
-                  </span>
+                  <span class="list-title">隧道列表</span>
                   <el-button v-if="selectedGroupId" type="primary" size="small" @click="openCreateTunnelDrawer">新建隧道</el-button>
                 </el-row>
               </template>
-              <el-empty v-if="!selectedGroupId" description="请选择分组查看隧道" />
+              <el-empty v-if="!selectedGroupId" description="暂无隧道" />
               <el-empty v-else-if="filteredTunnels.length === 0" description="该分组暂无隧道" />
               <el-table v-else :data="filteredTunnels" height="100%" stripe>
                 <el-table-column prop="name" label="名称" width="120" fixed="left" />
@@ -335,9 +332,6 @@ const {
       :close-on-click-modal="false"
       :class="{ 'mobile-modal-drawer': isMobile }"
     >
-      <p class="key-dialog-text">
-        请保存以下登录 Key，并通过 <code>-key</code> 提供给客户端：
-      </p>
       <el-input :model-value="newKeyValue" readonly>
         <template #append>
           <el-button @click="copyKey(newKeyValue)">复制</el-button>
@@ -515,10 +509,6 @@ const {
   font-weight: 600;
   color: var(--el-text-color-primary);
 }
-.tunnel-list-subtitle {
-  font-weight: 400;
-  color: var(--el-text-color-secondary);
-}
 :deep(.selectable-row) {
   cursor: pointer;
 }
@@ -530,10 +520,6 @@ const {
 }
 .group-form :deep(.el-form-item__label) {
   white-space: nowrap;
-}
-.key-dialog-text {
-  color: var(--el-text-color-primary);
-  margin: 0 0 var(--spacing-md) 0;
 }
 .key-warning {
   margin-top: var(--spacing-md);

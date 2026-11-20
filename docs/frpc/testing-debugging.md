@@ -11,16 +11,13 @@
 
 ## 2. 当前自动化验证
 
-### 2.1 Go 测试
+当前回归命令统一见 [仓库级回归入口](../regression-entry.md)。本节只列测试重点。
 
-```powershell
-cd frpc
-go test ./...
-```
+### 2.1 Go 测试
 
 当前重点覆盖：
 
-- 参数校验
+- 参数校验（`server` 的 `host:port` 结构和端口范围）
 - key 解析
 - 登录逻辑
 - `tcp work pool` 维持、补池和跨 session 重建
@@ -31,28 +28,7 @@ go test ./...
 
 ### 2.2 Python e2e
 
-当前 `frpc` 依赖仓库级端到端脚本验证：
-
-```powershell
-python test/e2e_tcp_single.py --scenario happy_path
-python test/e2e_tcp_single.py --scenario bad_token
-python test/e2e_tcp_single.py --scenario disabled_group
-python test/e2e_tcp_single.py --scenario disabled_tunnel
-python test/e2e_tcp_single.py --scenario local_unavailable
-python test/e2e_tcp_single.py --scenario hot_reload
-python test/e2e_tcp_single.py --scenario rate_limit_independent
-python test/e2e_tcp_single.py --scenario rate_limit_shared
-python test/e2e_tcp_single.py --scenario rate_limit_reload
-python test/e2e_tcp_range.py
-python test/e2e_udp_single.py --scenario happy_path
-python test/e2e_udp_single.py --scenario idle_cleanup
-python test/e2e_udp_range.py
-python test/e2e_tcp_concurrency.py --concurrency 512
-python test/e2e_transport_perf.py
-python test/e2e_tcp_perf_matrix.py
-```
-
-覆盖范围：
+端到端脚本的完整矩阵见 [仓库级回归入口](../regression-entry.md)。`frpc` 相关覆盖范围：
 
 - 登录成功和失败
 - TCP 单端口与范围
@@ -72,6 +48,7 @@ python test/e2e_tcp_perf_matrix.py
 - `server` 是否为空
 - `key` 是否为空
 - `key` 是否为 `96` 位小写 hex
+- `server` 是否是合法的 `host:port`，端口是否在 1–65535
 
 ### 3.2 无法登录
 
@@ -83,12 +60,14 @@ python test/e2e_tcp_perf_matrix.py
 - 同 `proxy_group` 是否已有在线客户端
 - 客户端 `--tls` 是否与服务端全局 `frpc_tls` 状态一致
 
-当前固定语义：
+看到 `1107 auth_client_limit_reached` 时：
 
-- 槽位被占用时后登录客户端会被 `frps` 直接拒绝，相同 `client_id` 也不例外
-- 旧会话退出释放槽位后，新的登录才能成功
+- 检查同 `proxy_group` 是否已有在线客户端，包括相同 `client_id` 的旧进程
 - 错误消息会带当前在线 `frpc` 的 `ip:port`
-- 该场景下 `frpc` 按 `30s` 到 `60s` 冲突退避重试，不退出进程
+- 旧会话退出并释放槽位后，新的登录才能成功
+- `frpc` 按固定 `5s` 重试，不退出进程
+
+协议定义见 [协议 §11.3](../protocol.md#113-错误码)，登录时序见 [协议 §6.6](../protocol.md#66-登录时序)。
 
 ### 3.3 TCP 已登录但无转发
 
@@ -98,6 +77,7 @@ python test/e2e_tcp_perf_matrix.py
 - `frpc` 是否已经完成 work conn 预热
 - `frps` 当前是否还有可分配的 work conn
 - 本地目标是否真的在监听
+
 ### 3.4 已登录但无转发
 
 优先排查：
@@ -109,13 +89,9 @@ python test/e2e_tcp_perf_matrix.py
 
 ### 3.5 UDP 行为异常
 
-当前应按下面规则判断：
+如果看到 `frpc` 自己判断 30 秒超时并清理 session，说明实现不对：当前 `frpc` 不做本地 idle timer，只会在收到 `udp.close`、本地不可恢复错误或控制连接结束时释放本地 UDP session。正常情况下 `udp.close` 来自 `frps`。
 
-- `frpc` 不做本地 idle timer
-- `udp.close` 应来自 `frps`
-- 本地 UDP session 只在收到 `udp.close`、本地不可恢复错误或控制连接结束时释放
-
-如果看到“`frpc` 自己判断 30 秒超时”，那不是当前实现。
+协议规则见 [协议 §10.5](../protocol.md#105-udp-生命周期约定)，客户端实现见 [技术设计 §6](technical-design.md#6-udp-设计)。
 
 ## 4. 当前常用调试命令
 
@@ -129,7 +105,7 @@ $env:FRPC_LOG_LEVEL="debug"
 .\frpc.exe --server 127.0.0.1:7000 --key <key>
 ```
 
-服务端全局启用 `frpc_tls` 时，在上述命令末尾添加 `--tls`；未启用时不要添加。如果证书校验失败，应按原始 TLS/x509 错误排查。
+服务端全局启用 `frpc_tls` 时，在上述命令末尾添加 `--tls`；未启用时不要添加。也可以直接用 `--debug` 打开详细日志。如果证书校验失败，应按原始 TLS/x509 错误排查。
 
 ## 5. 常见故障
 
@@ -155,19 +131,24 @@ $env:FRPC_LOG_LEVEL="debug"
 - `stream.open.remotePort` 是否是实际命中的公网端口
 - tunnel 的 `remoteStart/remoteEnd` 与 `localStart/localEnd` 是否对齐
 
+范围映射规则见 [协议 §8.4](../protocol.md#84-端口范围执行约定)。
+
 ### 5.3 work pool 不稳定
 
 优先排查：
 
 - `frps` 是否在会话替换、reload 或 shutdown 后正确关闭旧 work conn，并让其上的所有流一起失败
 - `frpc` 是否在同一轮会话里持续补回目标 idle 数量
-- 是否把登录冲突或非重试远端错误误判成普通失败退避
+- 补池失败时的退避是否符合 `250ms -> 500ms -> 1s -> ... -> 30s`
+- 是否把不可自愈的远端错误当成普通补池失败，而不是结束当前会话
+
 ### 5.4 UDP 会话没有回收
 
 优先排查：
 
 - `frps` 是否真的发出了 `udp.close`
 - `frpc` 是否因为控制连接断开而先退出
+- 是否在 `frpc` 侧看到本地超时清理（当前实现没有）
 
 ## 6. 回归入口
 

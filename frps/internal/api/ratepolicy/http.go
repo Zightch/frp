@@ -8,14 +8,12 @@ import (
 	"github.com/zightch/frp/frps/internal/api/httpx"
 )
 
-type SessionGuard func(http.ResponseWriter, *http.Request) bool
-
 type Handler struct {
 	service        *Service
-	requireSession SessionGuard
+	requireSession httpx.SessionGuard
 }
 
-func NewHandler(service *Service, requireSession SessionGuard) *Handler {
+func NewHandler(service *Service, requireSession httpx.SessionGuard) *Handler {
 	return &Handler{
 		service:        service,
 		requireSession: requireSession,

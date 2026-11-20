@@ -8,9 +8,8 @@ import (
 
 	"github.com/zightch/frp/frps/internal/api/httpx"
 	domaincertassets "github.com/zightch/frp/frps/internal/certassets"
+	"github.com/zightch/frp/frps/internal/storage"
 )
-
-const schemaTimestampLayout = "2006-01-02 15:04:05.000000"
 
 func mapAssetError(err error) error {
 	if err == nil {
@@ -117,8 +116,8 @@ func MapAssetView(item domaincertassets.DescribedAsset) AssetView {
 		ChainLength:   item.ChainLength,
 		Status:        item.Status,
 		StatusReason:  item.StatusReason,
-		CreatedAt:     item.CreatedAt.UTC().Format(schemaTimestampLayout),
-		UpdatedAt:     item.UpdatedAt.UTC().Format(schemaTimestampLayout),
+		CreatedAt:     item.CreatedAt.UTC().Format(storage.TimestampLayout),
+		UpdatedAt:     item.UpdatedAt.UTC().Format(storage.TimestampLayout),
 	}
 }
 
