@@ -71,7 +71,7 @@ func TestDesiredTunnelsFromConfigMapsFieldsAndEnabledFlag(t *testing.T) {
 	if !got.Enabled || got.TunnelID != 3 || got.Protocol != "tcp" {
 		t.Fatalf("启用 TCP 隧道字段错误: %#v", got)
 	}
-	if got.LocalHost != "127.0.0.1" || got.RemoteStart != 17443 || got.LocalEnd != 18443 {
+	if got.LocalHost.String() != "127.0.0.1" || got.RemoteStart != 17443 || got.LocalEnd != 18443 {
 		t.Fatalf("地址与端口字段错误: %#v", got)
 	}
 	if got.RatePolicyID != 7 || got.RatePolicyMode != protocol.RatePolicyModeShared ||
@@ -120,7 +120,7 @@ func TestConfigSnapshotFromDesiredPreservesVersionAndTunnels(t *testing.T) {
 			Enabled:     true,
 			RemoteStart: 9000,
 			RemoteEnd:   9000,
-			LocalHost:   "127.0.0.1",
+			LocalHost:   mustHost(t, "127.0.0.1"),
 			LocalStart:  80,
 			LocalEnd:    80,
 		}},
@@ -145,7 +145,7 @@ func TestConfigTunnelsFromDesiredRangeFlagsAndZeroValues(t *testing.T) {
 			Enabled:     false,
 			RemoteStart: 1000,
 			RemoteEnd:   1000,
-			LocalHost:   "127.0.0.1",
+			LocalHost:   mustHost(t, "127.0.0.1"),
 			LocalStart:  80,
 			LocalEnd:    80,
 		},
@@ -155,7 +155,7 @@ func TestConfigTunnelsFromDesiredRangeFlagsAndZeroValues(t *testing.T) {
 			Enabled:     true,
 			RemoteStart: 2000,
 			RemoteEnd:   2005,
-			LocalHost:   "example.com",
+			LocalHost:   mustHost(t, "example.com"),
 			LocalStart:  80,
 			LocalEnd:    80,
 		},
@@ -165,7 +165,7 @@ func TestConfigTunnelsFromDesiredRangeFlagsAndZeroValues(t *testing.T) {
 			Enabled:     true,
 			RemoteStart: 3000,
 			RemoteEnd:   3000,
-			LocalHost:   "", // 空主机在解析失败后保留零值主机，记录当前边界行为
+			LocalHost:   protocol.Host{}, // 直接使用零值主机，转换不再解析字符串
 			LocalStart:  80,
 			LocalEnd:    90,
 		},
@@ -190,7 +190,7 @@ func TestConfigTunnelsFromDesiredRangeFlagsAndZeroValues(t *testing.T) {
 		t.Fatalf("本地端口范围应带范围标记: %#v", tunnels[2])
 	}
 	if tunnels[2].LocalHost.Type != 0 {
-		t.Fatalf("空主机解析失败后应保留零值主机: %#v", tunnels[2].LocalHost)
+		t.Fatalf("零值主机应保持零值: %#v", tunnels[2].LocalHost)
 	}
 }
 

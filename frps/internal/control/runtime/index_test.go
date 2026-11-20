@@ -44,6 +44,7 @@ func sampleSessionSnapshot(t *testing.T) SessionSnapshot {
 		Runtime: ObservedState{
 			ListenersStarted:      true,
 			Generation:            5,
+			AttachedConfigVersion: 4,
 			ActiveTunnelIDs:       map[uint32]struct{}{1: {}},
 			ActiveStreamCount:     2,
 			ActiveUDPSessionCount: 1,
@@ -95,7 +96,7 @@ func TestNewRuntimeSessionTargetProjectsSnapshot(t *testing.T) {
 	if first.ID != (RuntimeTunnelTargetID{GroupID: 11, SessionID: 22, TunnelID: 1}) {
 		t.Fatalf("监听器 ID 错误: %#v", first.ID)
 	}
-	if first.ConfigVersion != 5 || first.Kind != "tcp" || first.Port != 8080 {
+	if first.ConfigVersion != 4 || first.Kind != "tcp" || first.Port != 8080 {
 		t.Fatalf("监听器字段错误: %#v", first)
 	}
 	if len(target.ListenersByTunnel[2]) != 1 {
@@ -285,9 +286,10 @@ func TestRuntimeSnapshotIndexSelectTunnelsProjectsIssueAndListeners(t *testing.T
 			Group: GroupRuntime{ID: 1, Enabled: true, Snapshot: ConfigSnapshot{Version: 3, Tunnels: tunnels}},
 		},
 		Runtime: ObservedState{
-			Generation:        4,
-			ActiveTunnelIDs:   map[uint32]struct{}{1: {}},
-			AttachedListeners: []ObservedListener{{TunnelID: 1, Protocol: "tcp", BindIP: "0.0.0.0", Port: 8080}},
+			Generation:            4,
+			AttachedConfigVersion: 3,
+			ActiveTunnelIDs:       map[uint32]struct{}{1: {}},
+			AttachedListeners:     []ObservedListener{{TunnelID: 1, Protocol: "tcp", BindIP: "0.0.0.0", Port: 8080}},
 		},
 	}})
 
@@ -323,7 +325,7 @@ func TestRuntimeSnapshotIndexSelectTunnelsProjectsIssueAndListeners(t *testing.T
 	if first.FinalStatus != "failed" || first.FinalReason != "status:bind failed" {
 		t.Fatalf("最终状态投影错误: %#v", first)
 	}
-	if len(first.Listeners) != 1 || first.Listeners[0].Port != 8080 {
+	if len(first.Listeners) != 1 || first.Listeners[0].Port != 8080 || first.Listeners[0].ConfigVersion != 3 {
 		t.Fatalf("监听器投影错误: %#v", first.Listeners)
 	}
 
@@ -385,7 +387,7 @@ func TestRuntimeSessionTargetObservedCollections(t *testing.T) {
 	if len(listeners) != 2 || listeners[0].GroupID != 11 || listeners[0].SessionID != 22 {
 		t.Fatalf("监听器观测状态错误: %#v", listeners)
 	}
-	if listeners[0].TunnelID != 1 || listeners[0].Port != 8080 || listeners[0].ConfigVersion != 5 || listeners[0].Kind != "tcp" {
+	if listeners[0].TunnelID != 1 || listeners[0].Port != 8080 || listeners[0].ConfigVersion != 4 || listeners[0].Kind != "tcp" {
 		t.Fatalf("监听器观测字段错误: %#v", listeners[0])
 	}
 

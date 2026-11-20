@@ -18,13 +18,6 @@ func (s *Server) clearTunnelRuntimeIssues(tunnels []protocol.TunnelEntry) {
 	s.runtimeIssues.ClearTunnels(tunnels)
 }
 
-func (s *Server) recordTunnelRuntimeIssue(tunnelID uint32, reason string) {
-	if s == nil || s.runtimeIssues == nil {
-		return
-	}
-	s.runtimeIssues.Record(tunnelID, reason)
-}
-
 func (s *Server) recordTunnelRuntimeIssueForConfig(tunnelID uint32, configVersion uint64, reason string) {
 	if s == nil || s.runtimeIssues == nil {
 		return

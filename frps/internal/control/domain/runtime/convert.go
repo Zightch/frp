@@ -36,7 +36,7 @@ func DesiredTunnelsFromConfig(tunnels []protocol.TunnelEntry) []controlsession.D
 			Enabled:               tunnel.TunnelFlags&protocol.TunnelFlagEnabled != 0,
 			RemoteStart:           tunnel.RemoteStart,
 			RemoteEnd:             tunnel.RemoteEnd,
-			LocalHost:             tunnel.LocalHost.String(),
+			LocalHost:             tunnel.LocalHost,
 			LocalStart:            tunnel.LocalStart,
 			LocalEnd:              tunnel.LocalEnd,
 			RatePolicyID:          tunnel.RatePolicy.PolicyID,
@@ -59,7 +59,6 @@ func ConfigSnapshotFromDesired(snapshot controlsession.DesiredRuntimeSnapshot) C
 func ConfigTunnelsFromDesired(tunnels []controlsession.DesiredTunnelRuntime) []protocol.TunnelEntry {
 	configured := make([]protocol.TunnelEntry, 0, len(tunnels))
 	for _, tunnel := range tunnels {
-		host, _ := protocol.ParseHost(tunnel.LocalHost)
 		flags := uint8(0)
 		if tunnel.Enabled {
 			flags |= protocol.TunnelFlagEnabled
@@ -74,7 +73,7 @@ func ConfigTunnelsFromDesired(tunnels []controlsession.DesiredTunnelRuntime) []p
 			TunnelFlags: flags,
 			RemoteStart: tunnel.RemoteStart,
 			RemoteEnd:   tunnel.RemoteEnd,
-			LocalHost:   host,
+			LocalHost:   tunnel.LocalHost,
 			LocalStart:  tunnel.LocalStart,
 			LocalEnd:    tunnel.LocalEnd,
 			RatePolicy: protocol.TunnelRatePolicy{

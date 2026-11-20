@@ -49,7 +49,7 @@ func testDesiredTunnel(id uint32, proto string, enabled bool, remoteStart, remot
 		Enabled:     enabled,
 		RemoteStart: remoteStart,
 		RemoteEnd:   remoteEnd,
-		LocalHost:   "127.0.0.1",
+		LocalHost:   protocol.Host{Type: protocol.HostTypeIPv4, IP: net.ParseIP("127.0.0.1").To4()},
 		LocalStart:  remoteStart,
 		LocalEnd:    remoteEnd,
 	}

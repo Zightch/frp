@@ -45,6 +45,10 @@ func TestConfigTunnelsFromDesiredRoundTripsTunnelFields(t *testing.T) {
 }
 
 func TestConfigTunnelsFromDesiredMarksRangeTunnels(t *testing.T) {
+	host, err := protocol.ParseHost("127.0.0.1")
+	if err != nil {
+		t.Fatalf("parse host: %v", err)
+	}
 	input := ConfigTunnelsFromDesired([]controlsession.DesiredTunnelRuntime{{
 		TunnelID:    9,
 		TunnelName:  "range",
@@ -52,7 +56,7 @@ func TestConfigTunnelsFromDesiredMarksRangeTunnels(t *testing.T) {
 		Enabled:     true,
 		RemoteStart: 16000,
 		RemoteEnd:   16010,
-		LocalHost:   "127.0.0.1",
+		LocalHost:   host,
 		LocalStart:  8080,
 		LocalEnd:    8090,
 	}})

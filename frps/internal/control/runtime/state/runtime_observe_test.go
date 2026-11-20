@@ -109,18 +109,22 @@ func TestResetRuntimeGenerationIfIdle(t *testing.T) {
 	session := testRuntimeSession(t, 7, testTCPEntry(10, 2000, 2000))
 	session.Runtime.Listeners.Started = true
 	session.Runtime.Generation = 9
+	session.Runtime.AttachedConfigVersion = 9
 
 	session.ResetRuntimeGenerationIfIdle()
-	if session.Runtime.Listeners.Started || session.Runtime.Generation != 0 {
+	if session.Runtime.Listeners.Started || session.Runtime.Generation != 0 || session.Runtime.AttachedConfigVersion != 0 {
 		t.Fatalf("无监听器时应重置运行时纪元：%#v", session.Runtime.Listeners)
 	}
 
 	if _, attached := session.AttachTunnelListeners(7, 10, []net.Listener{fakeListener{addr: fakeAddr("127.0.0.1:2000")}}, nil); !attached {
 		t.Fatal("期望监听器附着成功")
 	}
+	if session.Runtime.AttachedConfigVersion != 7 {
+		t.Fatalf("挂载后应记录配置版本：got %d", session.Runtime.AttachedConfigVersion)
+	}
 	session.ResetRuntimeGenerationIfIdle()
-	if !session.Runtime.Listeners.Started || session.Runtime.Generation != 7 {
-		t.Fatalf("有监听器时不应重置：started=%v generation=%d", session.Runtime.Listeners.Started, session.Runtime.Generation)
+	if !session.Runtime.Listeners.Started || session.Runtime.Generation != 7 || session.Runtime.AttachedConfigVersion != 7 {
+		t.Fatalf("有监听器时不应重置：started=%v generation=%d attached=%d", session.Runtime.Listeners.Started, session.Runtime.Generation, session.Runtime.AttachedConfigVersion)
 	}
 }
 
@@ -137,7 +141,7 @@ func TestAttachTunnelListenersGuardsAndCleanupFlag(t *testing.T) {
 	if startCleanup, attached := session.AttachTunnelListeners(7, 10, nil, nil); !attached || startCleanup {
 		t.Fatalf("空监听器应被视为已处理且不启动清理：attached=%v cleanup=%v", attached, startCleanup)
 	}
-	if session.Runtime.Listeners.Started || session.Runtime.Generation != 0 {
+	if session.Runtime.Listeners.Started || session.Runtime.Generation != 0 || session.Runtime.AttachedConfigVersion != 0 {
 		t.Fatalf("空监听器不应改变运行时状态：%#v", session.Runtime.Listeners)
 	}
 
@@ -145,7 +149,7 @@ func TestAttachTunnelListenersGuardsAndCleanupFlag(t *testing.T) {
 	if !attached || !startCleanup {
 		t.Fatalf("首次 UDP 附着应启动清理：attached=%v cleanup=%v", attached, startCleanup)
 	}
-	if !session.Runtime.Listeners.Started || session.Runtime.Generation != 7 {
+	if !session.Runtime.Listeners.Started || session.Runtime.Generation != 7 || session.Runtime.AttachedConfigVersion != 7 {
 		t.Fatalf("附着后运行时状态不符：%#v", session.Runtime.Listeners)
 	}
 
@@ -161,6 +165,9 @@ func TestAttachTunnelListenersGuardsAndCleanupFlag(t *testing.T) {
 	}
 
 	session.FreezeTunnelRuntime()
+	if session.Runtime.Generation != 0 || session.Runtime.AttachedConfigVersion != 0 {
+		t.Fatalf("冻结后应清空配置版本：generation=%d attached=%d", session.Runtime.Generation, session.Runtime.AttachedConfigVersion)
+	}
 	if _, attached := session.AttachTunnelListeners(7, 12, []net.Listener{tcp("127.0.0.1:2002")}, nil); attached {
 		t.Fatal("冻结后不应附着监听器")
 	}

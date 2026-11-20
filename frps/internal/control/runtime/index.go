@@ -64,7 +64,7 @@ func NewRuntimeSessionTarget(snapshot SessionSnapshot) RuntimeSessionTarget {
 			Protocol:      attached.Protocol,
 			BindIP:        attached.BindIP,
 			Port:          attached.Port,
-			ConfigVersion: snapshot.Runtime.Generation,
+			ConfigVersion: snapshot.Runtime.AttachedConfigVersion,
 			Kind:          attached.Protocol,
 		}
 		target.Listeners = append(target.Listeners, listener)

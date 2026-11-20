@@ -1,5 +1,7 @@
 package session
 
+import "github.com/zightch/frp/frps/pkg/protocol"
+
 type SessionPhase uint8
 
 const (
@@ -59,7 +61,7 @@ type DesiredTunnelRuntime struct {
 	Enabled               bool
 	RemoteStart           uint16
 	RemoteEnd             uint16
-	LocalHost             string
+	LocalHost             protocol.Host
 	LocalStart            uint16
 	LocalEnd              uint16
 	RatePolicyID          uint32
@@ -215,11 +217,43 @@ func snapshotsEqual(left, right DesiredRuntimeSnapshot) bool {
 		return false
 	}
 	for index := range left.Tunnels {
-		if left.Tunnels[index] != right.Tunnels[index] {
+		if !desiredTunnelsEqual(left.Tunnels[index], right.Tunnels[index]) {
 			return false
 		}
 	}
 	return true
+}
+
+// desiredTunnelsEqual 比较两条目标隧道。
+//
+// protocol.Host 内含 net.IP 切片，结构体不能直接用 == 比较；这里逐字段比较，
+// 主机按类型与地址语义比较。
+func desiredTunnelsEqual(left, right DesiredTunnelRuntime) bool {
+	return left.TunnelID == right.TunnelID &&
+		left.TunnelName == right.TunnelName &&
+		left.Protocol == right.Protocol &&
+		left.Enabled == right.Enabled &&
+		left.RemoteStart == right.RemoteStart &&
+		left.RemoteEnd == right.RemoteEnd &&
+		sameHost(left.LocalHost, right.LocalHost) &&
+		left.LocalStart == right.LocalStart &&
+		left.LocalEnd == right.LocalEnd &&
+		left.RatePolicyID == right.RatePolicyID &&
+		left.RatePolicyMode == right.RatePolicyMode &&
+		left.RatePolicyDownlinkBPS == right.RatePolicyDownlinkBPS &&
+		left.RatePolicyUplinkBPS == right.RatePolicyUplinkBPS
+}
+
+func sameHost(left, right protocol.Host) bool {
+	if left.Type != right.Type || left.Name != right.Name {
+		return false
+	}
+	switch left.Type {
+	case protocol.HostTypeIPv4, protocol.HostTypeIPv6:
+		return left.IP.Equal(right.IP)
+	default:
+		return true
+	}
 }
 
 func allBindingsActive(bindings map[BindingKey]BindingState) bool {

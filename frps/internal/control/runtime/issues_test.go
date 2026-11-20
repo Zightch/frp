@@ -18,30 +18,9 @@ func TestIssueStoreNilAndEmptySnapshot(t *testing.T) {
 	}
 
 	// nil receiver 上的写入与清理不应 panic。
-	nilStore.Record(1, "boom")
 	nilStore.RecordForConfig(1, 2, "boom")
 	nilStore.ClearTunnels([]protocol.TunnelEntry{{TunnelID: 1}})
 	nilStore.ClearUnknown(map[int64]struct{}{1: {}})
-}
-
-func TestIssueStoreRecordTrimsAndClears(t *testing.T) {
-	store := NewIssueStore()
-	store.Record(1, "  bind failed  ")
-
-	reasons := store.SnapshotReasons()
-	if reasons[1] != "bind failed" {
-		t.Fatalf("原因应去掉首尾空白, 实际 %q", reasons[1])
-	}
-
-	store.Record(1, "   ")
-	if reasons := store.SnapshotReasons(); reasons != nil {
-		t.Fatalf("空原因应删除记录, 实际 %#v", reasons)
-	}
-
-	store.Record(0, "ignored")
-	if reasons := store.SnapshotReasons(); reasons != nil {
-		t.Fatalf("tunnelID 0 不应记录, 实际 %#v", reasons)
-	}
 }
 
 func TestIssueStoreVersionPreventsStaleOverwrite(t *testing.T) {
@@ -65,9 +44,9 @@ func TestIssueStoreVersionPreventsStaleOverwrite(t *testing.T) {
 
 func TestIssueStoreClearTunnels(t *testing.T) {
 	store := NewIssueStore()
-	store.Record(1, "one")
-	store.Record(2, "two")
-	store.Record(3, "three")
+	store.RecordForConfig(1, 1, "one")
+	store.RecordForConfig(2, 1, "two")
+	store.RecordForConfig(3, 1, "three")
 
 	store.ClearTunnels([]protocol.TunnelEntry{{TunnelID: 1}, {TunnelID: 2}})
 	reasons := store.SnapshotReasons()
@@ -84,8 +63,8 @@ func TestIssueStoreClearTunnels(t *testing.T) {
 
 func TestIssueStoreClearUnknown(t *testing.T) {
 	store := NewIssueStore()
-	store.Record(1, "one")
-	store.Record(2, "two")
+	store.RecordForConfig(1, 1, "one")
+	store.RecordForConfig(2, 1, "two")
 
 	store.ClearUnknown(map[int64]struct{}{1: {}})
 	reasons := store.SnapshotReasons()

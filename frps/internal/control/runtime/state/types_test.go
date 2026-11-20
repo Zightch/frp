@@ -55,7 +55,7 @@ func TestConcreteSessionStateTracksRuntimeAndFreezeDrainsState(t *testing.T) {
 	}
 
 	_, runtimeState := session.ObserveState()
-	if !runtimeState.ListenersStarted || runtimeState.Generation != 7 {
+	if !runtimeState.ListenersStarted || runtimeState.Generation != 7 || runtimeState.AttachedConfigVersion != 7 {
 		t.Fatalf("unexpected runtime listener state: %#v", runtimeState)
 	}
 	if runtimeState.ActiveStreamCount != 1 || runtimeState.ActiveUDPSessionCount != 1 {
@@ -74,7 +74,7 @@ func TestConcreteSessionStateTracksRuntimeAndFreezeDrainsState(t *testing.T) {
 	}
 
 	_, frozenState := session.ObserveState()
-	if !frozenState.Frozen || frozenState.ListenersStarted || frozenState.ActiveStreamCount != 0 || frozenState.ActiveUDPSessionCount != 0 {
+	if !frozenState.Frozen || frozenState.ListenersStarted || frozenState.Generation != 0 || frozenState.AttachedConfigVersion != 0 || frozenState.ActiveStreamCount != 0 || frozenState.ActiveUDPSessionCount != 0 {
 		t.Fatalf("unexpected frozen runtime state: %#v", frozenState)
 	}
 }

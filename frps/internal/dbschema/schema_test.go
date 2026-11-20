@@ -8,6 +8,7 @@ import (
 
 	"github.com/zightch/frp/frps/internal/storage"
 	_ "github.com/zightch/frp/frps/internal/storage/drivers"
+	"github.com/zightch/frp/frps/internal/testdb"
 )
 
 // legacySQLiteBootstrap 是改造前手写在 schema.go 中的 SQLite 建表语句，
@@ -287,6 +288,72 @@ func TestGeneratedSQLiteSchemaUpgradesLegacyDatabase(t *testing.T) {
 	}
 	if value := storage.RowString(row, "client_secret_hash"); value != "legacy-hash" {
 		t.Fatalf("legacy row was not preserved: %q", value)
+	}
+}
+
+// TestGeneratedMySQLSchemaBootstrapsAndValidates 在真实 MySQL 上执行 tableSpec
+// 生成的 DDL，验证建表、幂等重复启动以及 information_schema 回读校验。
+func TestGeneratedMySQLSchemaBootstrapsAndValidates(t *testing.T) {
+	if testdb.MySQLDSN() == "" {
+		t.Skipf("%s is not set; skipping real MySQL integration test", testdb.MySQLDSNEnv)
+	}
+
+	store, databaseType := testdb.NewStore(t, t.Name(), "dbschema.sqlite")
+	if databaseType != "mysql" {
+		t.Fatalf("expected mysql test database, got %q", databaseType)
+	}
+	ctx := context.Background()
+
+	testdb.ResetTables(t, store, databaseType, testdb.FRPSTableNames...)
+	t.Cleanup(func() {
+		testdb.ResetTables(t, store, databaseType, testdb.FRPSTableNames...)
+	})
+
+	if err := Ensure(ctx, store, "mysql"); err != nil {
+		t.Fatalf("ensure generated mysql schema: %v", err)
+	}
+	// 二次调用模拟进程重复启动，建表与回读校验都必须幂等。
+	if err := Ensure(ctx, store, "mysql"); err != nil {
+		t.Fatalf("ensure generated mysql schema is not idempotent: %v", err)
+	}
+
+	definition := schemaDefinitions["mysql"]
+	if len(definition.tables) != len(testdb.FRPSTableNames) {
+		t.Fatalf(
+			"table spec count mismatch: got %d want %d",
+			len(definition.tables),
+			len(testdb.FRPSTableNames),
+		)
+	}
+
+	for _, table := range definition.tables {
+		state, err := loadMySQLTableState(ctx, store, table.name)
+		if err != nil {
+			t.Fatalf("load mysql table state %s: %v", table.name, err)
+		}
+		if err := validateTable(table, state); err != nil {
+			t.Fatalf("validate generated mysql table %s: %v", table.name, err)
+		}
+	}
+
+	result, err := store.QueryContext(
+		ctx,
+		`SELECT table_name FROM information_schema.tables
+		 WHERE table_schema = DATABASE() AND table_type = 'BASE TABLE'`,
+	)
+	if err != nil {
+		t.Fatalf("list mysql tables: %v", err)
+	}
+
+	existing := make(map[string]struct{}, len(result.Rows))
+	for _, row := range result.Rows {
+		tableName := strings.ToLower(strings.TrimSpace(storage.RowString(row, "table_name")))
+		existing[tableName] = struct{}{}
+	}
+	for _, tableName := range testdb.FRPSTableNames {
+		if _, ok := existing[strings.ToLower(tableName)]; !ok {
+			t.Fatalf("expected table %s to exist in %s", tableName, databaseType)
+		}
 	}
 }
 

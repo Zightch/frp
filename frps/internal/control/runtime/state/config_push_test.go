@@ -25,7 +25,7 @@ func testPendingSession(t *testing.T, version uint64, tunnels ...protocol.Tunnel
 			Enabled:     tunnel.TunnelFlags&protocol.TunnelFlagEnabled != 0,
 			RemoteStart: tunnel.RemoteStart,
 			RemoteEnd:   tunnel.RemoteEnd,
-			LocalHost:   tunnel.LocalHost.String(),
+			LocalHost:   tunnel.LocalHost,
 			LocalStart:  tunnel.LocalStart,
 			LocalEnd:    tunnel.LocalEnd,
 		})

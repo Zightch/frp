@@ -51,9 +51,12 @@ type RuntimeState struct {
 	Done       chan struct{}
 	Frozen     bool
 	Generation uint64
-	Listeners  ListenerState
-	Streams    map[uint32]*Stream
-	UDP        UDPState
+	// AttachedConfigVersion 记录监听器挂载时使用的配置版本；
+	// 与 Generation 同生命周期，空闲重置或冻结时清零。
+	AttachedConfigVersion uint64
+	Listeners             ListenerState
+	Streams               map[uint32]*Stream
+	UDP                   UDPState
 }
 
 // groupMeta 保存会话所属分组的身份与元数据。
@@ -163,6 +166,7 @@ type ObservedState struct {
 	Frozen                bool
 	ListenersStarted      bool
 	Generation            uint64
+	AttachedConfigVersion uint64
 	ActiveTunnelIDs       map[uint32]struct{}
 	AttachedListeners     []ObservedListener
 	ActiveStreamCount     uint32
@@ -663,6 +667,7 @@ func (s *ConcreteSessionState) ResetRuntimeGenerationIfIdle() {
 	}
 	s.Runtime.Listeners.Started = false
 	s.Runtime.Generation = 0
+	s.Runtime.AttachedConfigVersion = 0
 }
 
 func (s *ConcreteSessionState) AttachTunnelListeners(configVersion uint64, tunnelID uint32, tcpListeners []net.Listener, udpListeners []controlbind.UDPListener) (bool, bool) {
@@ -698,9 +703,11 @@ func (s *ConcreteSessionState) AttachTunnelListeners(configVersion uint64, tunne
 	if s.HasRuntimeListenersLocked() {
 		s.Runtime.Listeners.Started = true
 		s.Runtime.Generation = configVersion
+		s.Runtime.AttachedConfigVersion = configVersion
 	} else {
 		s.Runtime.Listeners.Started = false
 		s.Runtime.Generation = 0
+		s.Runtime.AttachedConfigVersion = 0
 	}
 
 	startUDPCleanup := len(udpListeners) > 0 && !s.Runtime.UDP.CleanupStarted
@@ -773,6 +780,7 @@ func (s *ConcreteSessionState) FreezeTunnelRuntime() ([]net.Listener, []controlb
 	s.Runtime.Frozen = true
 	s.Runtime.Listeners.Started = false
 	s.Runtime.Generation = 0
+	s.Runtime.AttachedConfigVersion = 0
 
 	listeners := make([]net.Listener, 0, len(s.Runtime.Listeners.TCP))
 	for tunnelID, tunnelListeners := range s.Runtime.Listeners.TCP {
@@ -887,6 +895,7 @@ func (s *ConcreteSessionState) ObserveState() (ObservedConfigState, ObservedStat
 		Frozen:                s.Runtime.Frozen,
 		ListenersStarted:      s.Runtime.Listeners.Started,
 		Generation:            s.Runtime.Generation,
+		AttachedConfigVersion: s.Runtime.AttachedConfigVersion,
 		ActiveTunnelIDs:       s.ActiveRuntimeTunnelIDsLocked(),
 		AttachedListeners:     ObserveRuntimeListeners(s.Runtime.Listeners.TCP, s.Runtime.Listeners.UDP),
 		ActiveStreamCount:     uint32(len(s.Runtime.Streams)),

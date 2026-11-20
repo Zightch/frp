@@ -55,10 +55,6 @@ func (s *IssueStore) ClearTunnels(tunnels []protocol.TunnelEntry) {
 	}
 }
 
-func (s *IssueStore) Record(tunnelID uint32, reason string) {
-	s.RecordForConfig(tunnelID, 0, reason)
-}
-
 func (s *IssueStore) RecordForConfig(tunnelID uint32, configVersion uint64, reason string) {
 	if s == nil || tunnelID == 0 {
 		return
