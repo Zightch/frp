@@ -76,7 +76,7 @@ wsl -d ubuntu -u root bash -lc "cd <仓库路径> && python3 test/linux_network_
 说明：
 
 - `wildcard_bind_matrix.py` 会输出 TCP/UDP 的 `wildcard-wildcard`、`wildcard-specific`、IPv4/IPv6 组合第二次绑定是否成功。
-- `linux_network_snapshot_probe.py` 按 `frps/internal/system/network_collect.go` 的排序与去重规则产出 Linux 地址快照，并校验关键 IP 是否存在。
+- `linux_network_snapshot_probe.py` 按 `frps/internal/system/network/network_collect.go` 的排序与去重规则产出 Linux 地址快照，并校验关键 IP 是否存在。
 - 两个脚本均为 Python，无需临时编译。
 
 ### 2.4 可测试基建入口
@@ -105,7 +105,7 @@ wsl -d ubuntu -u root bash -lc "cd <仓库路径> && python3 test/linux_network_
 | 测试钩子 / barrier | 已可用 | `frps/internal/testhooks` |
 | 可控时钟 / 调度 | 已可用 | `frps/internal/clock` |
 | listener 故障注入 | 已可用 | `frps/internal/control/bind`、`frps/internal/control/runtime/listener` |
-| 网络快照故障注入 | 已可用 | `frps/internal/system/network_snapshot.go`、`frps/internal/system/network_collect.go` |
+| 网络快照故障注入 | 已可用 | `frps/internal/system/network/network_snapshot.go`、`frps/internal/system/network/network_collect.go` |
 | 控制连接故障注入 | 已可用 | `frps/internal/control/protocol/frameio`、`frps/internal/control/wiring` |
 | 状态观测 | 已可用 | `frps/pkg/observe`、`frps/internal/app/observe.go`、`frps/internal/control/runtime/observe` |
 | 不变量断言 | 已可用 | 由 `frps/internal/testsupport` 和场景测试复用 |
@@ -114,10 +114,10 @@ wsl -d ubuntu -u root bash -lc "cd <仓库路径> && python3 test/linux_network_
 关键落点：
 
 - runtime scan：`frps/internal/control/runtime/scan.go`、`frps/internal/control/wiring/runtime_scan_adapter.go`
-- 本机网络快照：`frps/internal/system/network_snapshot.go`
+- 本机网络快照：`frps/internal/system/network/network_snapshot.go`
 - 客户端重连：`frpc/internal/client/client.go` 的固定 5s 重连等待；`frpc/internal/client/session.go` 的 heartbeat
 - TCP / UDP 数据面：`frps/internal/control/runtime/serve/tcp/tcp.go`、`frps/internal/control/runtime/serve/udp/udp.go`、`frps/internal/control/wiring/data_plane_adapter.go`
-- 配置版本与快照：`frps/internal/control/repo/runtime.go`、`frps/internal/control/wiring/server.go`、`frps/internal/system/network_collect.go`
+- 配置版本与快照：`frps/internal/control/repo/runtime.go`、`frps/internal/control/wiring/server.go`、`frps/internal/system/network/network_collect.go`
 - session / pending：`frps/internal/control/wiring/session_state.go`、`frps/internal/control/session/supervisor`
 - 观测：`frps/internal/control/wiring/observe.go`、`frps/internal/app/observe.go`
 

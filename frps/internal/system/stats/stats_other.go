@@ -1,6 +1,6 @@
 //go:build !linux && !windows
 
-package system
+package stats
 
 import "fmt"
 

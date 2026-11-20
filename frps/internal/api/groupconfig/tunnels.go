@@ -181,7 +181,10 @@ func (s *Service) DeleteTunnel(ctx context.Context, id int64) error {
 			return fmt.Errorf("decode tunnel group_id: %w", err)
 		}
 
-		if _, err := tx.ExecContext(ctx, "DELETE FROM rate_policy_bindings WHERE tunnel_id = ?", id); err != nil {
+		if s.bindingCleaner == nil {
+			return fmt.Errorf("rate policy binding cleaner is unavailable")
+		}
+		if err := s.bindingCleaner.DeleteBindingsByTunnelIDs(ctx, tx, []int64{id}); err != nil {
 			return fmt.Errorf("delete tunnel rate policy bindings: %w", err)
 		}
 

@@ -22,7 +22,7 @@
 
 当前控制面只有一条会话事实链路：
 
-- `control/runtime/state.ConcreteSessionState` 持有单个 session 的控制状态、desired/applied/pending 配置、恢复模式、listener、TCP stream 和 UDP session。
+- `control/runtime/state.ConcreteSessionState` 持有单个 session 的控制状态、分组身份、listener、TCP stream 和 UDP session；desired/applied/pending 配置统一存放在 `Control`（配置唯一来源），Group、Pending、Recovery 按需从 `Control` 派生，不另存快照副本。
 - `control/session` 只表达纯状态机、事件和 agent 执行，不保存另一份运行态副本。
 - `control/session/supervisor` 负责 session agent、group slot、session 注册和事件分发，不维护独立的 `stateBySession` 投影缓存。
 - `control/wiring/sessionState` 只是拼装层薄包装，用于把 `ConcreteSessionState` 接到连接、写锁、frame IO 和 runtime executor。
@@ -232,7 +232,7 @@ challenge token 是自包含的不透明字节串，布局固定为：
 - session 之前因 `effective_ip` 失效收到空配置时，先补发完整快照，等待 `config.ack`，再恢复 listener。
 - 运行态问题记录在 `control/runtime.IssueStore`
 - 在线 session 和 group slot 由 `control/session/supervisor` 管理
-- listener、TCP stream、UDP session 和恢复模式由 `ConcreteSessionState` 管理
+- listener、TCP stream 和 UDP session 由 `ConcreteSessionState` 管理；分组身份（ID / Name / Enabled / EffectiveIP / ClientSecretHash，不含配置快照）单独保存在 `identity` 中，Group、pending 组视图和恢复模式从 `Control` 的配置快照按需派生
 - 轮询恢复和 `RefreshGroup()` 共用同一套恢复语义
 
 ## TCP 数据面

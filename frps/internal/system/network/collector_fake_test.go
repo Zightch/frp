@@ -1,36 +1,21 @@
-package system
+package network
 
 import (
 	"errors"
 	"sync"
 )
 
-type StaticSnapshotReader struct {
-	Snapshot Snapshot
-}
-
-type MutableSnapshotReader struct {
-	mu       sync.RWMutex
-	snapshot Snapshot
-}
-
+// CollectResult 描述一次脚本化采集的结果，仅供同包测试使用。
 type CollectResult struct {
 	Snapshot Snapshot
 	Err      error
 }
 
+// ScriptedCollector 是供同包测试使用的脚本化采集器。
 type ScriptedCollector struct {
 	mu       sync.Mutex
 	platform string
 	results  []CollectResult
-}
-
-func NewStaticSnapshotReader(snapshot Snapshot) StaticSnapshotReader {
-	return StaticSnapshotReader{Snapshot: cloneSnapshot(snapshot)}
-}
-
-func NewMutableSnapshotReader(snapshot Snapshot) *MutableSnapshotReader {
-	return &MutableSnapshotReader{snapshot: cloneSnapshot(snapshot)}
 }
 
 func NewScriptedCollector(platform string, results ...CollectResult) *ScriptedCollector {
@@ -45,28 +30,6 @@ func NewScriptedCollector(platform string, results ...CollectResult) *ScriptedCo
 		platform: platform,
 		results:  cloned,
 	}
-}
-
-func (r StaticSnapshotReader) Current() Snapshot {
-	return cloneSnapshot(r.Snapshot)
-}
-
-func (r *MutableSnapshotReader) Current() Snapshot {
-	if r == nil {
-		return Snapshot{}
-	}
-	r.mu.RLock()
-	defer r.mu.RUnlock()
-	return cloneSnapshot(r.snapshot)
-}
-
-func (r *MutableSnapshotReader) Set(snapshot Snapshot) {
-	if r == nil {
-		return
-	}
-	r.mu.Lock()
-	r.snapshot = cloneSnapshot(snapshot)
-	r.mu.Unlock()
 }
 
 func (c *ScriptedCollector) Platform() string {

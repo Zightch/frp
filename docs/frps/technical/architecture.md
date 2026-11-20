@@ -81,9 +81,10 @@ SQLite / MySQL
 
 ### `internal/system`
 
-- 本机网卡 / IP 快照
-- 端口占用进程查询
-- CPU、内存、网卡字节计数采集
+- `system`：`effective_ip` 归一化与监听地址展开
+- `system/network`：本机网卡 / IP 快照与平台采集
+- `system/portowner`：端口占用进程查询
+- `system/stats`：CPU、内存、网卡字节计数采集
 - `pkg/tap` 提供连接旁路 sink 和 pcap 序列化
 
 ### `internal/control`

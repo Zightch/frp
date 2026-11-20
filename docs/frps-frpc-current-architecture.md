@@ -56,7 +56,7 @@ flowchart TB
 
     App --> Timeouts[internal/settings/timeouts]
     App --> CertRuntime[internal/certassets Runtime]
-    App --> Network[internal/system NetworkSnapshotService]
+    App --> Network[internal/system/network NetworkSnapshotService]
 
     App --> API[internal/api Server]
     App --> Control[internal/control/wiring Server]
@@ -75,7 +75,7 @@ flowchart TB
     DiagnosticsAPI --> Diagnostics[internal/diagnostics]
 
     App --> Diagnostics
-    Diagnostics --> Stats[internal/system stats]
+    Diagnostics --> Stats[internal/system/stats stats]
     Diagnostics --> Capture[internal/diagnostics capture + records]
     Capture --> Tap[pkg/tap pcap]
     Capture --> Store
@@ -103,11 +103,14 @@ flowchart TB
 - `internal/app`：按顺序初始化认证管理器、数据库、超时设置、证书资产运行时、本机网络快照，再并发启动管理面、控制面和证书校验刷新循环。
 - `internal/dbschema`：同时提供 SQLite / MySQL 建表语句和严格的表结构校验；启动时只校验当前代码依赖的业务表，额外残留表不参与业务关系，不做 schema 迁移兼容。
 - `internal/api`：根包只保留认证、健康检查、系统信息、WebUI 静态托管和子路由装配；业务按 `groupconfig`、`ratepolicy`、`certassets`、`settings`、`diagnostics` 分包。
-- `internal/control`：`internal/app` 直接 import `internal/control/wiring`；`wiring` 拼装 `protocol`、`session`、`runtime`、`domain/runtime`、`repo` 和 `bind` 子包。`ConcreteSessionState` 是单 session 控制状态、desired/applied/pending 配置、listener、TCP stream、UDP session 和恢复模式的状态所有者；`session/supervisor` 只负责 group slot、agent 生命周期和事件分发。
+- `internal/control`：`internal/app` 直接 import `internal/control/wiring`；`wiring` 拼装 `protocol`、`session`、`runtime`、`domain/runtime`、`repo` 和 `bind` 子包。`ConcreteSessionState` 是单 session 控制状态和分组身份的状态所有者：`Control` 统一保存 desired/applied/pending 配置，`identity` 只保存 ID / Name / Enabled / EffectiveIP / ClientSecretHash；Group、Pending、Recovery 按需从 `Control` 派生。listener、TCP stream 和 UDP session 也由它持有；`session/supervisor` 只负责 group slot、agent 生命周期和事件分发。
 - `internal/control/runtime`：负责监听器启动、失败重试、巡检恢复和数据面 serve；`TunnelRetryTracker` 按隧道做指数退避。
 - `internal/settings`：`entrycerts` 管理全局入口证书绑定（WebUI HTTPS、控制端口 TLS），`timeouts` 管理可持久化的超时设置和变更历史。
 - `internal/certassets` + `internal/tlscerts`：证书资产生命周期与按 SNI / usage 的证书选择规则。
-- `internal/system`：本机网卡 / IP 快照，端口占用进程查询（Windows `iphlpapi`，Linux `/proc`），以及 CPU / 内存 / 网卡字节计数采集（Linux `/proc`，Windows `GetSystemTimes` / `GlobalMemoryStatusEx` / `MibIfRow2`）。
+- `internal/system`：`effective_ip` 归一化与监听地址展开。
+- `internal/system/network`：本机网卡 / IP 快照与平台采集。
+- `internal/system/portowner`：端口占用进程查询（Windows `iphlpapi`，Linux `/proc`）。
+- `internal/system/stats`：CPU / 内存 / 网卡字节计数采集（Linux `/proc`，Windows `GetSystemTimes` / `GlobalMemoryStatusEx` / `MibIfRow2`）。
 - `internal/diagnostics`：每秒读取一次宿主指标和运行时连接快照，算连接速率与两分钟历史；管理抓包记录和抓包文件。
 - `pkg/tap`：连接旁路 sink 和 pcap 序列化；链路类型 `101`，IPv4 / IPv6 与 TCP / UDP 头由连接两端地址合成。
 - `internal/storage`：包装已打开的 `*sql.DB` / `*sql.Tx`，提供统一查询、执行、事务接口。
@@ -297,7 +300,10 @@ erDiagram
 - `frps/internal/tlscerts/select.go`
 - `frps/internal/settings/entrycerts/`
 - `frps/internal/settings/timeouts/`
-- `frps/internal/system/{network_snapshot,port_owner,stats_linux,stats_windows}.go`
+- `frps/internal/system/effective_ip.go`
+- `frps/internal/system/network/{network_snapshot,network_collect}.go`
+- `frps/internal/system/portowner/`
+- `frps/internal/system/stats/`
 - `frps/pkg/protocol/{protocol,messages,codec*}.go`
 - `frps/pkg/streamflow/`
 - `frps/pkg/transport/transport.go`

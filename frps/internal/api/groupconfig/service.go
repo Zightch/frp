@@ -10,10 +10,11 @@ func NewService(options Options) *Service {
 	}
 
 	return &Service{
-		store:     options.Store,
-		network:   options.Network,
-		refresher: options.RuntimeRefresher,
-		runtime:   options.RuntimeStatus,
+		store:          options.Store,
+		network:        options.Network,
+		refresher:      options.RuntimeRefresher,
+		runtime:        options.RuntimeStatus,
+		bindingCleaner: options.BindingCleaner,
 	}
 }
 

@@ -124,6 +124,46 @@ INSERT INTO rate_policy_bindings (
 	return items, nil
 }
 
+// DeleteBindingsByTunnelIDs 在给定事务内删除这些隧道的限速策略绑定。
+// 供 groupconfig 删除隧道时调用，保证与业务删除共用同一事务。
+func (s *Service) DeleteBindingsByTunnelIDs(ctx context.Context, tx *storage.Tx, tunnelIDs []int64) error {
+	if tx == nil {
+		return fmt.Errorf("rate policy binding cleanup requires a transaction")
+	}
+	for _, tunnelID := range tunnelIDs {
+		if tunnelID <= 0 {
+			continue
+		}
+		if _, err := tx.ExecContext(
+			ctx,
+			`DELETE FROM rate_policy_bindings WHERE tunnel_id = ?`,
+			tunnelID,
+		); err != nil {
+			return fmt.Errorf("delete rate policy binding by tunnel: %w", err)
+		}
+	}
+	return nil
+}
+
+// DeleteBindingsByGroupID 在给定事务内删除该代理组下所有隧道的限速策略绑定。
+// 供 groupconfig 删除代理组时调用，保证与业务删除共用同一事务。
+func (s *Service) DeleteBindingsByGroupID(ctx context.Context, tx *storage.Tx, groupID int64) error {
+	if tx == nil {
+		return fmt.Errorf("rate policy binding cleanup requires a transaction")
+	}
+	if groupID <= 0 {
+		return nil
+	}
+	if _, err := tx.ExecContext(
+		ctx,
+		`DELETE FROM rate_policy_bindings WHERE tunnel_id IN (SELECT id FROM tunnels WHERE group_id = ?)`,
+		groupID,
+	); err != nil {
+		return fmt.Errorf("delete rate policy bindings by proxy group: %w", err)
+	}
+	return nil
+}
+
 func (s *Service) loadRatePolicyBindings(ctx context.Context, conn storage.Conn, policyID int64) ([]RatePolicyBindingView, error) {
 	result, err := conn.QueryContext(
 		ctx,

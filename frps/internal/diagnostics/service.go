@@ -16,7 +16,7 @@ import (
 	"github.com/zightch/frp/frps/internal/clock"
 	"github.com/zightch/frp/frps/internal/control/runtime/state"
 	"github.com/zightch/frp/frps/internal/storage"
-	"github.com/zightch/frp/frps/internal/system"
+	"github.com/zightch/frp/frps/internal/system/stats"
 	"github.com/zightch/frp/frps/pkg/observe"
 	"github.com/zightch/frp/frps/pkg/tap"
 )
@@ -42,7 +42,7 @@ type Options struct {
 	CaptureDir string
 	Clock      clock.Clock
 	Scheduler  clock.Scheduler
-	Stats      system.StatsCollector
+	Stats      stats.StatsCollector
 	Logger     *slog.Logger
 }
 
@@ -66,7 +66,7 @@ type tunnelKey struct {
 type Service struct {
 	runtime   Runtime
 	store     *storage.SQL
-	stats     system.StatsCollector
+	stats     stats.StatsCollector
 	clock     clock.Clock
 	scheduler clock.Scheduler
 	logger    *slog.Logger
@@ -74,7 +74,7 @@ type Service struct {
 
 	mu sync.RWMutex
 
-	host       system.Stats
+	host       stats.Stats
 	hostValid  bool
 	ifaceRates map[string]directionRate
 	history    []Sample
@@ -101,7 +101,7 @@ func NewService(options Options) *Service {
 		options.Scheduler = clock.NewRealScheduler()
 	}
 	if options.Stats == nil {
-		options.Stats = system.NewStatsCollector()
+		options.Stats = stats.NewStatsCollector()
 	}
 	if options.Logger == nil {
 		options.Logger = slog.Default()
@@ -593,7 +593,7 @@ func (s *Service) sampleOnce(ctx context.Context) {
 	s.captures.StopStale(ctx, alive)
 }
 
-func (s *Service) applyHostSample(host system.Stats) {
+func (s *Service) applyHostSample(host stats.Stats) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 

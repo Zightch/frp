@@ -359,12 +359,12 @@ def main() -> int:
         elif args.scenario == "bad_token":
             stage = "validate bad token rejection"
             print(f"[stage] {stage}")
-            validate_bad_token_scenario(paths, ports, timeout, processes)
+            validate_bad_token_scenario(paths, ports, timeout, processes, args.frpc_log_level)
             print("[ok] tcp single-port bad_token rejected invalid token as expected")
         elif args.scenario == "disabled_group":
             stage = "validate disabled group rejection"
             print(f"[stage] {stage}")
-            validate_disabled_group_scenario(paths, ports, timeout, processes)
+            validate_disabled_group_scenario(paths, ports, timeout, processes, args.frpc_log_level)
             print("[ok] tcp single-port disabled_group rejected disabled proxy group as expected")
         elif args.scenario == "disabled_tunnel":
             stage = "validate disabled tunnel has no remote listener"
@@ -871,6 +871,7 @@ def validate_bad_token_scenario(
     ports: Ports,
     timeout_seconds: float,
     processes: list[ManagedProcess],
+    frpc_log_level: str,
 ) -> None:
     validate_auth_rejection_scenario(
         scenario="bad_token",
@@ -878,6 +879,7 @@ def validate_bad_token_scenario(
         ports=ports,
         timeout_seconds=timeout_seconds,
         processes=processes,
+        frpc_log_level=frpc_log_level,
         error_code=BAD_TOKEN_ERROR_CODE,
         error_text=BAD_TOKEN_ERROR_TEXT,
     )
@@ -888,6 +890,7 @@ def validate_disabled_group_scenario(
     ports: Ports,
     timeout_seconds: float,
     processes: list[ManagedProcess],
+    frpc_log_level: str,
 ) -> None:
     validate_auth_rejection_scenario(
         scenario="disabled_group",
@@ -895,6 +898,7 @@ def validate_disabled_group_scenario(
         ports=ports,
         timeout_seconds=timeout_seconds,
         processes=processes,
+        frpc_log_level=frpc_log_level,
         error_code=DISABLED_GROUP_ERROR_CODE,
         error_text=DISABLED_GROUP_ERROR_TEXT,
     )
@@ -1382,6 +1386,7 @@ def validate_auth_rejection_scenario(
     ports: Ports,
     timeout_seconds: float,
     processes: list[ManagedProcess],
+    frpc_log_level: str,
     error_code: int,
     error_text: str,
 ) -> None:
@@ -1390,16 +1395,22 @@ def validate_auth_rejection_scenario(
 
     wait_log_contains(paths.frps_log_path, "frpc control login failed", timeout_seconds, frps_processes)
     wait_log_contains(paths.frps_log_path, error_text, timeout_seconds, frps_processes)
-    wait_log_contains(paths.frpc_log_path, f"frps error {error_code}: {error_text}", timeout_seconds, [])
+    # 产品信息密度约定：info 级每次断线只留一行“重连 frps 中...”，错误细节进 debug。
+    wait_log_contains(paths.frpc_log_path, "重连 frps 中...", timeout_seconds, [])
+    if frpc_log_level == "debug":
+        # 仅当调用者显式指定 debug 时，才额外校验控制会话失败的完整错误文本。
+        wait_log_contains(paths.frpc_log_path, f"frps error {error_code}: {error_text}", timeout_seconds, [])
 
-    for process in frpc_processes:
-        return_code = process.popen.wait(timeout=timeout_seconds)
-        if return_code == 0:
-            raise RuntimeError(f"{scenario} expected frpc to exit non-zero, got 0")
-
-    deadline = time.time() + min(timeout_seconds, NEGATIVE_STABILITY_WINDOW_SECONDS)
+    # 当前产品语义：控制会话失败后 frpc 不会退出，而是固定 5s 重试。
+    # 因此不再等待 frpc 退出，改为观察一个覆盖一次重试的负向窗口。
+    negative_window_seconds = max(min(timeout_seconds, NEGATIVE_STABILITY_WINDOW_SECONDS), 6.0)
+    deadline = time.time() + negative_window_seconds
     while time.time() < deadline:
         ensure_processes_alive(frps_processes)
+        for process in frpc_processes:
+            return_code = process.popen.poll()
+            if return_code is not None:
+                raise RuntimeError(f"{scenario} unexpectedly exited frpc, return code {return_code}")
         frps_log = read_log_text(paths.frps_log_path)
         if "frpc control login succeeded" in frps_log:
             raise RuntimeError(f"{scenario} unexpectedly authenticated")
@@ -1407,6 +1418,7 @@ def validate_auth_rejection_scenario(
             raise RuntimeError(f"{scenario} unexpectedly started remote listener")
         if tcp_connectable("127.0.0.1", ports.remote, timeout_seconds=0.25):
             raise RuntimeError(f"{scenario} unexpectedly exposed remote listener on 127.0.0.1:{ports.remote}")
+        # 窗口内出现下一次重连尝试（debug 下会附带错误细节）属于 5s 重试的预期行为，无需判失败。
         time.sleep(0.25)
 
 

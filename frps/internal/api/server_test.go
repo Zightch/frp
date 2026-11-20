@@ -22,7 +22,7 @@ import (
 	authn "github.com/zightch/frp/frps/internal/auth"
 	"github.com/zightch/frp/frps/internal/dbschema"
 	"github.com/zightch/frp/frps/internal/storage"
-	"github.com/zightch/frp/frps/internal/system"
+	"github.com/zightch/frp/frps/internal/system/network"
 	"github.com/zightch/frp/frps/internal/testdb"
 )
 
@@ -806,9 +806,9 @@ func TestProxyGroupEffectiveIPCRUDValidation(t *testing.T) {
 			Addr:  "127.0.0.1:7080",
 			Store: store,
 			Network: staticSnapshotReader{
-				snapshot: system.Snapshot{
-					AvailableIPs: []system.IPAddress{
-						{Addr: "127.0.0.1", Family: system.FamilyIPv4},
+				snapshot: network.Snapshot{
+					AvailableIPs: []network.IPAddress{
+						{Addr: "127.0.0.1", Family: network.FamilyIPv4},
 					},
 				},
 			},
@@ -951,9 +951,9 @@ func TestProxyGroupPatchAllowsPartialUpdateAndRejectsEmptyPatch(t *testing.T) {
 			Addr:  "127.0.0.1:7080",
 			Store: store,
 			Network: staticSnapshotReader{
-				snapshot: system.Snapshot{
-					AvailableIPs: []system.IPAddress{
-						{Addr: "127.0.0.1", Family: system.FamilyIPv4},
+				snapshot: network.Snapshot{
+					AvailableIPs: []network.IPAddress{
+						{Addr: "127.0.0.1", Family: network.FamilyIPv4},
 					},
 				},
 			},
@@ -1039,9 +1039,9 @@ func TestManagementMutationsRefreshAffectedGroups(t *testing.T) {
 			Addr:  "127.0.0.1:7080",
 			Store: store,
 			Network: staticSnapshotReader{
-				snapshot: system.Snapshot{
-					AvailableIPs: []system.IPAddress{
-						{Addr: "127.0.0.1", Family: system.FamilyIPv4},
+				snapshot: network.Snapshot{
+					AvailableIPs: []network.IPAddress{
+						{Addr: "127.0.0.1", Family: network.FamilyIPv4},
 					},
 				},
 			},
@@ -1208,9 +1208,9 @@ func TestRatePolicyCRUDAndBindings(t *testing.T) {
 			Addr:  "127.0.0.1:7080",
 			Store: store,
 			Network: staticSnapshotReader{
-				snapshot: system.Snapshot{
-					AvailableIPs: []system.IPAddress{
-						{Addr: "127.0.0.1", Family: system.FamilyIPv4},
+				snapshot: network.Snapshot{
+					AvailableIPs: []network.IPAddress{
+						{Addr: "127.0.0.1", Family: network.FamilyIPv4},
 					},
 				},
 			},
@@ -1514,9 +1514,9 @@ func TestRatePolicyMutationsRefreshAffectedGroups(t *testing.T) {
 			Addr:  "127.0.0.1:7080",
 			Store: store,
 			Network: staticSnapshotReader{
-				snapshot: system.Snapshot{
-					AvailableIPs: []system.IPAddress{
-						{Addr: "127.0.0.1", Family: system.FamilyIPv4},
+				snapshot: network.Snapshot{
+					AvailableIPs: []network.IPAddress{
+						{Addr: "127.0.0.1", Family: network.FamilyIPv4},
 					},
 				},
 			},
@@ -1717,9 +1717,9 @@ func TestDeletingTunnelOrProxyGroupCleansRatePolicyBindings(t *testing.T) {
 			Addr:  "127.0.0.1:7080",
 			Store: store,
 			Network: staticSnapshotReader{
-				snapshot: system.Snapshot{
-					AvailableIPs: []system.IPAddress{
-						{Addr: "127.0.0.1", Family: system.FamilyIPv4},
+				snapshot: network.Snapshot{
+					AvailableIPs: []network.IPAddress{
+						{Addr: "127.0.0.1", Family: network.FamilyIPv4},
 					},
 				},
 			},
@@ -1801,6 +1801,9 @@ func TestDeletingTunnelOrProxyGroupCleansRatePolicyBindings(t *testing.T) {
 		http.StatusOK,
 		sessionCookie,
 	)
+	if got := countRatePolicyBindingsByTunnel(t, store, tunnelAID); got != 0 {
+		t.Fatalf("expected tunnel rate policy bindings to be cleaned up, got %d", got)
+	}
 	performRequest(
 		t,
 		server.Handler(),
@@ -1878,6 +1881,9 @@ func TestDeletingTunnelOrProxyGroupCleansRatePolicyBindings(t *testing.T) {
 		http.StatusOK,
 		sessionCookie,
 	)
+	if got := countRatePolicyBindingsByTunnel(t, store, tunnelBID); got != 0 {
+		t.Fatalf("expected proxy group tunnel rate policy bindings to be cleaned up, got %d", got)
+	}
 	performRequest(
 		t,
 		server.Handler(),
@@ -1903,9 +1909,9 @@ func TestTunnelStatusesIncludeEnabledDisabledAndAbnormal(t *testing.T) {
 			Addr:  "127.0.0.1:7080",
 			Store: store,
 			Network: staticSnapshotReader{
-				snapshot: system.Snapshot{
-					AvailableIPs: []system.IPAddress{
-						{Addr: "127.0.0.1", Family: system.FamilyIPv4},
+				snapshot: network.Snapshot{
+					AvailableIPs: []network.IPAddress{
+						{Addr: "127.0.0.1", Family: network.FamilyIPv4},
 					},
 				},
 			},
@@ -2035,9 +2041,9 @@ func TestProxyGroupStatusBecomesAbnormalWhenEffectiveIPLeavesSnapshot(t *testing
 	store := newTestStore(t)
 	manager := newTestAuthManager(t, true)
 	reader := &mutableSnapshotReader{
-		snapshot: system.Snapshot{
-			AvailableIPs: []system.IPAddress{
-				{Addr: "127.0.0.1", Family: system.FamilyIPv4},
+		snapshot: network.Snapshot{
+			AvailableIPs: []network.IPAddress{
+				{Addr: "127.0.0.1", Family: network.FamilyIPv4},
 			},
 		},
 	}
@@ -2079,9 +2085,9 @@ func TestProxyGroupStatusBecomesAbnormalWhenEffectiveIPLeavesSnapshot(t *testing
 		t.Fatalf("unexpected create status: %#v", item)
 	}
 
-	reader.snapshot = system.Snapshot{
-		AvailableIPs: []system.IPAddress{
-			{Addr: "10.0.0.2", Family: system.FamilyIPv4},
+	reader.snapshot = network.Snapshot{
+		AvailableIPs: []network.IPAddress{
+			{Addr: "10.0.0.2", Family: network.FamilyIPv4},
 		},
 	}
 
@@ -2114,9 +2120,9 @@ func TestProxyGroupPatchAllowsDisableWhenStoredEffectiveIPIsStale(t *testing.T) 
 	store := newTestStore(t)
 	manager := newTestAuthManager(t, true)
 	reader := &mutableSnapshotReader{
-		snapshot: system.Snapshot{
-			AvailableIPs: []system.IPAddress{
-				{Addr: "127.0.0.1", Family: system.FamilyIPv4},
+		snapshot: network.Snapshot{
+			AvailableIPs: []network.IPAddress{
+				{Addr: "127.0.0.1", Family: network.FamilyIPv4},
 			},
 		},
 	}
@@ -2159,9 +2165,9 @@ func TestProxyGroupPatchAllowsDisableWhenStoredEffectiveIPIsStale(t *testing.T) 
 		t.Fatalf("unexpected create group id: %#v", createdItem)
 	}
 
-	reader.snapshot = system.Snapshot{
-		AvailableIPs: []system.IPAddress{
-			{Addr: "10.0.0.2", Family: system.FamilyIPv4},
+	reader.snapshot = network.Snapshot{
+		AvailableIPs: []network.IPAddress{
+			{Addr: "10.0.0.2", Family: network.FamilyIPv4},
 		},
 	}
 
@@ -2200,11 +2206,11 @@ func TestLocalIPsEndpoint(t *testing.T) {
 			Addr:  "127.0.0.1:7080",
 			Store: store,
 			Network: staticSnapshotReader{
-				snapshot: system.Snapshot{
-					AvailableIPs: []system.IPAddress{
-						{Addr: "127.0.0.1", Family: system.FamilyIPv4},
-						{Addr: "::1", Family: system.FamilyIPv6},
-						{Addr: "192.168.1.1", Family: system.FamilyIPv4},
+				snapshot: network.Snapshot{
+					AvailableIPs: []network.IPAddress{
+						{Addr: "127.0.0.1", Family: network.FamilyIPv4},
+						{Addr: "::1", Family: network.FamilyIPv6},
+						{Addr: "192.168.1.1", Family: network.FamilyIPv4},
 					},
 				},
 			},
@@ -2810,20 +2816,20 @@ func findCookie(cookies []*http.Cookie, name string) *http.Cookie {
 }
 
 type staticSnapshotReader struct {
-	snapshot system.Snapshot
+	snapshot network.Snapshot
 }
 
-func (r staticSnapshotReader) Current() system.Snapshot {
+func (r staticSnapshotReader) Current() network.Snapshot {
 	return r.snapshot
 }
 
 type mutableSnapshotReader struct {
-	snapshot system.Snapshot
+	snapshot network.Snapshot
 }
 
-func (r *mutableSnapshotReader) Current() system.Snapshot {
+func (r *mutableSnapshotReader) Current() network.Snapshot {
 	if r == nil {
-		return system.Snapshot{}
+		return network.Snapshot{}
 	}
 	return r.snapshot
 }
@@ -2864,6 +2870,23 @@ func boolToInt(value bool) int {
 		return 1
 	}
 	return 0
+}
+
+func countRatePolicyBindingsByTunnel(t *testing.T, store *storage.SQL, tunnelID int64) int64 {
+	t.Helper()
+
+	row, err := store.QueryOne(
+		`SELECT COUNT(1) AS count FROM rate_policy_bindings WHERE tunnel_id = ?`,
+		tunnelID,
+	)
+	if err != nil {
+		t.Fatalf("count rate policy bindings: %v", err)
+	}
+	count, err := storage.RowInt64(row, "count")
+	if err != nil {
+		t.Fatalf("decode rate policy binding count: %v", err)
+	}
+	return count
 }
 
 func insertProxyGroup(t *testing.T, store *storage.SQL, id int64, name, tokenID, tokenHash, effectiveIP string, enabled bool) {

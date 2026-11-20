@@ -16,7 +16,7 @@ import (
 	controlbind "github.com/zightch/frp/frps/internal/control/bind"
 	"github.com/zightch/frp/frps/internal/control/bind/bindtest"
 	controlrepo "github.com/zightch/frp/frps/internal/control/repo"
-	"github.com/zightch/frp/frps/internal/system"
+	networkinfo "github.com/zightch/frp/frps/internal/system/network"
 	"github.com/zightch/frp/frps/internal/testhooks"
 	"github.com/zightch/frp/frps/pkg/protocol"
 	sharedtestsupport "github.com/zightch/frp/frps/pkg/testsupport"
@@ -69,9 +69,9 @@ func TestServerScenarioRejectsInitialInvalidEffectiveIPWithoutLeakingSessionStat
 			},
 			Timeouts: testTimeouts(standardTimeouts()),
 			Network: staticSnapshotReader{
-				snapshot: system.Snapshot{
-					AvailableIPs: []system.IPAddress{
-						{Addr: "127.0.0.1", Family: system.FamilyIPv4},
+				snapshot: networkinfo.Snapshot{
+					AvailableIPs: []networkinfo.IPAddress{
+						{Addr: "127.0.0.1", Family: networkinfo.FamilyIPv4},
 					},
 				},
 			},
@@ -186,9 +186,9 @@ func TestServerScenarioRecoversEmptyConfigOnlyAfterAckThenListenerBind(t *testin
 		},
 	}
 	network := &mutableSnapshotReader{
-		snapshot: system.Snapshot{
-			AvailableIPs: []system.IPAddress{
-				{Addr: "127.0.0.1", Family: system.FamilyIPv4},
+		snapshot: networkinfo.Snapshot{
+			AvailableIPs: []networkinfo.IPAddress{
+				{Addr: "127.0.0.1", Family: networkinfo.FamilyIPv4},
 			},
 		},
 	}
@@ -282,10 +282,10 @@ func TestServerScenarioRecoversEmptyConfigOnlyAfterAckThenListenerBind(t *testin
 	restoreHooks := testhooks.Install(controller)
 	defer restoreHooks()
 
-	network.setSnapshot(system.Snapshot{
-		AvailableIPs: []system.IPAddress{
-			{Addr: "127.0.0.1", Family: system.FamilyIPv4},
-			{Addr: "127.0.0.2", Family: system.FamilyIPv4},
+	network.setSnapshot(networkinfo.Snapshot{
+		AvailableIPs: []networkinfo.IPAddress{
+			{Addr: "127.0.0.1", Family: networkinfo.FamilyIPv4},
+			{Addr: "127.0.0.2", Family: networkinfo.FamilyIPv4},
 		},
 	})
 

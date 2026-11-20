@@ -1,6 +1,6 @@
 //go:build windows
 
-package system
+package network
 
 func newPlatformCollector() collector {
 	return netInterfaceCollector{platform: "windows"}

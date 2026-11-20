@@ -31,4 +31,4 @@
 - [2026-11-13](2026-11-13.md)：work 连接改为多流复用（协议 v5、`stream.pause` / `stream.resume` 水位停走），512 并发 work 连接增量从 512 降到 0；补暂停兜底、下行零拷贝、TLS 与长肥管道验证；运行诊断抓包端点修正与页面拆分
 - [2026-11-14](2026-11-14.md)：取消单连接并发流上限，2200 / 4096 条并发流全部存活，work 连接数保持 32；运行诊断单连接抓包互斥；帧读缓冲按 body 分档；多流写负载实测；文档对齐当前实现并整理索引
 - [2026-11-15](2026-11-15.md)：Makefile 重写为五平台构建，Windows / Linux 共用 `scripts/package/main.go` 打包，补 `linux/arm`；同组第二登录拒绝抢占；重连固定 5s 且只打一行；补池失败降为 debug；统一上下行定义，实测限速方向并改诊断页命名
-- [2026-11-20](2026-11-20.md)：按 9 条开发原则全面整理——全仓 gofmt 与 GitLab CI、frps 控制面与数据层删除重复实现、testhooks 修复、frpc 与 WebUI 清理、补 framebuf 与打包测试
+- [2026-11-20](2026-11-20.md)：两轮整理——第一轮按 9 条开发原则全仓整理（gofmt / GitLab CI、控制面与数据层删除重复实现、testhooks 修复、frpc 与 WebUI 清理、补 framebuf 与打包测试）；第二轮补 runtime / state / dbschema 测试，`rate_policy_bindings` 改为单一写入者，`dbschema` 由 `tableSpec` 生成 DDL，e2e 改按 info 日志契约断言，`ConcreteSessionState` 去镜像字段，`internal/system` 拆成 `network` / `portowner` / `stats`

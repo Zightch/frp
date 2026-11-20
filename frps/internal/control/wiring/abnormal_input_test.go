@@ -15,6 +15,7 @@ import (
 	"github.com/zightch/frp/frps/internal/dbschema"
 	"github.com/zightch/frp/frps/internal/storage"
 	"github.com/zightch/frp/frps/internal/system"
+	"github.com/zightch/frp/frps/internal/system/network"
 	"github.com/zightch/frp/frps/internal/testdb"
 	"github.com/zightch/frp/frps/pkg/protocol"
 )
@@ -179,27 +180,27 @@ func TestServerDirtyEffectiveIPScenariosRejectInitialLogin(t *testing.T) {
 	cases := []struct {
 		name           string
 		effectiveIP    string
-		snapshot       system.Snapshot
+		snapshot       network.Snapshot
 		wantRejectText string
 	}{
 		{
 			name:           "empty effective ip",
 			effectiveIP:    "",
-			snapshot:       system.Snapshot{AvailableIPs: []system.IPAddress{{Addr: "127.0.0.1", Family: system.FamilyIPv4}}},
+			snapshot:       network.Snapshot{AvailableIPs: []network.IPAddress{{Addr: "127.0.0.1", Family: network.FamilyIPv4}}},
 			wantRejectText: "无效",
 		},
 		{
 			name:           "invalid effective ip literal",
 			effectiveIP:    "not-an-ip",
-			snapshot:       system.Snapshot{AvailableIPs: []system.IPAddress{{Addr: "127.0.0.1", Family: system.FamilyIPv4}}},
+			snapshot:       network.Snapshot{AvailableIPs: []network.IPAddress{{Addr: "127.0.0.1", Family: network.FamilyIPv4}}},
 			wantRejectText: "无效",
 		},
 		{
 			name:        "address family mismatch",
 			effectiveIP: "::1",
-			snapshot: system.Snapshot{
-				AvailableIPs: []system.IPAddress{
-					{Addr: "127.0.0.1", Family: system.FamilyIPv4},
+			snapshot: network.Snapshot{
+				AvailableIPs: []network.IPAddress{
+					{Addr: "127.0.0.1", Family: network.FamilyIPv4},
 				},
 			},
 			wantRejectText: "当前不存在于本机",
@@ -207,9 +208,9 @@ func TestServerDirtyEffectiveIPScenariosRejectInitialLogin(t *testing.T) {
 		{
 			name:        "not current local ip",
 			effectiveIP: "127.0.0.2",
-			snapshot: system.Snapshot{
-				AvailableIPs: []system.IPAddress{
-					{Addr: "127.0.0.1", Family: system.FamilyIPv4},
+			snapshot: network.Snapshot{
+				AvailableIPs: []network.IPAddress{
+					{Addr: "127.0.0.1", Family: network.FamilyIPv4},
 				},
 			},
 			wantRejectText: "当前不存在于本机",

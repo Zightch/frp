@@ -18,7 +18,7 @@ import (
 	"github.com/zightch/frp/frps/internal/control/bind/bindtest"
 	controlrepo "github.com/zightch/frp/frps/internal/control/repo"
 	controlruntime "github.com/zightch/frp/frps/internal/control/runtime"
-	"github.com/zightch/frp/frps/internal/system"
+	networkinfo "github.com/zightch/frp/frps/internal/system/network"
 	"github.com/zightch/frp/frps/internal/testhooks"
 	"github.com/zightch/frp/frps/pkg/protocol"
 	sharedtestsupport "github.com/zightch/frp/frps/pkg/testsupport"
@@ -1193,14 +1193,14 @@ func TestServerScenarioShrinksToEmptyConfigWhenEffectiveIPBecomesInvalidRightAft
 	}
 }
 
-func localIPv4Snapshot(addrs ...string) system.Snapshot {
-	snapshot := system.Snapshot{
-		AvailableIPs: make([]system.IPAddress, 0, len(addrs)),
+func localIPv4Snapshot(addrs ...string) networkinfo.Snapshot {
+	snapshot := networkinfo.Snapshot{
+		AvailableIPs: make([]networkinfo.IPAddress, 0, len(addrs)),
 	}
 	for _, addr := range addrs {
-		snapshot.AvailableIPs = append(snapshot.AvailableIPs, system.IPAddress{
+		snapshot.AvailableIPs = append(snapshot.AvailableIPs, networkinfo.IPAddress{
 			Addr:   addr,
-			Family: system.FamilyIPv4,
+			Family: networkinfo.FamilyIPv4,
 		})
 	}
 	return snapshot

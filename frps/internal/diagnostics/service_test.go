@@ -6,7 +6,7 @@ import (
 	"time"
 
 	"github.com/zightch/frp/frps/internal/dbschema"
-	"github.com/zightch/frp/frps/internal/system"
+	"github.com/zightch/frp/frps/internal/system/stats"
 	"github.com/zightch/frp/frps/internal/testdb"
 	"github.com/zightch/frp/frps/pkg/observe"
 	"github.com/zightch/frp/frps/pkg/tap"
@@ -62,13 +62,13 @@ func (r *fakeRuntime) lastSink(groupID int64, kind string, connectionID uint32) 
 }
 
 type fakeStats struct {
-	samples []system.Stats
+	samples []stats.Stats
 	index   int
 }
 
-func (f *fakeStats) Collect() (system.Stats, error) {
+func (f *fakeStats) Collect() (stats.Stats, error) {
 	if len(f.samples) == 0 {
-		return system.Stats{}, nil
+		return stats.Stats{}, nil
 	}
 	if f.index >= len(f.samples) {
 		return f.samples[len(f.samples)-1], nil
@@ -132,12 +132,12 @@ func TestApplyHostSampleKeepsTwoMinuteHistory(t *testing.T) {
 
 	base := time.Unix(1_700_000_000, 0).UTC()
 	for index := 0; index < 130; index++ {
-		service.applyHostSample(system.Stats{
+		service.applyHostSample(stats.Stats{
 			CapturedAt:       base.Add(time.Duration(index) * time.Second),
 			CPUPercent:       float64(index),
 			MemoryUsedBytes:  512,
 			MemoryTotalBytes: 1024,
-			Interfaces: []system.InterfaceStats{
+			Interfaces: []stats.InterfaceStats{
 				{Name: "eth0", RxBytes: int64(index) * 1000, TxBytes: int64(index) * 500},
 			},
 		})

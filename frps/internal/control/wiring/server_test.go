@@ -19,6 +19,7 @@ import (
 	controlruntime "github.com/zightch/frp/frps/internal/control/runtime"
 	controlsession "github.com/zightch/frp/frps/internal/control/session"
 	"github.com/zightch/frp/frps/internal/system"
+	"github.com/zightch/frp/frps/internal/system/network"
 	"github.com/zightch/frp/frps/pkg/protocol"
 	"github.com/zightch/frp/frps/pkg/transport"
 )
@@ -592,9 +593,9 @@ func TestServerEnsureTunnelListenersUsesGroupEffectiveIP(t *testing.T) {
 		Options{
 			Timeouts: testTimeouts(withControlTimeouts(5*time.Second, time.Second)),
 			Network: staticSnapshotReader{
-				snapshot: system.Snapshot{
-					AvailableIPs: []system.IPAddress{
-						{Addr: "127.0.0.1", Family: system.FamilyIPv4},
+				snapshot: network.Snapshot{
+					AvailableIPs: []network.IPAddress{
+						{Addr: "127.0.0.1", Family: network.FamilyIPv4},
 					},
 				},
 			},
@@ -657,9 +658,9 @@ func TestServerEnsureTunnelListenersRejectsMissingLocalEffectiveIP(t *testing.T)
 		Options{
 			Timeouts: testTimeouts(withControlTimeouts(5*time.Second, time.Second)),
 			Network: staticSnapshotReader{
-				snapshot: system.Snapshot{
-					AvailableIPs: []system.IPAddress{
-						{Addr: "10.0.0.9", Family: system.FamilyIPv4},
+				snapshot: network.Snapshot{
+					AvailableIPs: []network.IPAddress{
+						{Addr: "10.0.0.9", Family: network.FamilyIPv4},
 					},
 				},
 			},
@@ -953,9 +954,9 @@ func TestServerRejectsInitialConfigAckWhenEffectiveIPIsNotCurrentLocalIP(t *test
 			},
 			Timeouts: testTimeouts(standardTimeouts()),
 			Network: staticSnapshotReader{
-				snapshot: system.Snapshot{
-					AvailableIPs: []system.IPAddress{
-						{Addr: "127.0.0.1", Family: system.FamilyIPv4},
+				snapshot: network.Snapshot{
+					AvailableIPs: []network.IPAddress{
+						{Addr: "127.0.0.1", Family: network.FamilyIPv4},
 					},
 				},
 			},
@@ -3037,28 +3038,28 @@ func attachProjectedRuntimeSessionForTest(parent context.Context, supervisor *Su
 }
 
 type staticSnapshotReader struct {
-	snapshot system.Snapshot
+	snapshot network.Snapshot
 }
 
-func (r staticSnapshotReader) Current() system.Snapshot {
+func (r staticSnapshotReader) Current() network.Snapshot {
 	return r.snapshot
 }
 
 type mutableSnapshotReader struct {
 	mu       sync.RWMutex
-	snapshot system.Snapshot
+	snapshot network.Snapshot
 }
 
-func (r *mutableSnapshotReader) Current() system.Snapshot {
+func (r *mutableSnapshotReader) Current() network.Snapshot {
 	if r == nil {
-		return system.Snapshot{}
+		return network.Snapshot{}
 	}
 	r.mu.RLock()
 	defer r.mu.RUnlock()
 	return r.snapshot
 }
 
-func (r *mutableSnapshotReader) setSnapshot(snapshot system.Snapshot) {
+func (r *mutableSnapshotReader) setSnapshot(snapshot network.Snapshot) {
 	if r == nil {
 		return
 	}

@@ -15,7 +15,7 @@ import (
 	"github.com/zightch/frp/frps/internal/settings/entrycerts"
 	"github.com/zightch/frp/frps/internal/settings/timeouts"
 	"github.com/zightch/frp/frps/internal/storage"
-	"github.com/zightch/frp/frps/internal/system"
+	"github.com/zightch/frp/frps/internal/system/network"
 )
 
 type App struct {
@@ -26,7 +26,7 @@ type App struct {
 	auth           *auth.Manager
 	control        *wiring.Server
 	diagnostics    *diagnostics.Service
-	network        *system.NetworkSnapshotService
+	network        *network.NetworkSnapshotService
 	store          *storage.SQL
 	certs          *certassets.Runtime
 	timeoutService *timeouts.Service

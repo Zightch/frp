@@ -1,10 +1,11 @@
 package groupconfig
 
 import (
+	"context"
 	"net/http"
 
 	"github.com/zightch/frp/frps/internal/storage"
-	"github.com/zightch/frp/frps/internal/system"
+	"github.com/zightch/frp/frps/internal/system/network"
 )
 
 const (
@@ -41,18 +42,27 @@ type TunnelRuntimeStatusReader interface {
 	TunnelRuntimeIssues() map[int64]string
 }
 
+// BindingCleaner 负责清理限速策略绑定，由 ratepolicy 一侧实现。
+// 调用方必须传入当前事务，以保证级联清理与业务删除处于同一事务。
+type BindingCleaner interface {
+	DeleteBindingsByTunnelIDs(ctx context.Context, tx *storage.Tx, tunnelIDs []int64) error
+	DeleteBindingsByGroupID(ctx context.Context, tx *storage.Tx, groupID int64) error
+}
+
 type Options struct {
 	Store            *storage.SQL
-	Network          system.SnapshotReader
+	Network          network.SnapshotReader
 	RuntimeRefresher GroupRuntimeRefresher
 	RuntimeStatus    TunnelRuntimeStatusReader
+	BindingCleaner   BindingCleaner
 }
 
 type Service struct {
-	store     *storage.SQL
-	network   system.SnapshotReader
-	refresher GroupRuntimeRefresher
-	runtime   TunnelRuntimeStatusReader
+	store          *storage.SQL
+	network        network.SnapshotReader
+	refresher      GroupRuntimeRefresher
+	runtime        TunnelRuntimeStatusReader
+	bindingCleaner BindingCleaner
 }
 
 type Error struct {

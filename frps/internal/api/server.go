@@ -23,7 +23,7 @@ import (
 	"github.com/zightch/frp/frps/internal/diagnostics"
 	"github.com/zightch/frp/frps/internal/settings/timeouts"
 	"github.com/zightch/frp/frps/internal/storage"
-	"github.com/zightch/frp/frps/internal/system"
+	"github.com/zightch/frp/frps/internal/system/network"
 	"github.com/zightch/frp/frps/internal/testhooks"
 	"github.com/zightch/frp/frps/internal/tlscerts"
 )
@@ -32,7 +32,7 @@ type Options struct {
 	Addr              string
 	Timeouts          *timeouts.Provider
 	Store             *storage.SQL
-	Network           system.SnapshotReader
+	Network           network.SnapshotReader
 	RuntimeRefresher  GroupRuntimeRefresher
 	RuntimeStatus     TunnelRuntimeStatusReader
 	Auth              *authn.Manager
@@ -129,18 +129,24 @@ func NewServer(options Options, logger *slog.Logger, version string) (*Server, e
 	apiMux.HandleFunc("/api/v1/auth/logout", srv.handleAuthLogout)
 	apiMux.HandleFunc("/api/v1/system/info", srv.handleSystemInfo)
 
+	ratePolicyService := apiratepolicy.NewService(apiratepolicy.Options{
+		Store:            options.Store,
+		RuntimeRefresher: options.RuntimeRefresher,
+	})
+
+	var bindingCleaner groupconfig.BindingCleaner
+	if ratePolicyService != nil {
+		bindingCleaner = ratePolicyService
+	}
 	groupConfigService := groupconfig.NewService(groupconfig.Options{
 		Store:            options.Store,
 		Network:          options.Network,
 		RuntimeRefresher: options.RuntimeRefresher,
 		RuntimeStatus:    options.RuntimeStatus,
+		BindingCleaner:   bindingCleaner,
 	})
 	groupconfig.NewHandler(groupConfigService, srv.requireManagementSession).RegisterRoutes(apiMux)
 
-	ratePolicyService := apiratepolicy.NewService(apiratepolicy.Options{
-		Store:            options.Store,
-		RuntimeRefresher: options.RuntimeRefresher,
-	})
 	apiratepolicy.NewHandler(ratePolicyService, srv.requireManagementSession).RegisterRoutes(apiMux)
 
 	certificateAssetService := apicertassets.NewService(apicertassets.Options{

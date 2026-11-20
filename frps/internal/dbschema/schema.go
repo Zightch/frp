@@ -10,15 +10,14 @@ import (
 )
 
 type schemaDefinition struct {
-	bootstrapStatements []string
-	tables              []tableSpec
+	tables []tableSpec
 }
 
 type tableSpec struct {
 	name          string
 	columns       []columnSpec
-	indexes       [][]string
-	uniqueIndexes [][]string
+	indexes       []indexSpec
+	uniqueIndexes []indexSpec
 }
 
 type columnSpec struct {
@@ -27,6 +26,25 @@ type columnSpec struct {
 	nullable      bool
 	primaryKey    bool
 	autoIncrement bool
+	// defaultValue 是直接写入 DDL 的默认值字面量（例如 1、0、''）；空字符串表示没有默认值。
+	defaultValue string
+}
+
+type indexSpec struct {
+	// name 为空时表示 SQLite 表定义内的匿名 UNIQUE 约束，索引名由 SQLite 自动生成。
+	// MySQL 的索引必须显式命名。
+	name    string
+	columns []string
+}
+
+// unnamedIndex 构造 SQLite 内联 UNIQUE 约束，保持与历史表结构一致。
+func unnamedIndex(columns ...string) indexSpec {
+	return indexSpec{columns: columns}
+}
+
+// namedIndex 构造带显式名称的索引。
+func namedIndex(name string, columns ...string) indexSpec {
+	return indexSpec{name: name, columns: columns}
 }
 
 type tableState struct {
@@ -44,142 +62,6 @@ type columnState struct {
 
 var schemaDefinitions = map[string]schemaDefinition{
 	"sqlite": {
-		bootstrapStatements: []string{
-			`
-CREATE TABLE IF NOT EXISTS proxy_groups (
-	id INTEGER PRIMARY KEY AUTOINCREMENT,
-	name TEXT NOT NULL UNIQUE,
-	client_id TEXT NOT NULL UNIQUE,
-	client_secret_hash TEXT NOT NULL,
-	effective_ip TEXT NOT NULL,
-	enabled INTEGER NOT NULL DEFAULT 1,
-	created_at TEXT NOT NULL,
-	updated_at TEXT NOT NULL
-)`,
-			`
-CREATE TABLE IF NOT EXISTS tunnels (
-	id INTEGER PRIMARY KEY AUTOINCREMENT,
-	group_id INTEGER NOT NULL,
-	name TEXT NOT NULL,
-	protocol TEXT NOT NULL,
-	remote_type TEXT NOT NULL,
-	remote_start INTEGER NOT NULL,
-	remote_end INTEGER NOT NULL,
-	local_host TEXT NOT NULL,
-	local_start INTEGER NOT NULL,
-	local_end INTEGER NOT NULL,
-	enabled INTEGER NOT NULL DEFAULT 1,
-	created_at TEXT NOT NULL,
-	updated_at TEXT NOT NULL,
-	UNIQUE(group_id, name)
-)`,
-			`
-CREATE TABLE IF NOT EXISTS rate_policies (
-	id INTEGER PRIMARY KEY AUTOINCREMENT,
-	name TEXT NOT NULL,
-	mode TEXT NOT NULL,
-	downlink_bps INTEGER NOT NULL,
-	uplink_bps INTEGER NOT NULL,
-	created_at TEXT NOT NULL,
-	updated_at TEXT NOT NULL
-)`,
-			`CREATE UNIQUE INDEX IF NOT EXISTS uk_rate_policies_name ON rate_policies (name)`,
-			`
-CREATE TABLE IF NOT EXISTS rate_policy_bindings (
-	id INTEGER PRIMARY KEY AUTOINCREMENT,
-	rate_policy_id INTEGER NOT NULL,
-	tunnel_id INTEGER NOT NULL,
-	created_at TEXT NOT NULL,
-	updated_at TEXT NOT NULL
-)`,
-			`CREATE INDEX IF NOT EXISTS idx_rate_policy_bindings_rate_policy_id ON rate_policy_bindings (rate_policy_id)`,
-			`CREATE UNIQUE INDEX IF NOT EXISTS uk_rate_policy_bindings_tunnel_id ON rate_policy_bindings (tunnel_id)`,
-			`
-CREATE TABLE IF NOT EXISTS certificate_assets (
-	id INTEGER PRIMARY KEY AUTOINCREMENT,
-	name TEXT NOT NULL,
-	remark TEXT NOT NULL,
-	source TEXT NOT NULL,
-	asset_type TEXT NOT NULL,
-	format_type TEXT NOT NULL,
-	crt TEXT NOT NULL,
-	crt_hash TEXT NOT NULL,
-	key TEXT NOT NULL,
-	created_at TEXT NOT NULL,
-	updated_at TEXT NOT NULL
-)`,
-			`CREATE UNIQUE INDEX IF NOT EXISTS uk_certificate_assets_name ON certificate_assets (name)`,
-			`CREATE INDEX IF NOT EXISTS idx_certificate_assets_crt_hash ON certificate_assets (crt_hash)`,
-			`
-CREATE TABLE IF NOT EXISTS certificate_asset_relations (
-	id INTEGER PRIMARY KEY AUTOINCREMENT,
-	child_asset_id INTEGER NOT NULL,
-	parent_asset_id INTEGER NOT NULL,
-	relation_type TEXT NOT NULL,
-	created_at TEXT NOT NULL,
-	updated_at TEXT NOT NULL
-)`,
-			`CREATE UNIQUE INDEX IF NOT EXISTS uk_certificate_asset_relations_child_asset_id ON certificate_asset_relations (child_asset_id)`,
-			`CREATE INDEX IF NOT EXISTS idx_certificate_asset_relations_parent_asset_id ON certificate_asset_relations (parent_asset_id)`,
-			`
-CREATE TABLE IF NOT EXISTS certificate_asset_usages (
-	id INTEGER PRIMARY KEY AUTOINCREMENT,
-	usage_type TEXT NOT NULL,
-	asset_id INTEGER NOT NULL,
-	created_at TEXT NOT NULL,
-	updated_at TEXT NOT NULL
-)`,
-			`CREATE UNIQUE INDEX IF NOT EXISTS uk_certificate_asset_usages_usage_asset ON certificate_asset_usages (usage_type, asset_id)`,
-			`CREATE INDEX IF NOT EXISTS idx_certificate_asset_usages_asset_id ON certificate_asset_usages (asset_id)`,
-			`
-CREATE TABLE IF NOT EXISTS timeout_settings (
-	id INTEGER PRIMARY KEY,
-	control_read_ms INTEGER NOT NULL,
-	control_write_ms INTEGER NOT NULL,
-	control_challenge_ttl_ms INTEGER NOT NULL,
-	heartbeat_interval_ms INTEGER NOT NULL,
-	tcp_work_acquire_wait_ms INTEGER NOT NULL,
-	udp_idle_ms INTEGER NOT NULL,
-	udp_idle_sweep_ms INTEGER NOT NULL,
-	runtime_scan_poll_ms INTEGER NOT NULL,
-	network_snapshot_poll_ms INTEGER NOT NULL,
-	cert_validate_interval_ms INTEGER NOT NULL,
-	management_reload_ms INTEGER NOT NULL,
-	shutdown_ms INTEGER NOT NULL,
-	http_read_header_ms INTEGER NOT NULL,
-	auth_fail_delay_min_ms INTEGER NOT NULL,
-	auth_fail_delay_max_ms INTEGER NOT NULL,
-	updated_at TEXT NOT NULL
-)`,
-			`
-CREATE TABLE IF NOT EXISTS timeout_settings_history (
-	id INTEGER PRIMARY KEY AUTOINCREMENT,
-	version INTEGER NOT NULL,
-	before_json TEXT NOT NULL,
-	created_at TEXT NOT NULL
-)`,
-			`CREATE UNIQUE INDEX IF NOT EXISTS uk_timeout_settings_history_version ON timeout_settings_history (version)`,
-			`
-CREATE TABLE IF NOT EXISTS capture_records (
-	id INTEGER PRIMARY KEY AUTOINCREMENT,
-	group_id INTEGER NOT NULL,
-	group_name TEXT NOT NULL,
-	tunnel_id INTEGER NOT NULL,
-	tunnel_name TEXT NOT NULL,
-	protocol TEXT NOT NULL,
-	connection_kind TEXT NOT NULL,
-	connection_id INTEGER NOT NULL,
-	client_addr TEXT NOT NULL,
-	format TEXT NOT NULL,
-	status TEXT NOT NULL,
-	file_name TEXT NOT NULL,
-	packet_count INTEGER NOT NULL DEFAULT 0,
-	byte_count INTEGER NOT NULL DEFAULT 0,
-	error TEXT NOT NULL DEFAULT '',
-	started_at TEXT NOT NULL,
-	stopped_at TEXT
-)`,
-		},
 		tables: []tableSpec{
 			{
 				name: "proxy_groups",
@@ -189,13 +71,13 @@ CREATE TABLE IF NOT EXISTS capture_records (
 					{name: "client_id", columnType: "text", nullable: false},
 					{name: "client_secret_hash", columnType: "text", nullable: false},
 					{name: "effective_ip", columnType: "text", nullable: false},
-					{name: "enabled", columnType: "integer", nullable: false},
+					{name: "enabled", columnType: "integer", nullable: false, defaultValue: "1"},
 					{name: "created_at", columnType: "text", nullable: false},
 					{name: "updated_at", columnType: "text", nullable: false},
 				},
-				uniqueIndexes: [][]string{
-					{"name"},
-					{"client_id"},
+				uniqueIndexes: []indexSpec{
+					unnamedIndex("name"),
+					unnamedIndex("client_id"),
 				},
 			},
 			{
@@ -211,12 +93,12 @@ CREATE TABLE IF NOT EXISTS capture_records (
 					{name: "local_host", columnType: "text", nullable: false},
 					{name: "local_start", columnType: "integer", nullable: false},
 					{name: "local_end", columnType: "integer", nullable: false},
-					{name: "enabled", columnType: "integer", nullable: false},
+					{name: "enabled", columnType: "integer", nullable: false, defaultValue: "1"},
 					{name: "created_at", columnType: "text", nullable: false},
 					{name: "updated_at", columnType: "text", nullable: false},
 				},
-				uniqueIndexes: [][]string{
-					{"group_id", "name"},
+				uniqueIndexes: []indexSpec{
+					unnamedIndex("group_id", "name"),
 				},
 			},
 			{
@@ -230,8 +112,8 @@ CREATE TABLE IF NOT EXISTS capture_records (
 					{name: "created_at", columnType: "text", nullable: false},
 					{name: "updated_at", columnType: "text", nullable: false},
 				},
-				uniqueIndexes: [][]string{
-					{"name"},
+				uniqueIndexes: []indexSpec{
+					namedIndex("uk_rate_policies_name", "name"),
 				},
 			},
 			{
@@ -243,11 +125,11 @@ CREATE TABLE IF NOT EXISTS capture_records (
 					{name: "created_at", columnType: "text", nullable: false},
 					{name: "updated_at", columnType: "text", nullable: false},
 				},
-				indexes: [][]string{
-					{"rate_policy_id"},
+				indexes: []indexSpec{
+					namedIndex("idx_rate_policy_bindings_rate_policy_id", "rate_policy_id"),
 				},
-				uniqueIndexes: [][]string{
-					{"tunnel_id"},
+				uniqueIndexes: []indexSpec{
+					namedIndex("uk_rate_policy_bindings_tunnel_id", "tunnel_id"),
 				},
 			},
 			{
@@ -265,11 +147,11 @@ CREATE TABLE IF NOT EXISTS capture_records (
 					{name: "created_at", columnType: "text", nullable: false},
 					{name: "updated_at", columnType: "text", nullable: false},
 				},
-				indexes: [][]string{
-					{"crt_hash"},
+				indexes: []indexSpec{
+					namedIndex("idx_certificate_assets_crt_hash", "crt_hash"),
 				},
-				uniqueIndexes: [][]string{
-					{"name"},
+				uniqueIndexes: []indexSpec{
+					namedIndex("uk_certificate_assets_name", "name"),
 				},
 			},
 			{
@@ -282,11 +164,11 @@ CREATE TABLE IF NOT EXISTS capture_records (
 					{name: "created_at", columnType: "text", nullable: false},
 					{name: "updated_at", columnType: "text", nullable: false},
 				},
-				indexes: [][]string{
-					{"parent_asset_id"},
+				indexes: []indexSpec{
+					namedIndex("idx_certificate_asset_relations_parent_asset_id", "parent_asset_id"),
 				},
-				uniqueIndexes: [][]string{
-					{"child_asset_id"},
+				uniqueIndexes: []indexSpec{
+					namedIndex("uk_certificate_asset_relations_child_asset_id", "child_asset_id"),
 				},
 			},
 			{
@@ -298,11 +180,11 @@ CREATE TABLE IF NOT EXISTS capture_records (
 					{name: "created_at", columnType: "text", nullable: false},
 					{name: "updated_at", columnType: "text", nullable: false},
 				},
-				indexes: [][]string{
-					{"asset_id"},
+				indexes: []indexSpec{
+					namedIndex("idx_certificate_asset_usages_asset_id", "asset_id"),
 				},
-				uniqueIndexes: [][]string{
-					{"usage_type", "asset_id"},
+				uniqueIndexes: []indexSpec{
+					namedIndex("uk_certificate_asset_usages_usage_asset", "usage_type", "asset_id"),
 				},
 			},
 			{
@@ -335,8 +217,8 @@ CREATE TABLE IF NOT EXISTS capture_records (
 					{name: "before_json", columnType: "text", nullable: false},
 					{name: "created_at", columnType: "text", nullable: false},
 				},
-				uniqueIndexes: [][]string{
-					{"version"},
+				uniqueIndexes: []indexSpec{
+					namedIndex("uk_timeout_settings_history_version", "version"),
 				},
 			},
 			{
@@ -354,9 +236,9 @@ CREATE TABLE IF NOT EXISTS capture_records (
 					{name: "format", columnType: "text", nullable: false},
 					{name: "status", columnType: "text", nullable: false},
 					{name: "file_name", columnType: "text", nullable: false},
-					{name: "packet_count", columnType: "integer", nullable: false},
-					{name: "byte_count", columnType: "integer", nullable: false},
-					{name: "error", columnType: "text", nullable: false},
+					{name: "packet_count", columnType: "integer", nullable: false, defaultValue: "0"},
+					{name: "byte_count", columnType: "integer", nullable: false, defaultValue: "0"},
+					{name: "error", columnType: "text", nullable: false, defaultValue: "''"},
 					{name: "started_at", columnType: "text", nullable: false},
 					{name: "stopped_at", columnType: "text", nullable: true},
 				},
@@ -364,154 +246,6 @@ CREATE TABLE IF NOT EXISTS capture_records (
 		},
 	},
 	"mysql": {
-		bootstrapStatements: []string{
-			`
-CREATE TABLE IF NOT EXISTS proxy_groups (
-	id BIGINT NOT NULL AUTO_INCREMENT,
-	name VARCHAR(128) NOT NULL,
-	client_id CHAR(32) NOT NULL,
-	client_secret_hash CHAR(64) NOT NULL,
-	effective_ip VARCHAR(45) NOT NULL,
-	enabled TINYINT(1) NOT NULL DEFAULT 1,
-	created_at DATETIME(6) NOT NULL,
-	updated_at DATETIME(6) NOT NULL,
-	PRIMARY KEY (id),
-	UNIQUE KEY uk_proxy_groups_name (name),
-	UNIQUE KEY uk_proxy_groups_client_id (client_id)
-) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci`,
-			`
-CREATE TABLE IF NOT EXISTS tunnels (
-	id BIGINT NOT NULL AUTO_INCREMENT,
-	group_id BIGINT NOT NULL,
-	name VARCHAR(128) NOT NULL,
-	protocol VARCHAR(16) NOT NULL,
-	remote_type VARCHAR(16) NOT NULL,
-	remote_start BIGINT NOT NULL,
-	remote_end BIGINT NOT NULL,
-	local_host VARCHAR(255) NOT NULL,
-	local_start BIGINT NOT NULL,
-	local_end BIGINT NOT NULL,
-	enabled TINYINT(1) NOT NULL DEFAULT 1,
-	created_at DATETIME(6) NOT NULL,
-	updated_at DATETIME(6) NOT NULL,
-	PRIMARY KEY (id),
-	UNIQUE KEY uk_tunnels_group_name (group_id, name)
-) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci`,
-			`
-CREATE TABLE IF NOT EXISTS rate_policies (
-	id BIGINT NOT NULL AUTO_INCREMENT,
-	name VARCHAR(128) NOT NULL,
-	mode VARCHAR(32) NOT NULL,
-	downlink_bps BIGINT NOT NULL,
-	uplink_bps BIGINT NOT NULL,
-	created_at DATETIME(6) NOT NULL,
-	updated_at DATETIME(6) NOT NULL,
-	PRIMARY KEY (id),
-	UNIQUE KEY uk_rate_policies_name (name)
-) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci`,
-			`
-CREATE TABLE IF NOT EXISTS rate_policy_bindings (
-	id BIGINT NOT NULL AUTO_INCREMENT,
-	rate_policy_id BIGINT NOT NULL,
-	tunnel_id BIGINT NOT NULL,
-	created_at DATETIME(6) NOT NULL,
-	updated_at DATETIME(6) NOT NULL,
-	PRIMARY KEY (id),
-	UNIQUE KEY uk_rate_policy_bindings_tunnel_id (tunnel_id),
-	KEY idx_rate_policy_bindings_rate_policy_id (rate_policy_id)
-) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci`,
-			`
-CREATE TABLE IF NOT EXISTS certificate_assets (
-	id BIGINT NOT NULL AUTO_INCREMENT,
-	name VARCHAR(128) NOT NULL,
-	remark TEXT NOT NULL,
-	source VARCHAR(16) NOT NULL,
-	asset_type VARCHAR(16) NOT NULL,
-	format_type VARCHAR(16) NOT NULL,
-	crt MEDIUMTEXT NOT NULL,
-	crt_hash CHAR(64) NOT NULL,
-	` + "`key`" + ` MEDIUMTEXT NOT NULL,
-	created_at DATETIME(6) NOT NULL,
-	updated_at DATETIME(6) NOT NULL,
-	PRIMARY KEY (id),
-	UNIQUE KEY uk_certificate_assets_name (name),
-	KEY idx_certificate_assets_crt_hash (crt_hash)
-) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci`,
-			`
-CREATE TABLE IF NOT EXISTS certificate_asset_relations (
-	id BIGINT NOT NULL AUTO_INCREMENT,
-	child_asset_id BIGINT NOT NULL,
-	parent_asset_id BIGINT NOT NULL,
-	relation_type VARCHAR(16) NOT NULL,
-	created_at DATETIME(6) NOT NULL,
-	updated_at DATETIME(6) NOT NULL,
-	PRIMARY KEY (id),
-	UNIQUE KEY uk_certificate_asset_relations_child_asset_id (child_asset_id),
-	KEY idx_certificate_asset_relations_parent_asset_id (parent_asset_id)
-) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci`,
-			`
-CREATE TABLE IF NOT EXISTS certificate_asset_usages (
-	id BIGINT NOT NULL AUTO_INCREMENT,
-	usage_type VARCHAR(64) NOT NULL,
-	asset_id BIGINT NOT NULL,
-	created_at DATETIME(6) NOT NULL,
-	updated_at DATETIME(6) NOT NULL,
-	PRIMARY KEY (id),
-	UNIQUE KEY uk_certificate_asset_usages_usage_asset (usage_type, asset_id),
-	KEY idx_certificate_asset_usages_asset_id (asset_id)
-) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci`,
-			`
-CREATE TABLE IF NOT EXISTS timeout_settings (
-	id BIGINT NOT NULL,
-	control_read_ms BIGINT NOT NULL,
-	control_write_ms BIGINT NOT NULL,
-	control_challenge_ttl_ms BIGINT NOT NULL,
-	heartbeat_interval_ms BIGINT NOT NULL,
-	tcp_work_acquire_wait_ms BIGINT NOT NULL,
-	udp_idle_ms BIGINT NOT NULL,
-	udp_idle_sweep_ms BIGINT NOT NULL,
-	runtime_scan_poll_ms BIGINT NOT NULL,
-	network_snapshot_poll_ms BIGINT NOT NULL,
-	cert_validate_interval_ms BIGINT NOT NULL,
-	management_reload_ms BIGINT NOT NULL,
-	shutdown_ms BIGINT NOT NULL,
-	http_read_header_ms BIGINT NOT NULL,
-	auth_fail_delay_min_ms BIGINT NOT NULL,
-	auth_fail_delay_max_ms BIGINT NOT NULL,
-	updated_at DATETIME(6) NOT NULL,
-	PRIMARY KEY (id)
-) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci`,
-			`
-CREATE TABLE IF NOT EXISTS timeout_settings_history (
-	id BIGINT NOT NULL AUTO_INCREMENT,
-	version BIGINT NOT NULL,
-	before_json TEXT NOT NULL,
-	created_at DATETIME(6) NOT NULL,
-	PRIMARY KEY (id),
-	UNIQUE KEY uk_timeout_settings_history_version (version)
-) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci`,
-			`
-CREATE TABLE IF NOT EXISTS capture_records (
-	id BIGINT NOT NULL AUTO_INCREMENT,
-	group_id BIGINT NOT NULL,
-	group_name VARCHAR(128) NOT NULL,
-	tunnel_id BIGINT NOT NULL,
-	tunnel_name VARCHAR(128) NOT NULL,
-	protocol VARCHAR(16) NOT NULL,
-	connection_kind VARCHAR(16) NOT NULL,
-	connection_id BIGINT NOT NULL,
-	client_addr VARCHAR(128) NOT NULL,
-	format VARCHAR(16) NOT NULL,
-	status VARCHAR(16) NOT NULL,
-	file_name VARCHAR(255) NOT NULL,
-	packet_count BIGINT NOT NULL DEFAULT 0,
-	byte_count BIGINT NOT NULL DEFAULT 0,
-	error TEXT NOT NULL,
-	started_at DATETIME(6) NOT NULL,
-	stopped_at DATETIME(6) NULL,
-	PRIMARY KEY (id)
-) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci`,
-		},
 		tables: []tableSpec{
 			{
 				name: "proxy_groups",
@@ -521,13 +255,13 @@ CREATE TABLE IF NOT EXISTS capture_records (
 					{name: "client_id", columnType: "char(32)", nullable: false},
 					{name: "client_secret_hash", columnType: "char(64)", nullable: false},
 					{name: "effective_ip", columnType: "varchar(45)", nullable: false},
-					{name: "enabled", columnType: "tinyint(1)", nullable: false},
+					{name: "enabled", columnType: "tinyint(1)", nullable: false, defaultValue: "1"},
 					{name: "created_at", columnType: "datetime(6)", nullable: false},
 					{name: "updated_at", columnType: "datetime(6)", nullable: false},
 				},
-				uniqueIndexes: [][]string{
-					{"name"},
-					{"client_id"},
+				uniqueIndexes: []indexSpec{
+					namedIndex("uk_proxy_groups_name", "name"),
+					namedIndex("uk_proxy_groups_client_id", "client_id"),
 				},
 			},
 			{
@@ -543,12 +277,12 @@ CREATE TABLE IF NOT EXISTS capture_records (
 					{name: "local_host", columnType: "varchar(255)", nullable: false},
 					{name: "local_start", columnType: "bigint", nullable: false},
 					{name: "local_end", columnType: "bigint", nullable: false},
-					{name: "enabled", columnType: "tinyint(1)", nullable: false},
+					{name: "enabled", columnType: "tinyint(1)", nullable: false, defaultValue: "1"},
 					{name: "created_at", columnType: "datetime(6)", nullable: false},
 					{name: "updated_at", columnType: "datetime(6)", nullable: false},
 				},
-				uniqueIndexes: [][]string{
-					{"group_id", "name"},
+				uniqueIndexes: []indexSpec{
+					namedIndex("uk_tunnels_group_name", "group_id", "name"),
 				},
 			},
 			{
@@ -562,8 +296,8 @@ CREATE TABLE IF NOT EXISTS capture_records (
 					{name: "created_at", columnType: "datetime(6)", nullable: false},
 					{name: "updated_at", columnType: "datetime(6)", nullable: false},
 				},
-				uniqueIndexes: [][]string{
-					{"name"},
+				uniqueIndexes: []indexSpec{
+					namedIndex("uk_rate_policies_name", "name"),
 				},
 			},
 			{
@@ -575,11 +309,11 @@ CREATE TABLE IF NOT EXISTS capture_records (
 					{name: "created_at", columnType: "datetime(6)", nullable: false},
 					{name: "updated_at", columnType: "datetime(6)", nullable: false},
 				},
-				indexes: [][]string{
-					{"rate_policy_id"},
+				indexes: []indexSpec{
+					namedIndex("idx_rate_policy_bindings_rate_policy_id", "rate_policy_id"),
 				},
-				uniqueIndexes: [][]string{
-					{"tunnel_id"},
+				uniqueIndexes: []indexSpec{
+					namedIndex("uk_rate_policy_bindings_tunnel_id", "tunnel_id"),
 				},
 			},
 			{
@@ -597,11 +331,11 @@ CREATE TABLE IF NOT EXISTS capture_records (
 					{name: "created_at", columnType: "datetime(6)", nullable: false},
 					{name: "updated_at", columnType: "datetime(6)", nullable: false},
 				},
-				indexes: [][]string{
-					{"crt_hash"},
+				indexes: []indexSpec{
+					namedIndex("idx_certificate_assets_crt_hash", "crt_hash"),
 				},
-				uniqueIndexes: [][]string{
-					{"name"},
+				uniqueIndexes: []indexSpec{
+					namedIndex("uk_certificate_assets_name", "name"),
 				},
 			},
 			{
@@ -614,11 +348,11 @@ CREATE TABLE IF NOT EXISTS capture_records (
 					{name: "created_at", columnType: "datetime(6)", nullable: false},
 					{name: "updated_at", columnType: "datetime(6)", nullable: false},
 				},
-				indexes: [][]string{
-					{"parent_asset_id"},
+				indexes: []indexSpec{
+					namedIndex("idx_certificate_asset_relations_parent_asset_id", "parent_asset_id"),
 				},
-				uniqueIndexes: [][]string{
-					{"child_asset_id"},
+				uniqueIndexes: []indexSpec{
+					namedIndex("uk_certificate_asset_relations_child_asset_id", "child_asset_id"),
 				},
 			},
 			{
@@ -630,11 +364,11 @@ CREATE TABLE IF NOT EXISTS capture_records (
 					{name: "created_at", columnType: "datetime(6)", nullable: false},
 					{name: "updated_at", columnType: "datetime(6)", nullable: false},
 				},
-				indexes: [][]string{
-					{"asset_id"},
+				indexes: []indexSpec{
+					namedIndex("idx_certificate_asset_usages_asset_id", "asset_id"),
 				},
-				uniqueIndexes: [][]string{
-					{"usage_type", "asset_id"},
+				uniqueIndexes: []indexSpec{
+					namedIndex("uk_certificate_asset_usages_usage_asset", "usage_type", "asset_id"),
 				},
 			},
 			{
@@ -667,8 +401,8 @@ CREATE TABLE IF NOT EXISTS capture_records (
 					{name: "before_json", columnType: "text", nullable: false},
 					{name: "created_at", columnType: "datetime(6)", nullable: false},
 				},
-				uniqueIndexes: [][]string{
-					{"version"},
+				uniqueIndexes: []indexSpec{
+					namedIndex("uk_timeout_settings_history_version", "version"),
 				},
 			},
 			{
@@ -686,8 +420,8 @@ CREATE TABLE IF NOT EXISTS capture_records (
 					{name: "format", columnType: "varchar(16)", nullable: false},
 					{name: "status", columnType: "varchar(16)", nullable: false},
 					{name: "file_name", columnType: "varchar(255)", nullable: false},
-					{name: "packet_count", columnType: "bigint", nullable: false},
-					{name: "byte_count", columnType: "bigint", nullable: false},
+					{name: "packet_count", columnType: "bigint", nullable: false, defaultValue: "0"},
+					{name: "byte_count", columnType: "bigint", nullable: false, defaultValue: "0"},
 					{name: "error", columnType: "text", nullable: false},
 					{name: "started_at", columnType: "datetime(6)", nullable: false},
 					{name: "stopped_at", columnType: "datetime(6)", nullable: true},
@@ -697,13 +431,264 @@ CREATE TABLE IF NOT EXISTS capture_records (
 	},
 }
 
+// bootstrapStatements 以 tableSpec 为唯一事实来源，按数据库类型生成建表与索引语句。
+func bootstrapStatements(databaseType string, tables []tableSpec) ([]string, error) {
+	statements := make([]string, 0, len(tables)*3)
+	for _, table := range tables {
+		createStatement, err := createTableSQL(databaseType, table)
+		if err != nil {
+			return nil, err
+		}
+		statements = append(statements, createStatement)
+
+		indexStatements, err := createIndexSQL(databaseType, table)
+		if err != nil {
+			return nil, err
+		}
+		statements = append(statements, indexStatements...)
+	}
+
+	return statements, nil
+}
+
+// createTableSQL 生成 CREATE TABLE IF NOT EXISTS 语句。
+func createTableSQL(databaseType string, table tableSpec) (string, error) {
+	switch strings.ToLower(strings.TrimSpace(databaseType)) {
+	case "sqlite":
+		return createSQLiteTableSQL(table)
+	case "mysql":
+		return createMySQLTableSQL(table)
+	default:
+		return "", fmt.Errorf("unsupported database type %q", databaseType)
+	}
+}
+
+// createIndexSQL 生成独立的索引语句。MySQL 的索引内联在 CREATE TABLE 中，避免重复启动时创建索引失败。
+func createIndexSQL(databaseType string, table tableSpec) ([]string, error) {
+	switch strings.ToLower(strings.TrimSpace(databaseType)) {
+	case "sqlite":
+		return createSQLiteIndexSQL(table)
+	case "mysql":
+		return nil, nil
+	default:
+		return nil, fmt.Errorf("unsupported database type %q", databaseType)
+	}
+}
+
+func createSQLiteTableSQL(table tableSpec) (string, error) {
+	if err := validateTableSpec(table); err != nil {
+		return "", err
+	}
+
+	lines := make([]string, 0, len(table.columns)+len(table.uniqueIndexes))
+	for _, column := range table.columns {
+		lines = append(lines, "    "+sqliteColumnDefinition(column))
+	}
+	for _, index := range table.uniqueIndexes {
+		// 空名称表示内联 UNIQUE 约束，保持与历史 SQLite 表结构一致；命名索引单独生成。
+		if index.name != "" {
+			continue
+		}
+		lines = append(lines, "    UNIQUE ("+joinQuotedSQLite(index.columns)+")")
+	}
+
+	return fmt.Sprintf(
+		"CREATE TABLE IF NOT EXISTS %s (\n%s\n)",
+		sqliteIdentifier(table.name),
+		strings.Join(lines, ",\n"),
+	), nil
+}
+
+func sqliteColumnDefinition(column columnSpec) string {
+	parts := []string{
+		sqliteIdentifier(column.name),
+		strings.ToUpper(strings.TrimSpace(column.columnType)),
+	}
+	if column.primaryKey {
+		parts = append(parts, "PRIMARY KEY")
+		if column.autoIncrement {
+			parts = append(parts, "AUTOINCREMENT")
+		}
+	} else if !column.nullable {
+		parts = append(parts, "NOT NULL")
+	}
+	if column.defaultValue != "" {
+		parts = append(parts, "DEFAULT", column.defaultValue)
+	}
+
+	return strings.Join(parts, " ")
+}
+
+func createSQLiteIndexSQL(table tableSpec) ([]string, error) {
+	statements := make([]string, 0, len(table.uniqueIndexes)+len(table.indexes))
+	for _, index := range table.uniqueIndexes {
+		if index.name == "" {
+			continue
+		}
+		statement, err := sqliteIndexStatement(table.name, index, true)
+		if err != nil {
+			return nil, err
+		}
+		statements = append(statements, statement)
+	}
+	for _, index := range table.indexes {
+		if index.name == "" {
+			return nil, fmt.Errorf("table %s: non-unique index requires a name", table.name)
+		}
+		statement, err := sqliteIndexStatement(table.name, index, false)
+		if err != nil {
+			return nil, err
+		}
+		statements = append(statements, statement)
+	}
+
+	return statements, nil
+}
+
+func sqliteIndexStatement(tableName string, index indexSpec, unique bool) (string, error) {
+	if len(index.columns) == 0 {
+		return "", fmt.Errorf("table %s: index %s has no columns", tableName, index.name)
+	}
+	kind := "INDEX"
+	if unique {
+		kind = "UNIQUE INDEX"
+	}
+
+	return fmt.Sprintf(
+		"CREATE %s IF NOT EXISTS %s ON %s (%s)",
+		kind,
+		sqliteIdentifier(index.name),
+		sqliteIdentifier(tableName),
+		joinQuotedSQLite(index.columns),
+	), nil
+}
+
+func createMySQLTableSQL(table tableSpec) (string, error) {
+	if err := validateTableSpec(table); err != nil {
+		return "", err
+	}
+
+	lines := make([]string, 0, len(table.columns)+len(table.uniqueIndexes)+len(table.indexes)+1)
+	primaryKeys := make([]string, 0, 1)
+	for _, column := range table.columns {
+		lines = append(lines, "    "+mysqlColumnDefinition(column))
+		if column.primaryKey {
+			primaryKeys = append(primaryKeys, column.name)
+		}
+	}
+
+	lines = append(lines, "    PRIMARY KEY ("+joinQuotedMySQL(primaryKeys)+")")
+	for _, index := range table.uniqueIndexes {
+		if index.name == "" {
+			return "", fmt.Errorf("table %s: MySQL unique index requires a name", table.name)
+		}
+		lines = append(lines, "    UNIQUE KEY "+mysqlIdentifier(index.name)+" ("+joinQuotedMySQL(index.columns)+")")
+	}
+	for _, index := range table.indexes {
+		if index.name == "" {
+			return "", fmt.Errorf("table %s: MySQL index requires a name", table.name)
+		}
+		lines = append(lines, "    KEY "+mysqlIdentifier(index.name)+" ("+joinQuotedMySQL(index.columns)+")")
+	}
+
+	return fmt.Sprintf(
+		"CREATE TABLE IF NOT EXISTS %s (\n%s\n) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci",
+		mysqlIdentifier(table.name),
+		strings.Join(lines, ",\n"),
+	), nil
+}
+
+func mysqlColumnDefinition(column columnSpec) string {
+	parts := []string{
+		mysqlIdentifier(column.name),
+		strings.ToUpper(strings.TrimSpace(column.columnType)),
+	}
+	if column.nullable {
+		parts = append(parts, "NULL")
+	} else {
+		parts = append(parts, "NOT NULL")
+	}
+	if column.defaultValue != "" {
+		parts = append(parts, "DEFAULT", column.defaultValue)
+	}
+	if column.autoIncrement {
+		parts = append(parts, "AUTO_INCREMENT")
+	}
+
+	return strings.Join(parts, " ")
+}
+
+func validateTableSpec(table tableSpec) error {
+	if strings.TrimSpace(table.name) == "" {
+		return fmt.Errorf("table name is empty")
+	}
+
+	primaryKeys := 0
+	for _, column := range table.columns {
+		if strings.TrimSpace(column.name) == "" {
+			return fmt.Errorf("table %s has a column without a name", table.name)
+		}
+		if strings.TrimSpace(column.columnType) == "" {
+			return fmt.Errorf("table %s column %s has no type", table.name, column.name)
+		}
+		if column.primaryKey {
+			if column.nullable {
+				return fmt.Errorf("table %s: primary key column %s cannot be nullable", table.name, column.name)
+			}
+			primaryKeys++
+		}
+		if column.autoIncrement && !column.primaryKey {
+			return fmt.Errorf("table %s: auto increment column %s must be a primary key", table.name, column.name)
+		}
+	}
+	if primaryKeys != 1 {
+		return fmt.Errorf("table %s: expected exactly one primary key column, got %d", table.name, primaryKeys)
+	}
+
+	for _, index := range table.uniqueIndexes {
+		if len(index.columns) == 0 {
+			return fmt.Errorf("table %s: unique index %s has no columns", table.name, index.name)
+		}
+	}
+	for _, index := range table.indexes {
+		if len(index.columns) == 0 {
+			return fmt.Errorf("table %s: index %s has no columns", table.name, index.name)
+		}
+	}
+
+	return nil
+}
+
+func joinQuotedSQLite(columns []string) string {
+	quoted := make([]string, 0, len(columns))
+	for _, column := range columns {
+		quoted = append(quoted, sqliteIdentifier(column))
+	}
+
+	return strings.Join(quoted, ", ")
+}
+
+func joinQuotedMySQL(columns []string) string {
+	quoted := make([]string, 0, len(columns))
+	for _, column := range columns {
+		quoted = append(quoted, mysqlIdentifier(column))
+	}
+
+	return strings.Join(quoted, ", ")
+}
+
 func Ensure(ctx context.Context, store *storage.SQL, databaseType string) error {
-	definition, ok := schemaDefinitions[strings.ToLower(strings.TrimSpace(databaseType))]
+	databaseType = strings.ToLower(strings.TrimSpace(databaseType))
+	definition, ok := schemaDefinitions[databaseType]
 	if !ok {
 		return fmt.Errorf("unsupported database type %q", databaseType)
 	}
 
-	for _, statement := range definition.bootstrapStatements {
+	statements, err := bootstrapStatements(databaseType, definition.tables)
+	if err != nil {
+		return fmt.Errorf("build bootstrap statements: %w", err)
+	}
+	for _, statement := range statements {
 		if _, err := store.ExecContext(ctx, statement); err != nil {
 			return fmt.Errorf("bootstrap required tables: %w", err)
 		}
@@ -782,14 +767,14 @@ func validateTable(expected tableSpec, actual tableState) error {
 	}
 
 	expectedUnique := make([]string, 0, len(expected.uniqueIndexes))
-	for _, columns := range expected.uniqueIndexes {
-		expectedUnique = append(expectedUnique, uniqueIndexSignature(columns))
+	for _, index := range expected.uniqueIndexes {
+		expectedUnique = append(expectedUnique, uniqueIndexSignature(index.columns))
 	}
 	slices.Sort(expectedUnique)
 
 	expectedIndexes := make([]string, 0, len(expected.indexes))
-	for _, columns := range expected.indexes {
-		expectedIndexes = append(expectedIndexes, uniqueIndexSignature(columns))
+	for _, index := range expected.indexes {
+		expectedIndexes = append(expectedIndexes, uniqueIndexSignature(index.columns))
 	}
 	slices.Sort(expectedIndexes)
 
@@ -1011,4 +996,8 @@ func uniqueIndexSignature(columns []string) string {
 
 func sqliteIdentifier(name string) string {
 	return `"` + strings.ReplaceAll(name, `"`, `""`) + `"`
+}
+
+func mysqlIdentifier(name string) string {
+	return "`" + strings.ReplaceAll(name, "`", "``") + "`"
 }

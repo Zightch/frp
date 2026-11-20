@@ -9,7 +9,7 @@ import (
 	"testing"
 
 	"github.com/zightch/frp/frps/internal/api/groupconfig"
-	"github.com/zightch/frp/frps/internal/system"
+	"github.com/zightch/frp/frps/internal/system/network"
 )
 
 func TestCreateTunnelRejectsInvalidInputMatrix(t *testing.T) {
@@ -22,9 +22,9 @@ func TestCreateTunnelRejectsInvalidInputMatrix(t *testing.T) {
 
 			Store: store,
 			Network: staticSnapshotReader{
-				snapshot: system.Snapshot{
-					AvailableIPs: []system.IPAddress{
-						{Addr: "127.0.0.1", Family: system.FamilyIPv4},
+				snapshot: network.Snapshot{
+					AvailableIPs: []network.IPAddress{
+						{Addr: "127.0.0.1", Family: network.FamilyIPv4},
 					},
 				},
 			},
@@ -187,9 +187,9 @@ func TestCreateTunnelIgnoresRemovedTunnelTLSFields(t *testing.T) {
 			Addr:  "127.0.0.1:7080",
 			Store: store,
 			Network: staticSnapshotReader{
-				snapshot: system.Snapshot{
-					AvailableIPs: []system.IPAddress{
-						{Addr: "127.0.0.1", Family: system.FamilyIPv4},
+				snapshot: network.Snapshot{
+					AvailableIPs: []network.IPAddress{
+						{Addr: "127.0.0.1", Family: network.FamilyIPv4},
 					},
 				},
 			},
@@ -267,9 +267,9 @@ func TestTunnelStatusesDisableCombinationsDeriveFromConfig(t *testing.T) {
 
 			Store: store,
 			Network: staticSnapshotReader{
-				snapshot: system.Snapshot{
-					AvailableIPs: []system.IPAddress{
-						{Addr: "127.0.0.1", Family: system.FamilyIPv4},
+				snapshot: network.Snapshot{
+					AvailableIPs: []network.IPAddress{
+						{Addr: "127.0.0.1", Family: network.FamilyIPv4},
 					},
 				},
 			},
@@ -422,9 +422,9 @@ func TestUpdateBoundTunnelToRangeRequiresUnbind(t *testing.T) {
 
 			Store: store,
 			Network: staticSnapshotReader{
-				snapshot: system.Snapshot{
-					AvailableIPs: []system.IPAddress{
-						{Addr: "127.0.0.1", Family: system.FamilyIPv4},
+				snapshot: network.Snapshot{
+					AvailableIPs: []network.IPAddress{
+						{Addr: "127.0.0.1", Family: network.FamilyIPv4},
 					},
 				},
 			},

@@ -148,18 +148,11 @@ WHERE id = ?
 
 func (s *Service) DeleteProxyGroup(ctx context.Context, id int64) error {
 	err := s.store.WithTxContext(ctx, nil, func(tx *storage.Tx) error {
-		tunnelRows, err := tx.QueryContext(ctx, "SELECT id FROM tunnels WHERE group_id = ?", id)
-		if err != nil {
-			return fmt.Errorf("load proxy group tunnels before delete: %w", err)
+		if s.bindingCleaner == nil {
+			return fmt.Errorf("rate policy binding cleaner is unavailable")
 		}
-		for _, row := range tunnelRows.Rows {
-			tunnelID, err := storage.RowInt64(row, "id")
-			if err != nil {
-				return fmt.Errorf("decode proxy group tunnel id: %w", err)
-			}
-			if _, err := tx.ExecContext(ctx, "DELETE FROM rate_policy_bindings WHERE tunnel_id = ?", tunnelID); err != nil {
-				return fmt.Errorf("delete proxy group tunnel rate policy bindings: %w", err)
-			}
+		if err := s.bindingCleaner.DeleteBindingsByGroupID(ctx, tx, id); err != nil {
+			return fmt.Errorf("delete proxy group tunnel rate policy bindings: %w", err)
 		}
 
 		for _, statement := range []string{

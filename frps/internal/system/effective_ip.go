@@ -23,12 +23,26 @@ func NormalizeListenIP(raw string) (string, error) {
 		return Any, nil
 	}
 
-	normalized, ok := normalizeIP(net.ParseIP(value))
+	normalized, ok := normalizeListenIP(net.ParseIP(value))
 	if !ok {
 		return "", fmt.Errorf("must be a valid ip literal")
 	}
 
-	return normalized.Addr, nil
+	return normalized, nil
+}
+
+// normalizeListenIP 把 net.IP 规范化成 IPv4/IPv6 字面量。
+func normalizeListenIP(raw net.IP) (string, bool) {
+	if raw == nil {
+		return "", false
+	}
+	if ipv4 := raw.To4(); ipv4 != nil {
+		return ipv4.String(), true
+	}
+	if ipv6 := raw.To16(); ipv6 != nil {
+		return ipv6.String(), true
+	}
+	return "", false
 }
 
 func IsSpecialListenIP(addr string) bool {

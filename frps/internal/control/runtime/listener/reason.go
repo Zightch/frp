@@ -10,7 +10,7 @@ import (
 	"syscall"
 
 	controldomainruntime "github.com/zightch/frp/frps/internal/control/domain/runtime"
-	"github.com/zightch/frp/frps/internal/system"
+	"github.com/zightch/frp/frps/internal/system/portowner"
 )
 
 func BuildTunnelListenerStartReason(protocolValue uint8, effectiveIP string, remotePort uint16, cause error) string {
@@ -23,7 +23,7 @@ func BuildTunnelListenerStartReason(protocolValue uint8, effectiveIP string, rem
 }
 
 func buildPortOwnerDetail(protocolName string, remotePort uint16) string {
-	owner, ok := system.LookupPortOwner(protocolName, remotePort)
+	owner, ok := portowner.LookupPortOwner(protocolName, remotePort)
 	if !ok {
 		return ""
 	}

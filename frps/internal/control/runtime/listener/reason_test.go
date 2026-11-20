@@ -8,7 +8,7 @@ import (
 	"syscall"
 	"testing"
 
-	"github.com/zightch/frp/frps/internal/system"
+	"github.com/zightch/frp/frps/internal/system/portowner"
 	"github.com/zightch/frp/frps/pkg/protocol"
 )
 
@@ -20,7 +20,7 @@ func TestBuildTunnelListenerStartReasonReportsPortOwner(t *testing.T) {
 	defer blocker.Close()
 
 	port := uint16(blocker.Addr().(*net.TCPAddr).Port)
-	if _, ok := system.LookupPortOwner("tcp", port); !ok {
+	if _, ok := portowner.LookupPortOwner("tcp", port); !ok {
 		t.Skip("port owner lookup is unavailable on this platform")
 	}
 

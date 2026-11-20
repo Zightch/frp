@@ -16,7 +16,7 @@ import (
 	controlrepo "github.com/zightch/frp/frps/internal/control/repo"
 	controlruntime "github.com/zightch/frp/frps/internal/control/runtime"
 	"github.com/zightch/frp/frps/internal/settings/timeouts"
-	"github.com/zightch/frp/frps/internal/system"
+	"github.com/zightch/frp/frps/internal/system/network"
 	"github.com/zightch/frp/frps/pkg/transport"
 )
 
@@ -25,7 +25,7 @@ type Server struct {
 	logger    *slog.Logger
 	version   string
 	repo      controlrepo.Repository
-	network   system.SnapshotReader
+	network   network.SnapshotReader
 	clock     clock.Clock
 	scheduler clock.Scheduler
 	listeners controlbind.ListenerFactory

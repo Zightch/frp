@@ -16,7 +16,7 @@ import (
 	"github.com/zightch/frp/frps/internal/control/bind/bindtest"
 	controlrepo "github.com/zightch/frp/frps/internal/control/repo"
 	controllistener "github.com/zightch/frp/frps/internal/control/runtime/listener"
-	"github.com/zightch/frp/frps/internal/system"
+	networkinfo "github.com/zightch/frp/frps/internal/system/network"
 	"github.com/zightch/frp/frps/internal/testhooks"
 	"github.com/zightch/frp/frps/pkg/protocol"
 	sharedtestsupport "github.com/zightch/frp/frps/pkg/testsupport"
@@ -655,9 +655,9 @@ func TestServerScenarioServesHeartbeatWhileEmptyAndFullRecoveryConfigsArePending
 		},
 	}
 	network := &mutableSnapshotReader{
-		snapshot: system.Snapshot{
-			AvailableIPs: []system.IPAddress{
-				{Addr: "127.0.0.1", Family: system.FamilyIPv4},
+		snapshot: networkinfo.Snapshot{
+			AvailableIPs: []networkinfo.IPAddress{
+				{Addr: "127.0.0.1", Family: networkinfo.FamilyIPv4},
 			},
 		},
 	}

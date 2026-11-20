@@ -16,6 +16,7 @@ import (
 	controlruntime "github.com/zightch/frp/frps/internal/control/runtime"
 	controlsession "github.com/zightch/frp/frps/internal/control/session"
 	"github.com/zightch/frp/frps/internal/system"
+	"github.com/zightch/frp/frps/internal/system/network"
 	"github.com/zightch/frp/frps/pkg/protocol"
 )
 
@@ -36,9 +37,9 @@ func TestServerEnsureTunnelListenersRecordsAndClearsRuntimeIssueOnBindFailure(t 
 		Options{
 			Timeouts: testTimeouts(withControlTimeouts(5*time.Second, time.Second)),
 			Network: staticSnapshotReader{
-				snapshot: system.Snapshot{
-					AvailableIPs: []system.IPAddress{
-						{Addr: "127.0.0.1", Family: system.FamilyIPv4},
+				snapshot: network.Snapshot{
+					AvailableIPs: []network.IPAddress{
+						{Addr: "127.0.0.1", Family: network.FamilyIPv4},
 					},
 				},
 			},
@@ -126,9 +127,9 @@ func TestServerEnsureTunnelListenersRecordsCrossGroupBindConflict(t *testing.T) 
 		Options{
 			Timeouts: testTimeouts(withControlTimeouts(5*time.Second, time.Second)),
 			Network: staticSnapshotReader{
-				snapshot: system.Snapshot{
-					AvailableIPs: []system.IPAddress{
-						{Addr: "127.0.0.1", Family: system.FamilyIPv4},
+				snapshot: network.Snapshot{
+					AvailableIPs: []network.IPAddress{
+						{Addr: "127.0.0.1", Family: network.FamilyIPv4},
 					},
 				},
 			},
@@ -268,9 +269,9 @@ func TestServerScanNonListeningTunnelRuntimeIssuesRecordsEffectiveIPFailureForEn
 		Options{
 			Repository: repo,
 			Network: staticSnapshotReader{
-				snapshot: system.Snapshot{
-					AvailableIPs: []system.IPAddress{
-						{Addr: "127.0.0.1", Family: system.FamilyIPv4},
+				snapshot: network.Snapshot{
+					AvailableIPs: []network.IPAddress{
+						{Addr: "127.0.0.1", Family: network.FamilyIPv4},
 					},
 				},
 			},
@@ -342,9 +343,9 @@ func TestServerScanNonListeningTunnelRuntimeIssuesScansActivePartialGroupAndReco
 		Options{
 			Repository: repo,
 			Network: staticSnapshotReader{
-				snapshot: system.Snapshot{
-					AvailableIPs: []system.IPAddress{
-						{Addr: "127.0.0.1", Family: system.FamilyIPv4},
+				snapshot: network.Snapshot{
+					AvailableIPs: []network.IPAddress{
+						{Addr: "127.0.0.1", Family: network.FamilyIPv4},
 					},
 				},
 			},
@@ -504,8 +505,8 @@ func TestServerScanBacksOffRepeatedTunnelRecoveryAttempts(t *testing.T) {
 	server := NewServer(
 		Options{
 			Repository: repo,
-			Network: staticSnapshotReader{snapshot: system.Snapshot{
-				AvailableIPs: []system.IPAddress{{Addr: "127.0.0.1", Family: system.FamilyIPv4}},
+			Network: staticSnapshotReader{snapshot: network.Snapshot{
+				AvailableIPs: []network.IPAddress{{Addr: "127.0.0.1", Family: network.FamilyIPv4}},
 			}},
 			ListenerFactory: factory,
 			Timeouts:        testTimeouts(withRuntimeScanPoll(time.Hour)),

@@ -5,11 +5,11 @@ import (
 	"fmt"
 	"time"
 
-	"github.com/zightch/frp/frps/internal/system"
+	"github.com/zightch/frp/frps/internal/system/network"
 )
 
 func (a *App) initLocalNetwork(ctx context.Context) error {
-	service := system.NewNetworkSnapshotService(system.Options{
+	service := network.NewNetworkSnapshotService(network.Options{
 		PollInterval: func() time.Duration {
 			return a.timeoutValues().NetworkSnapshotPoll
 		},

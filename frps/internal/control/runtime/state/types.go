@@ -56,6 +56,43 @@ type RuntimeState struct {
 	UDP        UDPState
 }
 
+// groupMeta 保存会话所属分组的身份与元数据。
+//
+// 配置快照（Version / GeneratedAtMs / Tunnels）不属于身份，统一由 Control
+// 持有；需要完整 GroupRuntime 时通过 currentGroupLocked / pendingGroupLocked
+// / desiredGroupLocked 按需派生，避免镜像字段与 Control 各自保存一份快照。
+type groupMeta struct {
+	ID               int64
+	Name             string
+	Enabled          bool
+	EffectiveIP      string
+	ClientSecretHash [32]byte
+}
+
+func groupMetaFromRuntime(group GroupRuntime) groupMeta {
+	return groupMeta{
+		ID:               group.ID,
+		Name:             group.Name,
+		Enabled:          group.Enabled,
+		EffectiveIP:      group.EffectiveIP,
+		ClientSecretHash: group.ClientSecretHash,
+	}
+}
+
+func (m groupMeta) runtime() GroupRuntime {
+	return GroupRuntime{
+		ID:               m.ID,
+		Name:             m.Name,
+		Enabled:          m.Enabled,
+		EffectiveIP:      m.EffectiveIP,
+		ClientSecretHash: m.ClientSecretHash,
+	}
+}
+
+func (m *groupMeta) update(group GroupRuntime) {
+	*m = groupMetaFromRuntime(group)
+}
+
 type ConcreteSessionState struct {
 	ID                  uint64
 	ConnectedAtMs       uint64
@@ -63,12 +100,9 @@ type ConcreteSessionState struct {
 	NextStreamID        atomic.Uint32
 	ReadTimeout         time.Duration
 
-	ControlMu    sync.Mutex
-	Control      controlsession.SessionState
-	DesiredGroup GroupRuntime
-	Group        GroupRuntime
-	Pending      GroupRuntime
-	Recovery     observe.RecoveryMode
+	ControlMu sync.Mutex
+	Control   controlsession.SessionState
+	identity  groupMeta
 
 	WriteMu     sync.Mutex
 	RuntimeMu   sync.Mutex
@@ -168,26 +202,6 @@ type UDPSession struct {
 	BytesToBackend   atomic.Int64
 	BytesToClient    atomic.Int64
 	Captures         tap.Holder
-}
-
-func mergeObservedGroupRuntime(current GroupRuntime, desired GroupRuntime, snapshot ConfigSnapshot, effectiveIP string) GroupRuntime {
-	group := current
-	if desired.ID != 0 {
-		group = desired
-	}
-	if group.ID == 0 {
-		group = current
-	}
-	group.Snapshot = snapshot
-	if effectiveIP != "" {
-		group.EffectiveIP = effectiveIP
-	}
-	return group
-}
-
-func shouldMirrorObservedGroup(current GroupRuntime, next GroupRuntime) bool {
-	return current.EffectiveIP == next.EffectiveIP &&
-		controldomainruntime.SamePushedConfigSnapshot(current.Snapshot, next.Snapshot)
 }
 
 func projectSessionBindings(snapshot controlsession.DesiredRuntimeSnapshot, activeTunnelIDs map[uint32]struct{}) map[controlsession.BindingKey]controlsession.BindingState {
@@ -480,46 +494,68 @@ func (s *ConcreteSessionState) ControlState() controlsession.SessionState {
 	return controlsession.Clone(s.Control)
 }
 
+// applyRuntimeSnapshotToGroup 把 Control 中的配置快照投影到组身份上。
+// EffectiveIP 为空时保留组身份自带的地址，与旧的镜像合并规则一致。
+func applyRuntimeSnapshotToGroup(group *GroupRuntime, snapshot controlsession.DesiredRuntimeSnapshot) {
+	group.Snapshot = controldomainruntime.ConfigSnapshotFromDesired(snapshot)
+	if snapshot.EffectiveIP != "" {
+		group.EffectiveIP = snapshot.EffectiveIP
+	}
+}
+
+// currentGroupLocked 返回当前生效配置对应的组视图：Applied 优先，其次 Desired。
+// Control 没有配置时返回纯身份 + 空快照。调用方必须持有 ControlMu。
+func (s *ConcreteSessionState) currentGroupLocked() GroupRuntime {
+	group := s.identity.runtime()
+	if s.Control.Applied != nil {
+		applyRuntimeSnapshotToGroup(&group, s.Control.Applied.Snapshot)
+	} else if s.Control.Desired != nil {
+		applyRuntimeSnapshotToGroup(&group, *s.Control.Desired)
+	}
+	return group
+}
+
+// pendingGroupLocked 返回待确认配置对应的组视图；没有 pending 时返回零值。
+func (s *ConcreteSessionState) pendingGroupLocked() GroupRuntime {
+	if s.Control.Pending == nil {
+		return GroupRuntime{}
+	}
+	group := s.identity.runtime()
+	applyRuntimeSnapshotToGroup(&group, s.Control.Pending.Snapshot)
+	return group
+}
+
+// desiredGroupLocked 返回最近一次下发的期望配置视图。
+func (s *ConcreteSessionState) desiredGroupLocked() GroupRuntime {
+	group := s.identity.runtime()
+	if s.Control.Desired != nil {
+		applyRuntimeSnapshotToGroup(&group, *s.Control.Desired)
+	} else if s.Control.Applied != nil {
+		applyRuntimeSnapshotToGroup(&group, s.Control.Applied.Snapshot)
+	}
+	return group
+}
+
+// recoveryModeLocked 按 pending 优先、否则 applied 的规则派生恢复模式。
+func (s *ConcreteSessionState) recoveryModeLocked() observe.RecoveryMode {
+	if s.Control.Pending != nil {
+		return controldomainruntime.PendingRecoveryModeForSnapshot(
+			controldomainruntime.ConfigSnapshotFromDesired(s.Control.Pending.Snapshot),
+		)
+	}
+	return controldomainruntime.AppliedRecoveryModeForSnapshot(s.currentGroupLocked().Snapshot)
+}
+
 func (s *ConcreteSessionState) syncControlStateLocked(state controlsession.SessionState) {
+	if state.Desired == nil && state.Applied == nil && state.Pending == nil {
+		// 调用方没有提供任何配置快照。镜像字段删除后，ProjectedSessionState
+		// 等路径依赖 Control 中保留的配置做兜底，因此这里只继承配置，其余
+		// 控制面字段仍按传入状态重置。
+		state.Desired = s.Control.Desired
+		state.Applied = s.Control.Applied
+		state.Pending = s.Control.Pending
+	}
 	s.Control = controlsession.Clone(state)
-
-	desiredGroup := s.DesiredGroup
-	currentGroup := s.Group
-	if currentGroup.ID == 0 && desiredGroup.ID != 0 {
-		currentGroup = desiredGroup
-	}
-	if state.Applied != nil {
-		s.Group = mergeObservedGroupRuntime(
-			currentGroup,
-			desiredGroup,
-			controldomainruntime.ConfigSnapshotFromDesired(state.Applied.Snapshot),
-			state.Applied.Snapshot.EffectiveIP,
-		)
-	} else if state.Desired != nil {
-		s.Group = mergeObservedGroupRuntime(
-			currentGroup,
-			desiredGroup,
-			controldomainruntime.ConfigSnapshotFromDesired(*state.Desired),
-			state.Desired.EffectiveIP,
-		)
-	}
-	if s.Group.ID == 0 {
-		s.Group = currentGroup
-	}
-
-	if state.Pending != nil {
-		s.Pending = mergeObservedGroupRuntime(
-			s.Group,
-			desiredGroup,
-			controldomainruntime.ConfigSnapshotFromDesired(state.Pending.Snapshot),
-			state.Pending.Snapshot.EffectiveIP,
-		)
-		s.Recovery = controldomainruntime.PendingRecoveryModeForSnapshot(s.Pending.Snapshot)
-		return
-	}
-
-	s.Pending = GroupRuntime{}
-	s.Recovery = controldomainruntime.AppliedRecoveryModeForSnapshot(s.Group.Snapshot)
 }
 
 func (s *ConcreteSessionState) SyncControlState(state controlsession.SessionState) {
@@ -544,7 +580,7 @@ func (s *ConcreteSessionState) DesiredGroupRuntime() GroupRuntime {
 	}
 	s.ControlMu.Lock()
 	defer s.ControlMu.Unlock()
-	return s.DesiredGroup
+	return s.desiredGroupLocked()
 }
 
 func (s *ConcreteSessionState) PrepareDesiredGroupUpdate(group GroupRuntime) controlsession.DesiredRuntimeUpdated {
@@ -558,46 +594,33 @@ func (s *ConcreteSessionState) PrepareDesiredGroupUpdate(group GroupRuntime) con
 }
 
 func (s *ConcreteSessionState) prepareDesiredGroupUpdateLocked(group GroupRuntime) controlsession.DesiredRuntimeUpdated {
-	s.DesiredGroup = group
-	if shouldMirrorObservedGroup(s.Group, group) {
-		s.Group = group
-		if s.Control.Pending == nil {
-			s.Recovery = controldomainruntime.AppliedRecoveryModeForSnapshot(s.Group.Snapshot)
-		}
-	}
-	if s.Control.Pending != nil && controldomainruntime.SamePushedConfigSnapshot(
-		controldomainruntime.ConfigSnapshotFromDesired(s.Control.Pending.Snapshot),
-		group.Snapshot,
-	) {
-		s.Pending = group
-		s.Recovery = controldomainruntime.PendingRecoveryModeForSnapshot(s.Pending.Snapshot)
-	}
-
+	// 只更新分组的身份与元数据；配置快照仍由随后的 DesiredRuntimeUpdated
+	// 事件写入 Control，避免在 Control 之外再保存一份快照。
+	s.identity.update(group)
 	return controlsession.DesiredRuntimeUpdated{
 		Snapshot: controldomainruntime.DesiredRuntimeFromGroup(group),
 	}
 }
 
 func (s *ConcreteSessionState) PreviewAcceptedConfig(requestID uint32, version uint64) (ConfigApplyResult, error) {
-	state := s.ControlState()
-	if state.Pending == nil || requestID != state.Pending.RequestID {
+	if s == nil {
 		return ConfigApplyResult{}, ErrUnexpectedConfigAck
 	}
-	if version != state.Pending.Snapshot.Version {
+
+	s.ControlMu.Lock()
+	defer s.ControlMu.Unlock()
+	if s.Control.Pending == nil || requestID != s.Control.Pending.RequestID {
+		return ConfigApplyResult{}, ErrUnexpectedConfigAck
+	}
+	if version != s.Control.Pending.Snapshot.Version {
 		return ConfigApplyResult{}, ErrConfigVersionMismatch
 	}
 
-	configState, _ := s.ObserveState()
-	group := configState.PendingGroup
-	if group.ID == 0 {
-		group = configState.Group
-		group.Snapshot = controldomainruntime.ConfigSnapshotFromDesired(state.Pending.Snapshot)
-		group.EffectiveIP = state.Pending.Snapshot.EffectiveIP
-	}
+	group := s.pendingGroupLocked()
 	return ConfigApplyResult{
 		Group:        group,
 		Snapshot:     group.Snapshot,
-		RecoveryMode: configState.RecoveryMode,
+		RecoveryMode: s.recoveryModeLocked(),
 	}, nil
 }
 
@@ -644,9 +667,9 @@ func (s *ConcreteSessionState) ResetRuntimeGenerationIfIdle() {
 
 func (s *ConcreteSessionState) AttachTunnelListeners(configVersion uint64, tunnelID uint32, tcpListeners []net.Listener, udpListeners []controlbind.UDPListener) (bool, bool) {
 	s.ControlMu.Lock()
-	desiredVersion := s.DesiredGroup.Snapshot.Version
+	desiredVersion := s.desiredGroupLocked().Snapshot.Version
 	if desiredVersion == 0 {
-		desiredVersion = s.Group.Snapshot.Version
+		desiredVersion = s.currentGroupLocked().Snapshot.Version
 	}
 	s.ControlMu.Unlock()
 
@@ -852,9 +875,9 @@ func (s *ConcreteSessionState) ObserveState() (ObservedConfigState, ObservedStat
 	s.ControlMu.Lock()
 	configState := ObservedConfigState{
 		State:        controlsession.Clone(s.Control),
-		Group:        s.Group,
-		PendingGroup: s.Pending,
-		RecoveryMode: s.Recovery,
+		Group:        s.currentGroupLocked(),
+		PendingGroup: s.pendingGroupLocked(),
+		RecoveryMode: s.recoveryModeLocked(),
 	}
 	s.ControlMu.Unlock()
 
@@ -875,24 +898,24 @@ func (s *ConcreteSessionState) ObserveState() (ObservedConfigState, ObservedStat
 	return configState, runtimeState
 }
 
-func (s ObservedConfigState) RuntimeObservedConfig() RuntimeObservedConfig {
+func (o ObservedConfigState) RuntimeObservedConfig() RuntimeObservedConfig {
 	config := RuntimeObservedConfig{
-		EffectiveIP: s.Group.EffectiveIP,
-		Snapshot:    s.Group.Snapshot,
+		EffectiveIP: o.Group.EffectiveIP,
+		Snapshot:    o.Group.Snapshot,
 	}
 
-	if s.State.Applied != nil {
-		config.LastAckedConfigVersion = s.State.Applied.Snapshot.Version
+	if o.State.Applied != nil {
+		config.LastAckedConfigVersion = o.State.Applied.Snapshot.Version
 	}
 
-	if s.State.Pending != nil {
-		pending := s.PendingGroup
+	if o.State.Pending != nil {
+		pending := o.PendingGroup
 		if pending.ID == 0 {
-			pending.Snapshot = controldomainruntime.ConfigSnapshotFromDesired(s.State.Pending.Snapshot)
-			pending.EffectiveIP = s.State.Pending.Snapshot.EffectiveIP
+			pending.Snapshot = controldomainruntime.ConfigSnapshotFromDesired(o.State.Pending.Snapshot)
+			pending.EffectiveIP = o.State.Pending.Snapshot.EffectiveIP
 		}
 		config.Pending = &RuntimePendingConfig{
-			RequestID:   s.State.Pending.RequestID,
+			RequestID:   o.State.Pending.RequestID,
 			Snapshot:    pending.Snapshot,
 			EffectiveIP: pending.EffectiveIP,
 		}
@@ -980,38 +1003,39 @@ func (s *ConcreteSessionState) CanStartTunnelRuntime() bool {
 func (s *ConcreteSessionState) CurrentGroupID() int64 {
 	s.ControlMu.Lock()
 	defer s.ControlMu.Unlock()
-	return s.Group.ID
+	return s.currentGroupLocked().ID
 }
 
 func (s *ConcreteSessionState) CurrentGroup() GroupRuntime {
 	s.ControlMu.Lock()
 	defer s.ControlMu.Unlock()
-	return s.Group
+	return s.currentGroupLocked()
 }
 
 func (s *ConcreteSessionState) CurrentGroupAndSnapshot() (GroupRuntime, ConfigSnapshot) {
 	s.ControlMu.Lock()
 	defer s.ControlMu.Unlock()
-	return s.Group, s.Group.Snapshot
+	group := s.currentGroupLocked()
+	return group, group.Snapshot
 }
 
 func (s *ConcreteSessionState) CurrentSnapshot() ConfigSnapshot {
 	s.ControlMu.Lock()
 	defer s.ControlMu.Unlock()
-	return s.Group.Snapshot
+	return s.currentGroupLocked().Snapshot
 }
 
 func (s *ConcreteSessionState) RecoveryModeValue() observe.RecoveryMode {
 	s.ControlMu.Lock()
 	defer s.ControlMu.Unlock()
-	return s.Recovery
+	return s.recoveryModeLocked()
 }
 
 func (s *ConcreteSessionState) ConfigAckState() (uint32, uint64) {
 	s.ControlMu.Lock()
 	defer s.ControlMu.Unlock()
 	if s.Control.Pending == nil {
-		return 0, s.Group.Snapshot.Version
+		return 0, s.currentGroupLocked().Snapshot.Version
 	}
 	return s.Control.Pending.RequestID, s.Control.Pending.Snapshot.Version
 }
@@ -1031,31 +1055,13 @@ func (s *ConcreteSessionState) HasPendingConfig() bool {
 	return s.Control.Pending != nil
 }
 
-func (s *ConcreteSessionState) RefreshPendingConfig(group GroupRuntime, snapshot ConfigSnapshot) bool {
-	s.ControlMu.Lock()
-	defer s.ControlMu.Unlock()
-	if s.Control.Pending == nil {
-		return false
-	}
-	if !controldomainruntime.SamePushedConfigSnapshot(controldomainruntime.ConfigSnapshotFromDesired(s.Control.Pending.Snapshot), snapshot) {
-		return false
-	}
-	group.Snapshot = snapshot
-	s.DesiredGroup = group
-	s.Pending = group
-	return true
-}
-
 func NewConcreteSessionState(id uint64, group GroupRuntime, snapshot ConfigSnapshot, readTimeout time.Duration) *ConcreteSessionState {
 	session := &ConcreteSessionState{
 		ID:            id,
 		ConnectedAtMs: uint64(time.Now().UTC().UnixMilli()),
 		ReadTimeout:   readTimeout,
-		DesiredGroup:  group,
-		Group:         group,
+		identity:      groupMetaFromRuntime(group),
 	}
-	session.DesiredGroup.Snapshot = snapshot
-	session.Group.Snapshot = snapshot
 	session.Control = controlsession.NewState(group.ID, id)
 	desiredGroup := group
 	desiredGroup.Snapshot = snapshot

@@ -1,6 +1,6 @@
 //go:build linux
 
-package system
+package network
 
 func newPlatformCollector() collector {
 	return netInterfaceCollector{platform: "linux"}

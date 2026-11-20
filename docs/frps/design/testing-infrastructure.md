@@ -231,7 +231,7 @@ const (
 
 网络快照相关测试统一按“采集、发布、消费走同一套 fake snapshot seam”设计，避免 `Start()/poll()` 一套数据源、`resolveGroupEffectiveIP()` 又从另一套状态猜当前本机地址：
 
-- `frps/internal/system/network_snapshot.go` 把 `collector.Collect()`、轮询驱动、`storeSnapshot()` 发布边界统一到可注入 seam；测试既能决定“这一轮采集返回什么”，也能决定“采集结果何时对外可见”。
+- `frps/internal/system/network/network_snapshot.go` 把 `collector.Collect()`、轮询驱动、`storeSnapshot()` 发布边界统一到可注入 seam；测试既能决定“这一轮采集返回什么”，也能决定“采集结果何时对外可见”。
 - `frps/internal/control/wiring/runtime_start_adapter.go` 的 `resolveGroupEffectiveIP()`、`frps/internal/control/runtime/scan.go` 的 `ScanNonListeningTunnelRuntimeIssues()`、`frps/internal/control/runtime/retry.go` 的 `TunnelRetryTracker`、`frps/internal/control/wiring/refresh.go` 的 `runtimeRefreshSnapshot()` / `RefreshGroup()` 都必须继续只消费同一个 `SnapshotReader.Current()` 视图，不能为了测试再额外偷读别的 fake 状态。
 - 第一版目标不是模拟整个 OS 网卡栈，而是稳定控制“当前 `frps` 认为哪些 IP 属于本机、这一认知何时切换、切换前后有没有错误或抖动”。
 
@@ -499,7 +499,7 @@ type ObservedState struct {
   - 统一当前扫描目标、扫描结论、恢复模式切换结果。
 - `frps/internal/control/wiring/refresh.go`
   - 统一空配置保活、恢复补推完整快照、仅补 listener 三种模式切换。
-- `frps/internal/system/network_snapshot.go`
+- `frps/internal/system/network/network_snapshot.go`
   - 统一当前已发布 snapshot 的版本/轮次、最近一次成功/失败采集。
 - `frpc/internal/client/client.go`
   - 统一重连尝试序号、当前连接身份、最近一次 `config.push` 应用结果。
@@ -716,7 +716,7 @@ type ScenarioStep struct {
 场景编排器与现有基建衔接：
 
 - `frps/internal/testhooks`
-- `frps/internal/system` 的 fake snapshot seam
+- `frps/internal/system/network` 的 fake snapshot seam
 - `frps/internal/control` 的 fake listener / fake transport seam
 - `frpc/internal/client` 的 session harness 接口
 
