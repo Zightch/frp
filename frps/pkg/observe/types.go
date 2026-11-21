@@ -120,31 +120,6 @@ type ServerObservedState struct {
 	Connections         []ConnectionObservedState
 }
 
-type ReloadSummaryObservedState struct {
-	AddedTunnels      int
-	RemovedTunnels    int
-	ReplacedTunnels   int
-	UnchangedTunnels  int
-	ClosedStreams     int
-	ClosedUDPSessions int
-}
-
-type ClientObservedState struct {
-	Attempt                uint64
-	ConnID                 string
-	SessionID              uint64
-	GroupID                int64
-	Replaced               bool
-	SnapshotVersion        uint64
-	SnapshotGeneratedAtMs  uint64
-	SnapshotTunnelCount    int
-	LastAckedConfigVersion uint64
-	ActiveStreams          uint32
-	ActiveUDPSessions      uint32
-	RecoveryMode           RecoveryMode
-	LastReload             ReloadSummaryObservedState
-}
-
 type SnapshotObservedState struct {
 	Started              bool
 	Version              uint64
@@ -242,7 +217,6 @@ type TransportObservedState struct {
 type ObservedState struct {
 	App       AppObservedState
 	Server    ServerObservedState
-	Client    ClientObservedState
 	Snapshot  *SnapshotObservedState
 	Listeners *ListenerWorldObservedState
 	Transport *TransportObservedState

@@ -413,15 +413,14 @@ type FrameEvent struct {
 type ObservedState struct {
     App       AppObservedState
     Server    ServerObservedState
-    Client    ClientObservedState
     Snapshot  *SnapshotObservedState
     Listeners *ListenerObservedState
     Transport *TransportObservedState
 }
 ```
 
-- 单端单测可以只实现 `ServerObservedState` 或 `ClientObservedState` 子集。
-- 双端或双进程 harness 再把服务端、客户端、listener fake、snapshot fake、transport fake 的观测结果聚合成一份总快照。
+- 当前只有 `frps` 实现 `ObservedState`；客户端观测尚未接入，不保留空的客户端结构。
+- 双端或双进程 harness 再把服务端、listener fake、snapshot fake、transport fake 的观测结果聚合成一份总快照。
 - `Observe()` / `Snapshot()` 这类入口只做“锁内复制 + 结构化导出”，不承担等待收敛、推进时间或释放 barrier；等待仍由 hook / manual scheduler / harness 控制。
 
 当前已有零散可观测口子，但还不够统一，后续要统一为同一套测试态快照：
