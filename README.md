@@ -89,6 +89,8 @@ WebUI 是这个项目面向管理员的主要入口。
 make init
 make
 make package
+make all
+make all package
 ```
 
 可选变量：
@@ -100,8 +102,10 @@ make package
 
 默认规则：
 
-- `make` / `make all` 只构建，产物输出到 `build/frp-<PLATFORM>-<ARCH>/`
-- `make package` 额外生成归档，Windows 为 `.zip`，其他平台为 `.tar.gz`
+- `make` / `make build` 只构建当前平台，产物输出到 `build/frp-<PLATFORM>-<ARCH>/`
+- `make all` 构建全部 5 个支持组合（`windows/amd64`、`linux/amd64`、`linux/arm64`、`linux/arm_hf`、`linux/arm`），只构建、不生成归档；WebUI 只构建一次，再复制到各目标目录
+- `make all package` 构建并打包全部支持组合，每个目标生成对应归档
+- `make package` 额外生成当前平台归档，Windows 为 `.zip`，其他平台为 `.tar.gz`
 - 归档由 `scripts/package/main.go` 生成，不依赖构建主机的 `zip`、`tar`、`xcopy` 或 `Compress-Archive`
 - 归档内只有 `frps`、`frpc` 是 `755`，目录 `755`，其他文件 `644`；Windows 解压工具通常忽略权限位
 - `PLATFORM` 不传时取 `go env GOHOSTOS`

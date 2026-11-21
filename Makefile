@@ -2,7 +2,10 @@
 #
 # 用法：
 #   make                                构建当前平台的产物
-#   make package                        构建并生成归档
+#   make build                          同 make，只构建当前平台
+#   make package                        构建并生成当前平台归档
+#   make all                            构建全部支持平台（不生成归档）
+#   make all package                    构建并打包全部支持平台
 #   make PLATFORM=linux ARCH=arm_hf package
 #   make init                           go mod tidy + npm install
 #   make print-target                   打印解析后的变量
@@ -19,7 +22,7 @@
 # Windows 上 make 统一用 cmd.exe 执行命令，Linux / WSL 用 /bin/sh；
 # 归档和目录复制交给 scripts/package/main.go，不依赖 zip / tar / xcopy。
 
-.DEFAULT_GOAL := all
+.DEFAULT_GOAL := build
 .NOTPARALLEL:
 
 GO ?= go
@@ -48,6 +51,8 @@ PLATFORM ?= $(HOST_OS)
 ARCH ?= $(DEFAULT_ARCH)
 
 SUPPORTED_TARGETS := windows/amd64 linux/amd64 linux/arm64 linux/arm_hf linux/arm
+ALL_BUILD_STEPS := $(addprefix build-,$(subst /,-,$(SUPPORTED_TARGETS)))
+ALL_PACKAGE_STEPS := $(addprefix package-,$(subst /,-,$(SUPPORTED_TARGETS)))
 TARGET := $(PLATFORM)/$(ARCH)
 ifeq ($(filter $(TARGET),$(SUPPORTED_TARGETS)),)
 $(error 不支持的平台组合 '$(TARGET)'，可选：$(SUPPORTED_TARGETS))
@@ -106,13 +111,33 @@ GO_ENV := GOOS=$(GOOS) GOARCH=$(GOARCH) GOARM=$(GOARM) CGO_ENABLED=0
 endif
 
 .PHONY: all build package create-archive init init-frps init-frpc init-webui \
-        prepare build-frps build-frpc build-webui build-config clean distclean print-target
+        prepare build-frps build-frpc build-webui build-config webui-dist \
+        clean distclean print-target $(ALL_BUILD_STEPS) $(ALL_PACKAGE_STEPS)
 
+define TARGET_STEP_RULES
+build-$(subst /,-,$(1)):
+	+@$(MAKE) --no-print-directory PLATFORM=$(word 1,$(subst /, ,$(1))) ARCH=$(word 2,$(subst /, ,$(1))) SKIP_WEBUI=1 build
+
+package-$(subst /,-,$(1)):
+	+@$(MAKE) --no-print-directory PLATFORM=$(word 1,$(subst /, ,$(1))) ARCH=$(word 2,$(subst /, ,$(1))) SKIP_WEBUI=1 package
+endef
+$(foreach target,$(SUPPORTED_TARGETS),$(eval $(call TARGET_STEP_RULES,$(target))))
+
+# WebUI 与平台无关：全平台构建时在父 make 里统一生成一次，子 make 只负责复制。
+$(ALL_BUILD_STEPS) $(ALL_PACKAGE_STEPS): webui-dist
+
+ifeq ($(filter all,$(MAKECMDGOALS)),all)
+all: $(ALL_BUILD_STEPS)
+ifneq ($(filter package,$(MAKECMDGOALS)),)
+all: $(ALL_PACKAGE_STEPS)
+endif
+package: $(ALL_PACKAGE_STEPS)
+else
 all: build
+package: build create-archive
+endif
 
 build: prepare build-frps build-frpc build-webui build-config
-
-package: all create-archive
 
 prepare:
 	@echo Preparing $(OUT_DIR)
@@ -145,10 +170,17 @@ build-frpc:
 	@echo Building frpc for $(TARGET)
 	@$(CD) frpc && $(GO_ENV) $(GO) build -trimpath -ldflags "$(GO_LDFLAGS)" -o ../$(FRPC_BIN) ./cmd/frpc
 
-build-webui: $(PACKAGE_TOOL)
+webui-dist:
 	@echo Building webui
 	@$(CD) $(WEBUI_SRC) && $(NPM_CI_IF_MISSING)
 	@$(CD) $(WEBUI_SRC) && $(NPM_BIN) run build
+
+ifeq ($(SKIP_WEBUI),1)
+build-webui: $(PACKAGE_TOOL)
+else
+build-webui: webui-dist $(PACKAGE_TOOL)
+endif
+	@echo Copying webui
 	@"$(PACKAGE_TOOL)" -mode copy -src frps/webui/dist -dst "$(WEBUI_DIR)"
 
 build-config:
