@@ -183,8 +183,9 @@ func ScanNonListeningTunnelRuntimeIssues(op RuntimeScannerDeps, ctx context.Cont
 
 		if _, err := op.ResolveGroupEffectiveIP(group); err != nil {
 			reason := BuildGroupEffectiveIPRuntimeReason(group, err)
+			kind := IssueKindForError(err)
 			for _, tunnel := range targetTunnels {
-				op.RecordTunnelRuntimeIssueForConfig(tunnel.TunnelID, group.Snapshot.Version, reason)
+				op.RecordTunnelRuntimeIssueForConfig(tunnel.TunnelID, group.Snapshot.Version, reason, kind)
 			}
 			op.RetryTracker().Forget(targetTunnels)
 			continue

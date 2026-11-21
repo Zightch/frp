@@ -171,7 +171,7 @@ func (s RuntimeSnapshotIndex) SelectNonListeningEnabledTunnels(group GroupRuntim
 }
 
 // SelectTunnels returns tunnel targets for the given groups.
-func (s RuntimeSnapshotIndex) SelectTunnels(groups []GroupRuntime, runtimeIssues map[int64]string, statusFn func(protocol.TunnelEntry, string) (string, string), kindFn func(string) string) []RuntimeTunnelTarget {
+func (s RuntimeSnapshotIndex) SelectTunnels(groups []GroupRuntime, runtimeIssues map[int64]RuntimeIssue, statusFn func(protocol.TunnelEntry, string) (string, string), kindFn func(RuntimeIssue) string) []RuntimeTunnelTarget {
 	targets := make([]RuntimeTunnelTarget, 0)
 	for _, group := range groups {
 		session, hasSession := s.Session(group.ID)
@@ -184,13 +184,14 @@ func (s RuntimeSnapshotIndex) SelectTunnels(groups []GroupRuntime, runtimeIssues
 				targetID.SessionID = session.ID.SessionID
 			}
 
-			runtimeReason := strings.TrimSpace(runtimeIssues[int64(tunnel.TunnelID)])
+			issue := runtimeIssues[int64(tunnel.TunnelID)]
+			runtimeReason := strings.TrimSpace(issue.Reason)
 
 			target := RuntimeTunnelTarget{
 				ID:           targetID,
 				Tunnel:       tunnel,
 				RuntimeIssue: runtimeReason,
-				RuntimeKind:  kindFn(runtimeReason),
+				RuntimeKind:  kindFn(issue),
 			}
 			target.FinalStatus, target.FinalReason = statusFn(tunnel, runtimeReason)
 

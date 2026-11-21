@@ -13,7 +13,7 @@ def parse_args() -> argparse.Namespace:
     parser = argparse.ArgumentParser(
         description=(
             "Probe Linux local interfaces/IPs using the same ordering and de-dup semantics "
-            "as frps internal/system/network_collect.go."
+            "as frps internal/system/network/network_collect.go."
         ),
     )
     parser.add_argument(

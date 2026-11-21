@@ -274,9 +274,3 @@ func (c *Client) frameContext(conn net.Conn, state *sessionState) transport.Fram
 	}
 	return frameContext
 }
-
-func (c *Client) currentState() *sessionState {
-	c.stateMu.RLock()
-	defer c.stateMu.RUnlock()
-	return c.state
-}

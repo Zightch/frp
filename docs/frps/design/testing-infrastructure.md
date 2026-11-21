@@ -446,7 +446,7 @@ type ObservedState struct {
   - 每个 tunnel 当前缺失了哪些监听端口；不能只暴露“是否有 listener”这种粗粒度结论，否则无法精确覆盖“部分端口恢复”。
   - 空配置保活态必须显式可见，不能靠“当前 `Snapshot.Tunnels == 0` 且 session 还活着”由测试自行猜；因为“天然没有 tunnel”与“因 `effective_ip` 失效被 shrink 成空配置”不是同一业务语义。
 - runtime issue 与状态优先级：
-  - 原始 runtime issue 必须结构化暴露，至少包括 `tunnelID`、`reason`，以及可选的 `kind`，例如 `effective_ip_invalid`、`effective_ip_not_local`、`runtime_bind_conflict`、`runtime_bind_error`。
+  - 原始 runtime issue 必须结构化暴露，至少包括 `tunnelID`、`reason`、`kind`。`kind` 已实现，取值为 `effective_ip_invalid`、`effective_ip_not_local`、`runtime_bind_conflict`、`runtime_bind_error`；`IssueStore` 保存 `{reason, kind}`，管理面展示只用 `reason`，`RuntimeIssueKind` 判定只用 `kind`，不再从中文文案反推。
   - 最终派生状态也必须直接暴露，至少包含 `finalStatus / finalReason`，便于直接断言 runtime `异常` 与恢复结果，而不是测试重新抄一遍管理 API 派生逻辑。
 - snapshot 与恢复语义：
   - 每个 active session 当前已生效 snapshot、pending snapshot、最后 ack 版本。
@@ -491,7 +491,7 @@ type ObservedState struct {
   - 暴露 `sessions`、`groupSlots` 和 session agent 状态。
 - `frps/internal/control/runtime/issues.go` 与 `frps/internal/control/wiring/runtime_issues.go`
   - 暴露 `tunnelRuntimeIssues`。
-- `frps/internal/control/runtime/state/types.go`
+- `frps/internal/control/runtime/state/{types,observe,stream,runtime,config,accessors}.go`
   - 暴露 `Snapshot`、`LastAckedConfigVersion`、`pendingConfigRequestID`、`pendingSnapshot`、listener/runtime 冻结态。
 - `frps/internal/control/runtime/listener/*`
   - 统一当前 attach 的 listener 集合、按 tunnel 缺失的端口集合、局部恢复结果。

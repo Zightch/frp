@@ -58,6 +58,29 @@ webui:
     - cd frps/webui
     - npm ci
     - npm run build
+  artifacts:
+    paths:
+      - frps/webui/dist
+    expire_in: 1 day
+  rules:
+    - if: $CI_PIPELINE_SOURCE == "merge_request_event"
+    - if: $CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH
+
+# 前提：GitLab Runner 能拉取 golang:1.25 镜像并以 root 执行 apt-get；
+# webui job 与 e2e job 的 rules 一致，e2e 通过 needs 下载 webui 的 dist 产物。
+e2e:
+  stage: test
+  image: golang:1.25
+  variables:
+    CGO_ENABLED: "0"
+  needs:
+    - job: webui
+      artifacts: true
+  script:
+    - apt-get update && apt-get install -y python3
+    - python3 test/e2e_tcp_single.py --scenario happy_path --webui-dist frps/webui/dist
+    - python3 test/e2e_tcp_single.py --scenario bad_token --webui-dist frps/webui/dist
+    - python3 test/e2e_tcp_single.py --scenario disabled_group --webui-dist frps/webui/dist
   rules:
     - if: $CI_PIPELINE_SOURCE == "merge_request_event"
     - if: $CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH

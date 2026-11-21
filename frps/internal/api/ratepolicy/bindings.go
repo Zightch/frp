@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"net/http"
 
+	"github.com/zightch/frp/frps/internal/api/httpx"
 	"github.com/zightch/frp/frps/internal/storage"
 )
 
@@ -120,8 +121,26 @@ INSERT INTO rate_policy_bindings (
 	for groupID := range affectedGroupIDs {
 		groupIDs = append(groupIDs, groupID)
 	}
-	s.refreshGroups(groupIDs...)
+	httpx.RefreshGroups(s.refresher, groupIDs...)
 	return items, nil
+}
+
+// HasTunnelBindings 判断隧道是否存在限速策略绑定。
+// 供 groupconfig 在修改隧道类型前校验，读取路径与写入路径统一收口到 ratepolicy。
+func (s *Service) HasTunnelBindings(ctx context.Context, conn storage.Conn, tunnelID int64) (bool, error) {
+	row, err := conn.QueryOneContext(
+		ctx,
+		`SELECT COUNT(1) AS count FROM rate_policy_bindings WHERE tunnel_id = ?`,
+		tunnelID,
+	)
+	if err != nil {
+		return false, fmt.Errorf("count tunnel rate policy bindings: %w", err)
+	}
+	count, err := storage.RowInt64(row, "count")
+	if err != nil {
+		return false, fmt.Errorf("decode tunnel rate policy binding count: %w", err)
+	}
+	return count > 0, nil
 }
 
 // DeleteBindingsByTunnelIDs 在给定事务内删除这些隧道的限速策略绑定。
@@ -225,7 +244,7 @@ WHERE t.id = ?
 	)
 	if err != nil {
 		if errors.Is(err, sql.ErrNoRows) {
-			return bindingTunnel{}, &Error{Status: http.StatusNotFound, Message: "tunnel not found"}
+			return bindingTunnel{}, &httpx.Error{Status: http.StatusNotFound, Message: "tunnel not found"}
 		}
 		return bindingTunnel{}, fmt.Errorf("load tunnel for rate policy binding: %w", err)
 	}
@@ -255,10 +274,10 @@ func ensureBindableTunnel(tunnel bindingTunnel) error {
 	switch tunnel.Protocol {
 	case "tcp", "udp":
 	default:
-		return &Error{Status: http.StatusBadRequest, Message: "tunnel must be single-port tcp or udp to bind a rate policy"}
+		return &httpx.Error{Status: http.StatusBadRequest, Message: "tunnel must be single-port tcp or udp to bind a rate policy"}
 	}
 	if tunnel.RemoteType != "single" || tunnel.RemoteStart != tunnel.RemoteEnd {
-		return &Error{Status: http.StatusBadRequest, Message: "tunnel must be single-port tcp or udp to bind a rate policy"}
+		return &httpx.Error{Status: http.StatusBadRequest, Message: "tunnel must be single-port tcp or udp to bind a rate policy"}
 	}
 	return nil
 }
@@ -292,7 +311,7 @@ func normalizeBindingTunnelIDs(values []int64) ([]int64, error) {
 	normalized := make([]int64, 0, len(values))
 	for _, value := range values {
 		if value <= 0 {
-			return nil, &Error{Status: http.StatusBadRequest, Message: "tunnel_ids must only contain positive ids"}
+			return nil, &httpx.Error{Status: http.StatusBadRequest, Message: "tunnel_ids must only contain positive ids"}
 		}
 		if _, ok := seen[value]; ok {
 			continue

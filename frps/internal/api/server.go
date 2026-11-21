@@ -16,6 +16,7 @@ import (
 	apicertassets "github.com/zightch/frp/frps/internal/api/certassets"
 	apid "github.com/zightch/frp/frps/internal/api/diagnostics"
 	"github.com/zightch/frp/frps/internal/api/groupconfig"
+	"github.com/zightch/frp/frps/internal/api/httpx"
 	apiratepolicy "github.com/zightch/frp/frps/internal/api/ratepolicy"
 	apisettings "github.com/zightch/frp/frps/internal/api/settings"
 	authn "github.com/zightch/frp/frps/internal/auth"
@@ -33,22 +34,14 @@ type Options struct {
 	Timeouts          *timeouts.Provider
 	Store             *storage.SQL
 	Network           network.SnapshotReader
-	RuntimeRefresher  GroupRuntimeRefresher
-	RuntimeStatus     TunnelRuntimeStatusReader
+	RuntimeRefresher  httpx.GroupRuntimeRefresher
+	RuntimeStatus     httpx.TunnelRuntimeStatusReader
 	Auth              *authn.Manager
 	WebUIDistDir      string
 	WebUIPathPrefix   string
 	ControlTLSRuntime ControlTLSRuntime
 	TimeoutSettings   *timeouts.Service
 	Diagnostics       *diagnostics.Service
-}
-
-type GroupRuntimeRefresher interface {
-	RefreshGroup(groupID int64)
-}
-
-type TunnelRuntimeStatusReader interface {
-	TunnelRuntimeIssues() map[int64]string
 }
 
 type ControlTLSRuntime interface {
@@ -138,12 +131,17 @@ func NewServer(options Options, logger *slog.Logger, version string) (*Server, e
 	if ratePolicyService != nil {
 		bindingCleaner = ratePolicyService
 	}
+	var bindingChecker groupconfig.BindingChecker
+	if ratePolicyService != nil {
+		bindingChecker = ratePolicyService
+	}
 	groupConfigService := groupconfig.NewService(groupconfig.Options{
 		Store:            options.Store,
 		Network:          options.Network,
 		RuntimeRefresher: options.RuntimeRefresher,
 		RuntimeStatus:    options.RuntimeStatus,
 		BindingCleaner:   bindingCleaner,
+		BindingChecker:   bindingChecker,
 	})
 	groupconfig.NewHandler(groupConfigService, srv.requireManagementSession).RegisterRoutes(apiMux)
 

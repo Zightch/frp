@@ -95,11 +95,11 @@ func (s serverActionBindingStarter) StartBindings(runtime controlsessionexecutor
 	return s.server.ensureTunnelListeners(local.conn, local.logger, local.session)
 }
 
-func (s serverActionBindingStarter) RuntimeIssues() map[int64]string {
+func (s serverActionBindingStarter) RuntimeIssues() map[int64]controlruntime.RuntimeIssue {
 	if s.server == nil {
 		return nil
 	}
-	return s.server.TunnelRuntimeIssues()
+	return s.server.tunnelRuntimeIssueSnapshot()
 }
 
 type serverActionEventDispatcher struct {

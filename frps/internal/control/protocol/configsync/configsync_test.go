@@ -210,9 +210,9 @@ func TestValidateInitialRuntimeRecordsIssuesAndRejectsStartup(t *testing.T) {
 		ResolveEffectiveIP: func(controldomainruntime.GroupRuntime) (string, error) {
 			return "", resolveErr
 		},
-		RecordRuntimeIssue: func(tunnelID uint32, configVersion uint64, reason string) {
-			if configVersion != 12 || reason != "runtime reason" {
-				t.Fatalf("unexpected runtime issue: tunnel=%d version=%d reason=%q", tunnelID, configVersion, reason)
+		RecordRuntimeIssue: func(tunnelID uint32, configVersion uint64, reason string, cause error) {
+			if configVersion != 12 || reason != "runtime reason" || cause != resolveErr {
+				t.Fatalf("unexpected runtime issue: tunnel=%d version=%d reason=%q cause=%v", tunnelID, configVersion, reason, cause)
 			}
 			recorded = append(recorded, tunnelID)
 		},

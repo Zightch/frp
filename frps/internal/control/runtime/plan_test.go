@@ -8,6 +8,8 @@ import (
 	"testing"
 	"time"
 
+	controlbind "github.com/zightch/frp/frps/internal/control/bind"
+	controllistener "github.com/zightch/frp/frps/internal/control/runtime/listener"
 	"github.com/zightch/frp/frps/pkg/protocol"
 )
 
@@ -32,7 +34,7 @@ type attachCall struct {
 	configVersion uint64
 	tunnelID      uint32
 	tcp           []net.Listener
-	udp           []UDPListener
+	udp           []controlbind.UDPListener
 }
 
 type fakeStartTarget struct {
@@ -69,7 +71,7 @@ func (t *fakeStartTarget) Logger() Logger                                     { 
 func (t *fakeStartTarget) Group() GroupRuntime                                { return t.group }
 func (t *fakeStartTarget) Snapshot() ConfigSnapshot                           { return t.snapshot }
 
-func (t *fakeStartTarget) SessionAttachTunnelListeners(configVersion uint64, tunnelID uint32, tcpListeners []net.Listener, udpListeners []UDPListener) (bool, bool) {
+func (t *fakeStartTarget) SessionAttachTunnelListeners(configVersion uint64, tunnelID uint32, tcpListeners []net.Listener, udpListeners []controlbind.UDPListener) (bool, bool) {
 	t.attachCalls = append(t.attachCalls, attachCall{
 		configVersion: configVersion,
 		tunnelID:      tunnelID,
@@ -83,6 +85,7 @@ type issueRecord struct {
 	tunnelID      uint32
 	configVersion uint64
 	reason        string
+	kind          RuntimeIssueKind
 }
 
 type fakeRuntimeApplier struct {
@@ -91,7 +94,7 @@ type fakeRuntimeApplier struct {
 	issues       []issueRecord
 	startCalls   []TunnelListenerOperationContext
 	startErr     map[uint32]error
-	batches      map[uint32]TunnelListenerBatch
+	batches      map[uint32]controllistener.TunnelListenerBatch
 	serveTCP     []TunnelRuntimeServeContext
 	serveUDP     []TunnelRuntimeServeContext
 	shutdowns    int
@@ -103,21 +106,21 @@ type fakeRuntimeApplier struct {
 
 func (a *fakeRuntimeApplier) IsShuttingDown() bool { return a.shuttingDown }
 
-func (a *fakeRuntimeApplier) RecordTunnelRuntimeIssueForConfig(tunnelID uint32, configVersion uint64, reason string) {
+func (a *fakeRuntimeApplier) RecordTunnelRuntimeIssueForConfig(tunnelID uint32, configVersion uint64, reason string, kind RuntimeIssueKind) {
 	a.mu.Lock()
 	defer a.mu.Unlock()
-	a.issues = append(a.issues, issueRecord{tunnelID: tunnelID, configVersion: configVersion, reason: reason})
+	a.issues = append(a.issues, issueRecord{tunnelID: tunnelID, configVersion: configVersion, reason: reason, kind: kind})
 }
 
 func (a *fakeRuntimeApplier) ClearUnknownTunnelRuntimeIssues(map[int64]struct{}) {}
 
-func (a *fakeRuntimeApplier) StartTunnelListeners(opCtx TunnelListenerOperationContext) (TunnelListenerBatch, error) {
+func (a *fakeRuntimeApplier) StartTunnelListeners(opCtx TunnelListenerOperationContext) (controllistener.TunnelListenerBatch, error) {
 	a.mu.Lock()
 	a.startCalls = append(a.startCalls, opCtx)
 	a.mu.Unlock()
 
 	if err := a.startErr[opCtx.Tunnel.TunnelID]; err != nil {
-		return TunnelListenerBatch{}, err
+		return controllistener.TunnelListenerBatch{}, err
 	}
 	return a.batches[opCtx.Tunnel.TunnelID], nil
 }
@@ -154,7 +157,7 @@ func (a *fakeRuntimeApplier) ServeTunnelListener(serve TunnelRuntimeServeContext
 	}
 }
 
-func (a *fakeRuntimeApplier) ServeUDPTunnelListener(serve TunnelRuntimeServeContext, listener UDPListener) {
+func (a *fakeRuntimeApplier) ServeUDPTunnelListener(serve TunnelRuntimeServeContext, listener controlbind.UDPListener) {
 	a.mu.Lock()
 	a.serveUDP = append(a.serveUDP, serve)
 	a.mu.Unlock()
@@ -358,7 +361,7 @@ func TestApplySessionRuntimeStartPlanClearsIssuesWithoutTargets(t *testing.T) {
 	}
 	for _, tunnelID := range []uint32{4, 5} {
 		records := applier.issueRecordsFor(tunnelID)
-		if len(records) != 1 || records[0].reason != "" || records[0].configVersion != 3 {
+		if len(records) != 1 || records[0].reason != "" || records[0].configVersion != 3 || records[0].kind != RuntimeIssueKindNone {
 			t.Fatalf("隧道 %d 的问题清理记录错误: %#v", tunnelID, records)
 		}
 	}
@@ -389,7 +392,7 @@ func TestApplySessionRuntimeStartPlanBindErrorRecordsAllEnabledTunnels(t *testin
 
 	for _, tunnelID := range []uint32{1, 2} {
 		records := applier.issueRecordsFor(tunnelID)
-		if len(records) != 1 || records[0].reason == "" || records[0].configVersion != 4 {
+		if len(records) != 1 || records[0].reason == "" || records[0].configVersion != 4 || records[0].kind != RuntimeIssueKindEffectiveIPNotLocal {
 			t.Fatalf("隧道 %d 应记录生效 IP 问题: %#v", tunnelID, records)
 		}
 	}
@@ -408,12 +411,12 @@ func TestApplySessionRuntimeStartPlanStartsAndServesListeners(t *testing.T) {
 	target.attachClean = true
 	target.attachOK = true
 	applier := &fakeRuntimeApplier{
-		batches: map[uint32]TunnelListenerBatch{
+		batches: map[uint32]controllistener.TunnelListenerBatch{
 			7: {
 				TCPListeners: []net.Listener{tcpListener},
-				TCPRuntimes:  []TCPTunnelListener{{Tunnel: tunnel, RemotePort: 18080, Listener: tcpListener}},
-				UDPListeners: []UDPListener{udpListener},
-				UDPRuntimes:  []UDPTunnelListener{{Tunnel: tunnel, RemotePort: 18080, Listener: udpListener}},
+				TCPRuntimes:  []controllistener.TCPTunnelListener{{Tunnel: tunnel, RemotePort: 18080, Listener: tcpListener}},
+				UDPListeners: []controlbind.UDPListener{udpListener},
+				UDPRuntimes:  []controllistener.UDPTunnelListener{{Tunnel: tunnel, RemotePort: 18080, Listener: udpListener}},
 			},
 		},
 		serveTCPCh:   make(chan TunnelRuntimeServeContext, 1),
@@ -510,7 +513,7 @@ func TestApplySessionRuntimeStartPlanStartErrorContinues(t *testing.T) {
 		t.Fatalf("应继续尝试后续隧道, 启动调用=%d", len(applier.startCalls))
 	}
 	records := applier.issueRecordsFor(1)
-	if len(records) != 1 || records[0].reason != "bind failed" || records[0].configVersion != 3 {
+	if len(records) != 1 || records[0].reason != "bind failed" || records[0].configVersion != 3 || records[0].kind != RuntimeIssueKindBindError {
 		t.Fatalf("失败隧道应记录系统绑定错误: %#v", records)
 	}
 	if len(target.attachCalls) != 1 || target.attachCalls[0].tunnelID != 2 {
@@ -526,10 +529,10 @@ func TestApplySessionRuntimeStartPlanAttachFailureClosesListeners(t *testing.T) 
 	target := newFakeStartTarget(group, ConfigSnapshot{Version: 3, Tunnels: []protocol.TunnelEntry{tunnel}})
 	target.attachOK = false
 	applier := &fakeRuntimeApplier{
-		batches: map[uint32]TunnelListenerBatch{
+		batches: map[uint32]controllistener.TunnelListenerBatch{
 			1: {
 				TCPListeners: []net.Listener{tcpListener},
-				UDPListeners: []UDPListener{udpListener},
+				UDPListeners: []controlbind.UDPListener{udpListener},
 			},
 		},
 		serveTCPCh: make(chan TunnelRuntimeServeContext, 1),

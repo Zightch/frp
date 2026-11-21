@@ -100,6 +100,10 @@ jobs:
         include:
           - scenario: tcp-single
             command: python test/e2e_tcp_single.py --scenario happy_path
+          - scenario: bad-token
+            command: python test/e2e_tcp_single.py --scenario bad_token
+          - scenario: disabled-group
+            command: python test/e2e_tcp_single.py --scenario disabled_group
           - scenario: management-webui
             command: python test/e2e_management_webui.py
     steps:

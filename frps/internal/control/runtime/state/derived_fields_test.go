@@ -9,7 +9,7 @@ import (
 	"github.com/zightch/frp/frps/pkg/protocol"
 )
 
-// 本文件覆盖去镜像后的派生逻辑：ConcreteSessionState 只保存分组身份，
+// 本文件覆盖派生字段逻辑：ConcreteSessionState 只保存分组身份，
 // Group / Pending / Recovery 的全部可观察结果都由 Control 按需派生。
 
 func TestDerivedGroupConstructorInitialization(t *testing.T) {

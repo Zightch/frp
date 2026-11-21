@@ -10,7 +10,7 @@ import (
 	"github.com/zightch/frp/frps/pkg/protocol"
 )
 
-// TestSyncControlStateProjectsControl 钉住 SyncControlState 在
+// TestSyncControlStateProjectsControl 覆盖 SyncControlState 在
 // Desired/Applied/Pending 各种组合下对外投影出的可观察结果。
 func TestSyncControlStateProjectsControl(t *testing.T) {
 	baseSnapshot := ConfigSnapshot{

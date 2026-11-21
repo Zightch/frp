@@ -19,7 +19,8 @@
 - 总览不重复实现细节
 - 协议不描述某个宿主内部对象结构
 - 子项目文档不反向定义跨项目协议
-- 语言风格按 [开发原则第 9 条](development-principles.md) 执行
+- 语言风格按 [开发原则第 9 条](development-principles.md) 执行；当前有效文档（`docs/progress/` 以外的文档）必须遵守该条用词规则
+- `docs/progress/` 是按日期归档的历史记录，保留当时写法，不按当前用词规则回溯改写；引用归档时不得把其中的旧说法当作当前定义
 - 当前待办写在 `docs/tmp/todo.md`
 - 已完成事实归档到 `docs/progress/`
 

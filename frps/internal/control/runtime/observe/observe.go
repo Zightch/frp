@@ -2,7 +2,6 @@ package observe
 
 import (
 	"sort"
-	"strings"
 
 	controlruntime "github.com/zightch/frp/frps/internal/control/runtime"
 	"github.com/zightch/frp/frps/pkg/observe"
@@ -26,7 +25,7 @@ type Input struct {
 	GroupSlots    map[int64]uint64
 	Sessions      []controlruntime.SessionSnapshot
 	Groups        []controlruntime.GroupRuntime
-	RuntimeIssues map[int64]string
+	RuntimeIssues map[int64]controlruntime.RuntimeIssue
 }
 
 // Build projects runtime snapshots and repository groups into public observed state.
@@ -63,21 +62,9 @@ func TunnelStatus(tunnel protocol.TunnelEntry, runtimeReason string) (string, st
 	return tunnelStatusEnabled, ""
 }
 
-// RuntimeIssueKind maps a runtime issue reason into a stable observed category.
-func RuntimeIssueKind(reason string) string {
-	reason = strings.TrimSpace(strings.ToLower(reason))
-	switch {
-	case reason == "":
-		return ""
-	case strings.Contains(reason, "无效"):
-		return "effective_ip_invalid"
-	case strings.Contains(reason, "不存在于本机"):
-		return "effective_ip_not_local"
-	case strings.Contains(reason, "端口冲突"), strings.Contains(reason, "冲突"):
-		return "runtime_bind_conflict"
-	default:
-		return "runtime_bind_error"
-	}
+// RuntimeIssueKind 返回问题记录中直接存储的结构化分类，不再从展示文案反推。
+func RuntimeIssueKind(issue controlruntime.RuntimeIssue) string {
+	return string(issue.Kind)
 }
 
 // Sort applies deterministic ordering to all observed collections.

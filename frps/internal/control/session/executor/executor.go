@@ -11,6 +11,8 @@ import (
 	controlbind "github.com/zightch/frp/frps/internal/control/bind"
 	controlconfigsync "github.com/zightch/frp/frps/internal/control/protocol/configsync"
 	controlruntime "github.com/zightch/frp/frps/internal/control/runtime"
+	controllistener "github.com/zightch/frp/frps/internal/control/runtime/listener"
+	controlruntimestate "github.com/zightch/frp/frps/internal/control/runtime/state"
 	controlsession "github.com/zightch/frp/frps/internal/control/session"
 	"github.com/zightch/frp/frps/internal/testhooks"
 	"github.com/zightch/frp/frps/pkg/protocol"
@@ -31,8 +33,8 @@ type Runtime interface {
 	ActiveRuntimeTunnelIDs() map[uint32]struct{}
 	FreezeTunnelRuntime() RuntimeDrain
 	StoreDrained(RuntimeDrain)
-	TakeDrainedStreams() map[uint32]*controlruntime.Stream
-	TakeDrainedUDPSessions() []*controlruntime.UDPSession
+	TakeDrainedStreams() map[uint32]*controlruntimestate.Stream
+	TakeDrainedUDPSessions() []*controlruntimestate.UDPSession
 	AllowTunnelRuntimeStart()
 	SessionID() uint64
 	TCPWorkConfig() (uint16, [32]byte)
@@ -40,9 +42,9 @@ type Runtime interface {
 
 type RuntimeDrain struct {
 	TCPListeners []net.Listener
-	UDPListeners []controlruntime.UDPListener
-	Streams      map[uint32]*controlruntime.Stream
-	UDPSessions  []*controlruntime.UDPSession
+	UDPListeners []controlbind.UDPListener
+	Streams      map[uint32]*controlruntimestate.Stream
+	UDPSessions  []*controlruntimestate.UDPSession
 }
 
 type RuntimeProvider interface {
@@ -60,7 +62,7 @@ type EffectiveIPResolver interface {
 
 type BindingStarter interface {
 	StartBindings(runtime Runtime) error
-	RuntimeIssues() map[int64]string
+	RuntimeIssues() map[int64]controlruntime.RuntimeIssue
 }
 
 type EventDispatcher interface {
@@ -437,9 +439,20 @@ func BlockReasonForRuntimeError(err error) controlsession.BlockReason {
 		}
 	}
 
-	message := strings.ToLower(strings.TrimSpace(err.Error()))
-	switch {
-	case strings.Contains(message, "端口冲突"), strings.Contains(message, "conflict"):
+	if controllistener.IsListenPortConflictError(err) {
+		return controlsession.BlockReasonPortConflict
+	}
+	return controlsession.BlockReasonListenerStartFailed
+}
+
+// BlockReasonForRuntimeIssueKind 把结构化问题分类映射为会话阻塞原因。
+func BlockReasonForRuntimeIssueKind(kind controlruntime.RuntimeIssueKind) controlsession.BlockReason {
+	switch kind {
+	case controlruntime.RuntimeIssueKindEffectiveIPInvalid:
+		return controlsession.BlockReasonEffectiveIPInvalid
+	case controlruntime.RuntimeIssueKindEffectiveIPNotLocal:
+		return controlsession.BlockReasonEffectiveIPNotLocal
+	case controlruntime.RuntimeIssueKindBindConflict:
 		return controlsession.BlockReasonPortConflict
 	default:
 		return controlsession.BlockReasonListenerStartFailed
@@ -465,45 +478,30 @@ func BindingFailureEvents(keys []controlsession.BindingKey, err error, epochs ..
 	return events
 }
 
-func BindingOutcomeEvents(state controlsession.SessionState, keys []controlsession.BindingKey, activeTunnelIDs map[uint32]struct{}, issues map[int64]string, epochs ...uint64) []controlsession.Event {
+func BindingOutcomeEvents(state controlsession.SessionState, keys []controlsession.BindingKey, activeTunnelIDs map[uint32]struct{}, issues map[int64]controlruntime.RuntimeIssue, epochs ...uint64) []controlsession.Event {
 	var epoch uint64
 	if len(epochs) != 0 {
 		epoch = epochs[0]
 	}
 	events := make([]controlsession.Event, 0, len(keys))
 	for _, key := range keys {
-		tunnelID := TunnelIDForBinding(state, key)
+		tunnelID := controlsession.TunnelIDForBinding(state, key)
 		if _, ok := activeTunnelIDs[tunnelID]; ok {
 			events = append(events, controlsession.BindingStarted{Key: key, Epoch: epoch})
 			continue
 		}
 
-		message := strings.TrimSpace(issues[int64(tunnelID)])
+		issue := issues[int64(tunnelID)]
+		message := strings.TrimSpace(issue.Reason)
 		if message == "" {
 			message = fmt.Sprintf("%s listener did not start", strings.ToUpper(key.Protocol))
 		}
 		events = append(events, controlsession.BindingStartFailed{
 			Key:     key,
 			Epoch:   epoch,
-			Reason:  BlockReasonForRuntimeError(errors.New(message)),
+			Reason:  BlockReasonForRuntimeIssueKind(issue.Kind),
 			Message: message,
 		})
 	}
 	return events
-}
-
-func TunnelIDForBinding(state controlsession.SessionState, key controlsession.BindingKey) uint32 {
-	if state.Applied == nil {
-		return 0
-	}
-
-	for _, tunnel := range state.Applied.Snapshot.Tunnels {
-		if !tunnel.Enabled || tunnel.Protocol != key.Protocol {
-			continue
-		}
-		if key.Port >= tunnel.RemoteStart && key.Port <= tunnel.RemoteEnd {
-			return tunnel.TunnelID
-		}
-	}
-	return 0
 }

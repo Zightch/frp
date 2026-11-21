@@ -21,15 +21,6 @@ const (
 	UnitG Unit = "G"
 )
 
-func NormalizeMode(value string) Mode {
-	switch strings.ToLower(strings.TrimSpace(value)) {
-	case string(ModeShared):
-		return ModeShared
-	default:
-		return ModeIndependent
-	}
-}
-
 func ParseMode(value string) (Mode, error) {
 	switch strings.ToLower(strings.TrimSpace(value)) {
 	case string(ModeIndependent):

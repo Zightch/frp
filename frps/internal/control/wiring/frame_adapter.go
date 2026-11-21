@@ -21,10 +21,6 @@ func (s *Server) readFrameWithSessionTimeout(conn net.Conn, session *sessionStat
 	return controlframeio.ReadFrame(s.frames, conn, timeout, s.frameContext(conn, session))
 }
 
-func (s *Server) writeFrame(conn net.Conn, frame protocol.Frame) error {
-	return s.frameWriter(conn, nil).WriteFrame(frame)
-}
-
 func (s *Server) frameWriter(conn net.Conn, session *sessionState) controlframeio.Writer {
 	return controlframeio.Writer{
 		Frames:       s.frames,
@@ -49,8 +45,4 @@ func (s *Server) replyProtocolError(conn net.Conn, frame protocol.Frame, err err
 
 func (s *Server) replyError(conn net.Conn, requestID, streamID uint32, code uint16, format string, args ...any) error {
 	return controlprotocolerrors.ReplyError(s.frameWriter(conn, nil), requestID, streamID, code, format, args...)
-}
-
-func (s *Server) writeError(conn net.Conn, requestID, streamID uint32, code uint16, retryable bool, message string) error {
-	return controlprotocolerrors.WriteError(s.frameWriter(conn, nil), requestID, streamID, code, retryable, message)
 }

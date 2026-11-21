@@ -77,12 +77,6 @@ func (s *sessionState) nextClientRequestID() uint32 {
 	return requestID
 }
 
-func (s *sessionState) setSnapshot(snapshot protocol.ConfigPush) {
-	s.snapshotMu.Lock()
-	defer s.snapshotMu.Unlock()
-	s.snapshot = snapshot
-}
-
 func (s *sessionState) snapshotValue() protocol.ConfigPush {
 	s.snapshotMu.RLock()
 	defer s.snapshotMu.RUnlock()

@@ -74,8 +74,9 @@ func (s *Server) runtimeRefreshSnapshot(group controlrepo.GroupRuntime, snapshot
 	if _, err := s.resolveGroupEffectiveIP(group); err != nil {
 		s.clearTunnelRuntimeIssues(group.Snapshot.Tunnels)
 		reason := controlruntime.BuildGroupEffectiveIPRuntimeReason(group, err)
+		kind := controlruntime.IssueKindForError(err)
 		for _, tunnel := range enabled {
-			s.recordTunnelRuntimeIssueForConfig(tunnel.TunnelID, snapshot.Version, reason)
+			s.recordTunnelRuntimeIssueForConfig(tunnel.TunnelID, snapshot.Version, reason, kind)
 		}
 		return controlruntime.EmptyConfigSnapshot(snapshot), err, true
 	}

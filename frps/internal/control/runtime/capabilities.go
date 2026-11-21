@@ -8,6 +8,10 @@ import (
 	"time"
 
 	"github.com/zightch/frp/frps/internal/clock"
+	controlbind "github.com/zightch/frp/frps/internal/control/bind"
+	controlrepo "github.com/zightch/frp/frps/internal/control/repo"
+	controllistener "github.com/zightch/frp/frps/internal/control/runtime/listener"
+	controlsession "github.com/zightch/frp/frps/internal/control/session"
 	"github.com/zightch/frp/frps/pkg/protocol"
 )
 
@@ -18,7 +22,7 @@ type RuntimeReadiness interface {
 
 // RuntimeIssueWriter records and applies runtime issue projections.
 type RuntimeIssueWriter interface {
-	RecordTunnelRuntimeIssueForConfig(tunnelID uint32, configVersion uint64, reason string)
+	RecordTunnelRuntimeIssueForConfig(tunnelID uint32, configVersion uint64, reason string, kind RuntimeIssueKind)
 	ClearUnknownTunnelRuntimeIssues(knownTunnelIDs map[int64]struct{})
 }
 
@@ -29,7 +33,7 @@ type RuntimeIPResolver interface {
 
 // ListenerStarter starts public tunnel listeners.
 type ListenerStarter interface {
-	StartTunnelListeners(opCtx TunnelListenerOperationContext) (TunnelListenerBatch, error)
+	StartTunnelListeners(opCtx TunnelListenerOperationContext) (controllistener.TunnelListenerBatch, error)
 }
 
 // RuntimeActiveSessionFinder exposes active session lookup by group.
@@ -44,12 +48,12 @@ type RuntimeSnapshotProvider interface {
 
 // RuntimeSessionStateProvider exposes projected session state by session ID.
 type RuntimeSessionStateProvider interface {
-	SessionState(sessionID uint64) (SessionState, bool)
+	SessionState(sessionID uint64) (controlsession.SessionState, bool)
 }
 
 // RuntimeSessionEventDispatcher dispatches events to live session agents.
 type RuntimeSessionEventDispatcher interface {
-	DispatchBySessionID(sessionID uint64, event Event) bool
+	DispatchBySessionID(sessionID uint64, event controlsession.Event) bool
 }
 
 // RuntimeAuditedRecoveryRequester requests audited listener recovery for a session.
@@ -95,7 +99,7 @@ type RuntimeScanCoordinator interface {
 
 // RuntimeRepositoryProvider exposes the runtime repository dependency.
 type RuntimeRepositoryProvider interface {
-	Repo() Repository
+	Repo() controlrepo.Repository
 }
 
 // RuntimeLoggerProvider exposes structured logging for runtime orchestration.
@@ -123,7 +127,7 @@ type RuntimeDataPlaneServicer interface {
 	ShutdownSession(session SessionRuntimeStartTarget)
 	ServeUDPIdleCleanup(conn net.Conn, logger Logger, session SessionRuntimeStartTarget)
 	ServeTunnelListener(serve TunnelRuntimeServeContext, listener net.Listener)
-	ServeUDPTunnelListener(serve TunnelRuntimeServeContext, listener UDPListener)
+	ServeUDPTunnelListener(serve TunnelRuntimeServeContext, listener controlbind.UDPListener)
 }
 
 // RuntimeStartPlannerDeps are the read dependencies needed to plan listener startup.

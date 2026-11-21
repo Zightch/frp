@@ -42,3 +42,27 @@ func TestBuildTunnelListenerStartReasonKeepsNonConflictCause(t *testing.T) {
 		t.Fatalf("non-conflict reason must not report a port owner: %q", reason)
 	}
 }
+
+func TestIsListenPortConflictErrorUnwrapsCause(t *testing.T) {
+	wrapped := &TunnelListenerStartError{
+		TunnelID:    7,
+		Protocol:    protocol.ProtocolTCP,
+		EffectiveIP: "127.0.0.1",
+		RemotePort:  10001,
+		Cause:       syscall.EADDRINUSE,
+	}
+	if !IsListenPortConflictError(wrapped) {
+		t.Fatal("wrapped address-in-use cause should be detected")
+	}
+
+	nonConflict := &TunnelListenerStartError{
+		TunnelID:    8,
+		Protocol:    protocol.ProtocolTCP,
+		EffectiveIP: "127.0.0.1",
+		RemotePort:  10002,
+		Cause:       syscall.EACCES,
+	}
+	if IsListenPortConflictError(nonConflict) {
+		t.Fatal("non-conflict wrapped cause must not be treated as conflict")
+	}
+}

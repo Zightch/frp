@@ -166,25 +166,7 @@ func decodeUsageRow(row storage.Row) (Usage, error) {
 	if item.AssetID, err = storage.RowInt64(row, "asset_id"); err != nil {
 		return Usage{}, fmt.Errorf("asset_id: %w", err)
 	}
-	item.CreatedAt = rowTime(row, "created_at")
-	item.UpdatedAt = rowTime(row, "updated_at")
+	item.CreatedAt = storage.RowTime(row, "created_at")
+	item.UpdatedAt = storage.RowTime(row, "updated_at")
 	return item, nil
-}
-
-func rowTime(row storage.Row, key string) time.Time {
-	value, ok := storage.RowValue(row, key)
-	if !ok || value == nil {
-		return time.Time{}
-	}
-
-	switch typed := value.(type) {
-	case time.Time:
-		return typed.UTC()
-	case string:
-		return storage.ParseTimestamp(typed)
-	case []byte:
-		return storage.ParseTimestamp(string(typed))
-	default:
-		return storage.ParseTimestamp(fmt.Sprint(typed))
-	}
 }

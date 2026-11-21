@@ -6,12 +6,12 @@ import (
 	"time"
 
 	controlrepo "github.com/zightch/frp/frps/internal/control/repo"
-	controlruntime "github.com/zightch/frp/frps/internal/control/runtime"
+	controlruntimestate "github.com/zightch/frp/frps/internal/control/runtime/state"
 )
 
 // sessionState is the root assembly wrapper around concrete session runtime state.
 type sessionState struct {
-	*controlruntime.ConcreteSessionState
+	*controlruntimestate.ConcreteSessionState
 	rateLimit *sessionRateLimitState
 	tcpWork   *tcpWorkConnPool
 
@@ -22,7 +22,7 @@ type sessionState struct {
 
 func newSessionState(id uint64, group controlrepo.GroupRuntime, snapshot controlrepo.ConfigSnapshot, readTimeout time.Duration) *sessionState {
 	return &sessionState{
-		ConcreteSessionState: controlruntime.NewConcreteSessionState(id, group, snapshot, readTimeout),
+		ConcreteSessionState: controlruntimestate.NewConcreteSessionState(id, group, snapshot, readTimeout),
 		rateLimit:            newSessionRateLimitState(),
 		tcpWork:              newTCPWorkConnPool(),
 	}

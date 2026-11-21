@@ -38,14 +38,16 @@ func buildPortOwnerDetail(protocolName string, remotePort uint16) string {
 }
 
 func IsListenPortConflictError(err error) bool {
-	if err == nil {
-		return false
+	for current := err; current != nil; current = errors.Unwrap(current) {
+		if errors.Is(current, syscall.EADDRINUSE) {
+			return true
+		}
+		message := strings.ToLower(current.Error())
+		if strings.Contains(message, "address already in use") ||
+			strings.Contains(message, "only one usage of each socket address") ||
+			strings.Contains(message, "10048") {
+			return true
+		}
 	}
-	if errors.Is(err, syscall.EADDRINUSE) {
-		return true
-	}
-	message := strings.ToLower(err.Error())
-	return strings.Contains(message, "address already in use") ||
-		strings.Contains(message, "only one usage of each socket address") ||
-		strings.Contains(message, "10048")
+	return false
 }

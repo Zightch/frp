@@ -1,9 +1,11 @@
 package observe
 
 import (
+	"syscall"
 	"testing"
 
 	controlruntime "github.com/zightch/frp/frps/internal/control/runtime"
+	controlruntimestate "github.com/zightch/frp/frps/internal/control/runtime/state"
 	controlsession "github.com/zightch/frp/frps/internal/control/session"
 	"github.com/zightch/frp/frps/pkg/protocol"
 	"github.com/zightch/frp/frps/pkg/testsupport"
@@ -43,7 +45,7 @@ func TestBuildProjectsAndSortsConstructedState(t *testing.T) {
 		{
 			GroupID:   2,
 			SessionID: 20,
-			Config: controlruntime.ObservedConfigState{
+			Config: controlruntimestate.ObservedConfigState{
 				State: controlsession.NewState(2, 20),
 				Group: groups[0],
 			},
@@ -63,7 +65,7 @@ func TestBuildProjectsAndSortsConstructedState(t *testing.T) {
 		{
 			GroupID:   1,
 			SessionID: 10,
-			Config: controlruntime.ObservedConfigState{
+			Config: controlruntimestate.ObservedConfigState{
 				State: controlsession.NewState(1, 10),
 				Group: groups[1],
 			},
@@ -87,10 +89,15 @@ func TestBuildProjectsAndSortsConstructedState(t *testing.T) {
 		Lifecycle: LifecycleSnapshot{
 			ControlListenerOpen: true,
 		},
-		GroupSlots:    map[int64]uint64{2: 20, 1: 10},
-		Sessions:      sessions,
-		Groups:        groups,
-		RuntimeIssues: map[int64]string{2: `生效 IP "127.0.0.2" 当前不存在于本机，无法启动监听`},
+		GroupSlots: map[int64]uint64{2: 20, 1: 10},
+		Sessions:   sessions,
+		Groups:     groups,
+		RuntimeIssues: map[int64]controlruntime.RuntimeIssue{
+			2: {
+				Reason: `生效 IP "127.0.0.2" 当前不存在于本机，无法启动监听`,
+				Kind:   controlruntime.RuntimeIssueKindEffectiveIPNotLocal,
+			},
+		},
 	})
 
 	if !state.ControlListenerOpen || len(state.GroupSlots) != 2 {
@@ -118,18 +125,40 @@ func TestBuildProjectsAndSortsConstructedState(t *testing.T) {
 	}
 }
 
-func TestRuntimeIssueKind(t *testing.T) {
-	cases := map[string]string{
-		"":                "",
-		"生效 IP 无效":        "effective_ip_invalid",
-		"当前不存在于本机":        "effective_ip_not_local",
-		"端口冲突":            "runtime_bind_conflict",
-		"listen tcp fail": "runtime_bind_error",
+func TestRuntimeIssueKindReadsStoredKind(t *testing.T) {
+	cases := []struct {
+		name  string
+		issue controlruntime.RuntimeIssue
+		want  string
+	}{
+		{name: "空问题", issue: controlruntime.RuntimeIssue{}, want: ""},
+		{name: "生效 IP 无效", issue: controlruntime.RuntimeIssue{Kind: controlruntime.RuntimeIssueKindEffectiveIPInvalid}, want: "effective_ip_invalid"},
+		{name: "生效 IP 非本机", issue: controlruntime.RuntimeIssue{Kind: controlruntime.RuntimeIssueKindEffectiveIPNotLocal}, want: "effective_ip_not_local"},
+		{name: "端口冲突", issue: controlruntime.RuntimeIssue{Kind: controlruntime.RuntimeIssueKindBindConflict}, want: "runtime_bind_conflict"},
+		{name: "监听失败", issue: controlruntime.RuntimeIssue{Kind: controlruntime.RuntimeIssueKindBindError}, want: "runtime_bind_error"},
 	}
-	for reason, expected := range cases {
-		if got := RuntimeIssueKind(reason); got != expected {
-			t.Fatalf("RuntimeIssueKind(%q) = %q, want %q", reason, got, expected)
-		}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			if got := RuntimeIssueKind(tc.issue); got != tc.want {
+				t.Fatalf("RuntimeIssueKind(%#v) = %q, want %q", tc.issue, got, tc.want)
+			}
+		})
+	}
+}
+
+func TestRuntimeIssueKindIgnoresChineseReasonText(t *testing.T) {
+	store := controlruntime.NewIssueStore()
+
+	// 真实的端口冲突错误在记录时由结构化错误判定一次。
+	store.RecordForConfig(1, 1, "listen tcp: address already in use", controlruntime.IssueKindForError(syscall.EADDRINUSE))
+	if got := RuntimeIssueKind(store.Snapshot()[1]); got != "runtime_bind_conflict" {
+		t.Fatalf("端口冲突错误应记录为冲突分类, 实际 %q", got)
+	}
+
+	// 反例：文案包含“端口冲突”，但记录的分类不是冲突，观测必须保持记录值。
+	store.RecordForConfig(2, 1, "端口冲突: bind tcp 10002", controlruntime.RuntimeIssueKindBindError)
+	if got := RuntimeIssueKind(store.Snapshot()[2]); got != "runtime_bind_error" {
+		t.Fatalf("中文文案不应参与分类判定, 实际 %q", got)
 	}
 }
 

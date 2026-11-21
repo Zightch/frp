@@ -289,8 +289,8 @@ func decodeAssetRow(row storage.Row) (Asset, error) {
 	asset.CRT = storage.RowString(row, "crt")
 	asset.CRTHash = strings.ToLower(strings.TrimSpace(storage.RowString(row, "crt_hash")))
 	asset.Key = storage.RowString(row, "key")
-	asset.CreatedAt = rowTime(row, "created_at")
-	asset.UpdatedAt = rowTime(row, "updated_at")
+	asset.CreatedAt = storage.RowTime(row, "created_at")
+	asset.UpdatedAt = storage.RowTime(row, "updated_at")
 
 	issuerAssetID, err := rowNullableInt64(row, "issuer_asset_id")
 	if err != nil {
@@ -323,22 +323,4 @@ func rowNullableInt64(row storage.Row, key string) (*int64, error) {
 		return nil, err
 	}
 	return &number, nil
-}
-
-func rowTime(row storage.Row, key string) time.Time {
-	value, ok := storage.RowValue(row, key)
-	if !ok || value == nil {
-		return time.Time{}
-	}
-
-	switch typed := value.(type) {
-	case time.Time:
-		return typed.UTC()
-	case string:
-		return storage.ParseTimestamp(typed)
-	case []byte:
-		return storage.ParseTimestamp(string(typed))
-	default:
-		return storage.ParseTimestamp(fmt.Sprint(typed))
-	}
 }

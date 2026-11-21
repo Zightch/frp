@@ -2,6 +2,7 @@ package executor
 
 import (
 	"errors"
+	"syscall"
 	"testing"
 
 	controlruntime "github.com/zightch/frp/frps/internal/control/runtime"
@@ -33,8 +34,13 @@ func TestBlockReasonForRuntimeError(t *testing.T) {
 		},
 		{
 			name: "port conflict",
-			err:  errors.New("端口冲突: bind tcp 10001"),
+			err:  syscall.EADDRINUSE,
 			want: controlsession.BlockReasonPortConflict,
+		},
+		{
+			name: "chinese text without structured evidence",
+			err:  errors.New("端口冲突: bind tcp 10001"),
+			want: controlsession.BlockReasonListenerStartFailed,
 		},
 		{
 			name: "generic listener failure",
@@ -58,7 +64,7 @@ func TestBindingFailureEventsMapsEveryKey(t *testing.T) {
 		{Protocol: "udp", EffectiveIP: "127.0.0.1", Port: 10002},
 	}
 
-	events := BindingFailureEvents(keys, errors.New("bind conflict"))
+	events := BindingFailureEvents(keys, syscall.EADDRINUSE)
 	if len(events) != len(keys) {
 		t.Fatalf("unexpected event count: got %d want %d", len(events), len(keys))
 	}
@@ -103,8 +109,8 @@ func TestBindingOutcomeEventsUsesActiveTunnelsAndIssues(t *testing.T) {
 		{Protocol: "udp", EffectiveIP: "127.0.0.1", Port: 10002},
 	}
 
-	events := BindingOutcomeEvents(state, keys, map[uint32]struct{}{7: {}}, map[int64]string{
-		8: "端口冲突: bind udp 10002",
+	events := BindingOutcomeEvents(state, keys, map[uint32]struct{}{7: {}}, map[int64]controlruntime.RuntimeIssue{
+		8: {Reason: "端口冲突: bind udp 10002", Kind: controlruntime.RuntimeIssueKindBindConflict},
 	})
 	if len(events) != 2 {
 		t.Fatalf("unexpected event count: %d", len(events))
@@ -118,6 +124,39 @@ func TestBindingOutcomeEventsUsesActiveTunnelsAndIssues(t *testing.T) {
 	}
 	if failed.Key != keys[1] || failed.Reason != controlsession.BlockReasonPortConflict || failed.Message == "" {
 		t.Fatalf("unexpected failed event: %#v", failed)
+	}
+}
+
+func TestBindingOutcomeEventsUsesStructuredKindInsteadOfText(t *testing.T) {
+	state := controlsession.NewState(1, 11)
+	state.Applied = &controlsession.AppliedRuntimeSnapshot{
+		Snapshot: controlsession.DesiredRuntimeSnapshot{
+			Tunnels: []controlsession.DesiredTunnelRuntime{
+				{
+					TunnelID:    7,
+					Protocol:    "tcp",
+					Enabled:     true,
+					RemoteStart: 10001,
+					RemoteEnd:   10001,
+				},
+			},
+		},
+	}
+	key := controlsession.BindingKey{Protocol: "tcp", EffectiveIP: "127.0.0.1", Port: 10001}
+
+	// 文案包含“端口冲突”，但记录的结构化分类是普通监听失败，应以分类为准。
+	events := BindingOutcomeEvents(state, []controlsession.BindingKey{key}, nil, map[int64]controlruntime.RuntimeIssue{
+		7: {Reason: "端口冲突: bind tcp 10001", Kind: controlruntime.RuntimeIssueKindBindError},
+	})
+	if len(events) != 1 {
+		t.Fatalf("unexpected event count: %d", len(events))
+	}
+	failed, ok := events[0].(controlsession.BindingStartFailed)
+	if !ok {
+		t.Fatalf("expected binding failure, got %T", events[0])
+	}
+	if failed.Reason != controlsession.BlockReasonListenerStartFailed {
+		t.Fatalf("structured kind should win over text: got %v", failed.Reason)
 	}
 }
 

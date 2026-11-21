@@ -80,7 +80,7 @@ INSERT INTO tunnels (
 		return TunnelView{}, err
 	}
 
-	s.refreshGroups(item.GroupID)
+	httpx.RefreshGroups(s.refresher, item.GroupID)
 	return item, nil
 }
 
@@ -98,7 +98,7 @@ func (s *Service) UpdateTunnel(ctx context.Context, id int64, payload TunnelRequ
 		row, err := tx.QueryOneContext(ctx, "SELECT group_id FROM tunnels WHERE id = ?", id)
 		if err != nil {
 			if errors.Is(err, sql.ErrNoRows) {
-				return &Error{Status: 404, Message: "tunnel not found"}
+				return &httpx.Error{Status: 404, Message: "tunnel not found"}
 			}
 			return fmt.Errorf("load tunnel before update: %w", err)
 		}
@@ -149,7 +149,7 @@ WHERE id = ?
 			return wrapUniqueConstraintError(err, "tunnel name already exists in the selected proxy group")
 		}
 		if result.RowsAffected == 0 {
-			return &Error{Status: 404, Message: "tunnel not found"}
+			return &httpx.Error{Status: 404, Message: "tunnel not found"}
 		}
 		return nil
 	})
@@ -162,7 +162,7 @@ WHERE id = ?
 		return TunnelView{}, err
 	}
 
-	s.refreshGroups(previousGID, item.GroupID)
+	httpx.RefreshGroups(s.refresher, previousGID, item.GroupID)
 	return item, nil
 }
 
@@ -172,7 +172,7 @@ func (s *Service) DeleteTunnel(ctx context.Context, id int64) error {
 		row, err := tx.QueryOneContext(ctx, "SELECT group_id FROM tunnels WHERE id = ?", id)
 		if err != nil {
 			if errors.Is(err, sql.ErrNoRows) {
-				return &Error{Status: 404, Message: "tunnel not found"}
+				return &httpx.Error{Status: 404, Message: "tunnel not found"}
 			}
 			return fmt.Errorf("load tunnel before delete: %w", err)
 		}
@@ -193,7 +193,7 @@ func (s *Service) DeleteTunnel(ctx context.Context, id int64) error {
 			return fmt.Errorf("delete tunnel: %w", err)
 		}
 		if result.RowsAffected == 0 {
-			return &Error{Status: 404, Message: "tunnel not found"}
+			return &httpx.Error{Status: 404, Message: "tunnel not found"}
 		}
 		return nil
 	})
@@ -201,7 +201,7 @@ func (s *Service) DeleteTunnel(ctx context.Context, id int64) error {
 		return err
 	}
 
-	s.refreshGroups(groupID)
+	httpx.RefreshGroups(s.refresher, groupID)
 	return nil
 }
 
@@ -216,7 +216,7 @@ func (s *Service) loadTunnelByIDWithStatus(ctx context.Context, id int64) (Tunne
 			return item, nil
 		}
 	}
-	return TunnelView{}, &Error{Status: 404, Message: "tunnel not found"}
+	return TunnelView{}, &httpx.Error{Status: 404, Message: "tunnel not found"}
 }
 
 func (s *Service) loadTunnelsWithGroupState(ctx context.Context, conn storage.Conn) ([]TunnelView, error) {
@@ -277,35 +277,35 @@ func normalizeTunnel(payload TunnelRequest) (normalizedTunnel, error) {
 		item.Enabled = *payload.Enabled
 	}
 	if item.GroupID <= 0 {
-		return normalizedTunnel{}, &Error{Status: 400, Message: "group_id must be greater than zero"}
+		return normalizedTunnel{}, &httpx.Error{Status: 400, Message: "group_id must be greater than zero"}
 	}
 	if item.Name == "" {
-		return normalizedTunnel{}, &Error{Status: 400, Message: "name is required"}
+		return normalizedTunnel{}, &httpx.Error{Status: 400, Message: "name is required"}
 	}
 	switch item.Protocol {
 	case "tcp", "udp":
 	default:
-		return normalizedTunnel{}, &Error{Status: 400, Message: "protocol must be tcp or udp"}
+		return normalizedTunnel{}, &httpx.Error{Status: 400, Message: "protocol must be tcp or udp"}
 	}
 	switch item.RemoteType {
 	case "single", "range":
 	default:
-		return normalizedTunnel{}, &Error{Status: 400, Message: "remote_type must be single or range"}
+		return normalizedTunnel{}, &httpx.Error{Status: 400, Message: "remote_type must be single or range"}
 	}
 	if _, err := protocol.ParseHost(item.LocalHost); err != nil {
-		return normalizedTunnel{}, &Error{Status: 400, Message: "local_host is invalid"}
+		return normalizedTunnel{}, &httpx.Error{Status: 400, Message: "local_host is invalid"}
 	}
 	if !protocol.ValidTunnelPort(item.RemoteStart) || !protocol.ValidTunnelPort(item.RemoteEnd) || !protocol.ValidTunnelPort(item.LocalStart) || !protocol.ValidTunnelPort(item.LocalEnd) {
-		return normalizedTunnel{}, &Error{Status: 400, Message: "ports must be between 1 and 65535"}
+		return normalizedTunnel{}, &httpx.Error{Status: 400, Message: "ports must be between 1 and 65535"}
 	}
 	if item.RemoteEnd < item.RemoteStart || item.LocalEnd < item.LocalStart {
-		return normalizedTunnel{}, &Error{Status: 400, Message: "port range end must be greater than or equal to start"}
+		return normalizedTunnel{}, &httpx.Error{Status: 400, Message: "port range end must be greater than or equal to start"}
 	}
 	if item.RemoteType == "single" && (item.RemoteStart != item.RemoteEnd || item.LocalStart != item.LocalEnd) {
-		return normalizedTunnel{}, &Error{Status: 400, Message: "single tunnel must use identical start and end ports"}
+		return normalizedTunnel{}, &httpx.Error{Status: 400, Message: "single tunnel must use identical start and end ports"}
 	}
 	if item.RemoteType == "range" && (item.RemoteEnd-item.RemoteStart) != (item.LocalEnd-item.LocalStart) {
-		return normalizedTunnel{}, &Error{Status: 400, Message: "remote and local port ranges must be aligned"}
+		return normalizedTunnel{}, &httpx.Error{Status: 400, Message: "remote and local port ranges must be aligned"}
 	}
 	return item, nil
 }
@@ -320,13 +320,13 @@ func (s *Service) withTunnelStatuses(items []TunnelView) []TunnelView {
 		item := &items[index]
 		switch {
 		case !item.GroupEnabled || !item.Enabled:
-			item.Status = tunnelStatusDisabled
+			item.Status = TunnelStatusDisabled
 			item.StatusReason = ""
 		case strings.TrimSpace(runtimeIssues[item.ID]) != "":
-			item.Status = tunnelStatusAbnormal
+			item.Status = TunnelStatusAbnormal
 			item.StatusReason = strings.TrimSpace(runtimeIssues[item.ID])
 		default:
-			item.Status = tunnelStatusEnabled
+			item.Status = TunnelStatusEnabled
 			item.StatusReason = ""
 		}
 	}
@@ -339,7 +339,7 @@ func wrapUniqueConstraintError(err error, message string) error {
 		return nil
 	}
 	if httpx.IsUniqueConstraintError(err) {
-		return &Error{Status: 409, Message: message}
+		return &httpx.Error{Status: 409, Message: message}
 	}
 	return err
 }
@@ -354,20 +354,15 @@ func (s *Service) ensureRatePolicyBindingCompatibleWithTunnelUpdate(
 		return nil
 	}
 
-	row, err := conn.QueryOneContext(
-		ctx,
-		`SELECT COUNT(1) AS count FROM rate_policy_bindings WHERE tunnel_id = ?`,
-		tunnelID,
-	)
-	if err != nil {
-		return fmt.Errorf("count tunnel rate policy bindings: %w", err)
+	if s.bindingChecker == nil {
+		return fmt.Errorf("rate policy binding checker is unavailable")
 	}
-	count, err := storage.RowInt64(row, "count")
+	hasBindings, err := s.bindingChecker.HasTunnelBindings(ctx, conn, tunnelID)
 	if err != nil {
-		return fmt.Errorf("decode tunnel rate policy binding count: %w", err)
+		return err
 	}
-	if count > 0 {
-		return &Error{
+	if hasBindings {
+		return &httpx.Error{
 			Status:  409,
 			Message: "tunnel must be unbound from rate policy before changing to range",
 		}

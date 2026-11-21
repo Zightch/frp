@@ -183,3 +183,38 @@ func TestParseTimestampAcceptsKnownLayouts(t *testing.T) {
 		})
 	}
 }
+
+func TestRowTimeHandlesSupportedValues(t *testing.T) {
+	moment := time.Date(2026, 11, 20, 12, 30, 45, 123456000, time.UTC)
+	row := Row{
+		"moment":  moment.In(time.FixedZone("UTC+8", 8*60*60)),
+		"string":  "2026-11-20 12:30:45.123456",
+		"bytes":   []byte("2026-11-20T12:30:45.123456Z"),
+		"second":  "2026-11-20 12:30:45",
+		"number":  42,
+		"nil":     nil,
+		"empty":   "",
+		"invalid": "not-a-time",
+	}
+
+	if got := RowTime(row, "moment"); !got.Equal(moment) || got.Location() != time.UTC {
+		t.Fatalf("RowTime(moment) = %s want %s in UTC", got, moment)
+	}
+	if got := RowTime(row, "string"); !got.Equal(moment) {
+		t.Fatalf("RowTime(string) = %s want %s", got, moment)
+	}
+	if got := RowTime(row, "bytes"); !got.Equal(moment) {
+		t.Fatalf("RowTime(bytes) = %s want %s", got, moment)
+	}
+	if got := RowTime(row, "second"); !got.Equal(moment.Truncate(time.Second)) {
+		t.Fatalf("RowTime(second) = %s want %s", got, moment.Truncate(time.Second))
+	}
+	if got := RowTime(row, "number"); !got.IsZero() {
+		t.Fatalf("RowTime(number) = %s want zero", got)
+	}
+	for _, key := range []string{"nil", "empty", "invalid", "missing"} {
+		if got := RowTime(row, key); !got.IsZero() {
+			t.Fatalf("RowTime(%q) = %s want zero", key, got)
+		}
+	}
+}

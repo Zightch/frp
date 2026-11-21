@@ -26,7 +26,7 @@ func RequestAuditedSessionRuntimeRecovery(op RuntimeAuditedSessionRecoveryDeps, 
 	if state.RuntimePhase == controlsession.RuntimePhaseActive {
 		closedTunnelIDs := make(map[uint32]struct{})
 		for key := range state.Bindings {
-			tunnelID := TunnelIDForBinding(state, key)
+			tunnelID := controlsession.TunnelIDForBinding(state, key)
 			if _, ok := targetTunnelIDs[tunnelID]; !ok {
 				continue
 			}

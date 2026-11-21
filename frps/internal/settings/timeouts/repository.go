@@ -110,7 +110,7 @@ func (r *repository) load(ctx context.Context) (Values, time.Time, bool, error) 
 	if err != nil {
 		return Values{}, time.Time{}, false, err
 	}
-	return values, rowTime(row, "updated_at"), true, nil
+	return values, storage.RowTime(row, "updated_at"), true, nil
 }
 
 func (r *repository) save(ctx context.Context, before, after Values, now time.Time) (HistoryEntry, error) {
@@ -293,26 +293,8 @@ func decodeHistoryRow(row storage.Row) (HistoryEntry, error) {
 	return HistoryEntry{
 		Version:   version,
 		Before:    values,
-		CreatedAt: rowTime(row, "created_at"),
+		CreatedAt: storage.RowTime(row, "created_at"),
 	}, nil
-}
-
-func rowTime(row storage.Row, key string) time.Time {
-	value, ok := storage.RowValue(row, key)
-	if !ok || value == nil {
-		return time.Time{}
-	}
-
-	switch typed := value.(type) {
-	case time.Time:
-		return typed.UTC()
-	case string:
-		return storage.ParseTimestamp(typed)
-	case []byte:
-		return storage.ParseTimestamp(string(typed))
-	default:
-		return storage.ParseTimestamp(fmt.Sprint(typed))
-	}
 }
 
 func formatTimestamp(value time.Time) string {

@@ -78,7 +78,7 @@ func (s *Server) ensureTunnelListeners(conn net.Conn, logger Logger, session *se
 	return controlruntime.ApplySessionRuntimeStartPlan(s, target, plan)
 }
 
-func (s *Server) startTunnelListeners(opCtx controlruntime.TunnelListenerOperationContext) (controlruntime.TunnelListenerBatch, error) {
+func (s *Server) startTunnelListeners(opCtx controlruntime.TunnelListenerOperationContext) (controllistener.TunnelListenerBatch, error) {
 	starter := controllistener.NewStarter(controllistener.StarterOptions{
 		Factory: s.listeners,
 	})

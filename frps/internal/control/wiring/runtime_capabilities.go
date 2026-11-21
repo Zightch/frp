@@ -7,7 +7,11 @@ import (
 	"time"
 
 	"github.com/zightch/frp/frps/internal/clock"
+	controlbind "github.com/zightch/frp/frps/internal/control/bind"
+	controlrepo "github.com/zightch/frp/frps/internal/control/repo"
 	controlruntime "github.com/zightch/frp/frps/internal/control/runtime"
+	controllistener "github.com/zightch/frp/frps/internal/control/runtime/listener"
+	controlsession "github.com/zightch/frp/frps/internal/control/session"
 	"github.com/zightch/frp/frps/pkg/protocol"
 )
 
@@ -16,13 +20,13 @@ var _ controlruntime.RuntimeStartDeps = (*Server)(nil)
 var _ controlruntime.RuntimeServeDeps = (*Server)(nil)
 var _ controlruntime.RuntimeAuditedSessionRecoveryDeps = (*Server)(nil)
 
-func (s *Server) IsShuttingDown() bool            { return s.isShuttingDown() }
-func (s *Server) Logger() *slog.Logger            { return s.logger }
-func (s *Server) Repo() controlruntime.Repository { return s.repo }
-func (s *Server) Clock() clock.Clock              { return s.clock }
-func (s *Server) Scheduler() clock.Scheduler      { return s.scheduler }
-func (s *Server) ScanWG() *sync.WaitGroup         { return &s.scanWG }
-func (s *Server) RuntimeScanPoll() time.Duration  { return s.timeouts().RuntimeScanPoll }
+func (s *Server) IsShuttingDown() bool           { return s.isShuttingDown() }
+func (s *Server) Logger() *slog.Logger           { return s.logger }
+func (s *Server) Repo() controlrepo.Repository   { return s.repo }
+func (s *Server) Clock() clock.Clock             { return s.clock }
+func (s *Server) Scheduler() clock.Scheduler     { return s.scheduler }
+func (s *Server) ScanWG() *sync.WaitGroup        { return &s.scanWG }
+func (s *Server) RuntimeScanPoll() time.Duration { return s.timeouts().RuntimeScanPoll }
 func (s *Server) RetryTracker() *controlruntime.TunnelRetryTracker {
 	if s == nil {
 		return nil
@@ -41,7 +45,7 @@ func (s *Server) ResolveGroupEffectiveIP(group controlruntime.GroupRuntime) (str
 	return s.resolveGroupEffectiveIP(group)
 }
 
-func (s *Server) StartTunnelListeners(opCtx controlruntime.TunnelListenerOperationContext) (controlruntime.TunnelListenerBatch, error) {
+func (s *Server) StartTunnelListeners(opCtx controlruntime.TunnelListenerOperationContext) (controllistener.TunnelListenerBatch, error) {
 	return s.startTunnelListeners(opCtx)
 }
 
@@ -61,7 +65,7 @@ func (s *Server) ServeTunnelListener(serve controlruntime.TunnelRuntimeServeCont
 	s.serveTunnelListener(convertServeContext(serve), listener)
 }
 
-func (s *Server) ServeUDPTunnelListener(serve controlruntime.TunnelRuntimeServeContext, listener controlruntime.UDPListener) {
+func (s *Server) ServeUDPTunnelListener(serve controlruntime.TunnelRuntimeServeContext, listener controlbind.UDPListener) {
 	s.serveUDPTunnelListener(convertServeContext(serve), listener)
 }
 
@@ -97,7 +101,7 @@ func (s *Server) RuntimeExecutor(sessionID uint64) *controlruntime.RuntimeExecut
 	}
 }
 
-func (s *Server) DispatchBySessionID(sessionID uint64, event controlruntime.Event) bool {
+func (s *Server) DispatchBySessionID(sessionID uint64, event controlsession.Event) bool {
 	if s == nil || s.supervisor == nil {
 		return false
 	}
@@ -117,9 +121,9 @@ func (s *Server) ApplyActiveSessionConfigRecovery(groupID int64, group controlru
 	return nil
 }
 
-func (s *Server) SessionState(sessionID uint64) (controlruntime.SessionState, bool) {
+func (s *Server) SessionState(sessionID uint64) (controlsession.SessionState, bool) {
 	if s == nil || s.supervisor == nil {
-		return controlruntime.SessionState{}, false
+		return controlsession.SessionState{}, false
 	}
 	return s.supervisor.SessionState(sessionID)
 }

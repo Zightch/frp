@@ -1,30 +1,18 @@
 package ratepolicy
 
 import (
-	"net/http"
-
+	"github.com/zightch/frp/frps/internal/api/httpx"
 	"github.com/zightch/frp/frps/internal/storage"
 )
 
-type GroupRuntimeRefresher interface {
-	RefreshGroup(groupID int64)
-}
-
 type Options struct {
 	Store            *storage.SQL
-	RuntimeRefresher GroupRuntimeRefresher
+	RuntimeRefresher httpx.GroupRuntimeRefresher
 }
 
 type Service struct {
 	store     *storage.SQL
-	refresher GroupRuntimeRefresher
-}
-
-type Error struct {
-	Status  int
-	Message string
-	Code    string
-	Details any
+	refresher httpx.GroupRuntimeRefresher
 }
 
 type RateValueRequest struct {
@@ -85,32 +73,4 @@ type bindingTunnel struct {
 	RemoteType  string
 	RemoteStart int64
 	RemoteEnd   int64
-}
-
-func (e *Error) Error() string {
-	if e == nil {
-		return ""
-	}
-	return e.Message
-}
-
-func (e *Error) HTTPStatus() int {
-	if e == nil || e.Status == 0 {
-		return http.StatusInternalServerError
-	}
-	return e.Status
-}
-
-func (e *Error) HTTPCode() string {
-	if e == nil {
-		return ""
-	}
-	return e.Code
-}
-
-func (e *Error) HTTPDetails() any {
-	if e == nil {
-		return nil
-	}
-	return e.Details
 }

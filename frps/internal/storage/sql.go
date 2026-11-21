@@ -160,6 +160,28 @@ func ParseTimestamp(value string) time.Time {
 	return time.Time{}
 }
 
+// RowTime 读取时间列：time.Time 统一转为 UTC；string 与 []byte 交给 ParseTimestamp
+// 解析；其余类型先 fmt.Sprint 再解析。缺失、NULL 或无法解析时返回零值。
+// 该实现合并了原先散落在各 repository 的同名辅助函数，保留的共同语义为：
+// time.Time 不做布局转换、文本允许首尾空白、解析失败返回零值而不报错。
+func RowTime(row Row, key string) time.Time {
+	value, ok := RowValue(row, key)
+	if !ok || value == nil {
+		return time.Time{}
+	}
+
+	switch typed := value.(type) {
+	case time.Time:
+		return typed.UTC()
+	case string:
+		return ParseTimestamp(typed)
+	case []byte:
+		return ParseTimestamp(string(typed))
+	default:
+		return ParseTimestamp(fmt.Sprint(typed))
+	}
+}
+
 type Result struct {
 	Columns         []string
 	Rows            []Row

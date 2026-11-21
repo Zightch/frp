@@ -1,6 +1,7 @@
 package groupconfig
 
 import (
+	"github.com/zightch/frp/frps/internal/api/httpx"
 	"github.com/zightch/frp/frps/internal/system"
 )
 
@@ -15,12 +16,13 @@ func NewService(options Options) *Service {
 		refresher:      options.RuntimeRefresher,
 		runtime:        options.RuntimeStatus,
 		bindingCleaner: options.BindingCleaner,
+		bindingChecker: options.BindingChecker,
 	}
 }
 
 func (s *Service) ListLocalIPs() ([]LocalIPView, error) {
 	if s == nil || s.network == nil {
-		return nil, &Error{Status: 503, Message: "local network snapshot is unavailable"}
+		return nil, &httpx.Error{Status: 503, Message: "local network snapshot is unavailable"}
 	}
 
 	snapshot := s.network.Current()
@@ -44,22 +46,4 @@ func (s *Service) ListLocalIPs() ([]LocalIPView, error) {
 	}
 
 	return items, nil
-}
-
-func (s *Service) refreshGroups(groupIDs ...int64) {
-	if s == nil || s.refresher == nil {
-		return
-	}
-
-	seen := make(map[int64]struct{}, len(groupIDs))
-	for _, groupID := range groupIDs {
-		if groupID <= 0 {
-			continue
-		}
-		if _, ok := seen[groupID]; ok {
-			continue
-		}
-		seen[groupID] = struct{}{}
-		s.refresher.RefreshGroup(groupID)
-	}
 }

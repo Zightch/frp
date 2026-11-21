@@ -29,7 +29,7 @@ func (s *Server) ObserveState() observe.ServerObservedState {
 		GroupSlots:    supervisorSnapshot.groupSlots,
 		Sessions:      supervisorSnapshot.sessions,
 		Groups:        s.observeGroups(),
-		RuntimeIssues: s.TunnelRuntimeIssues(),
+		RuntimeIssues: s.tunnelRuntimeIssueSnapshot(),
 	})
 }
 

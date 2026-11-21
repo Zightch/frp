@@ -39,12 +39,6 @@ func (s *sessionState) addStream(streamID uint32, stream *localStream) bool {
 	return true
 }
 
-func (s *sessionState) stream(streamID uint32) *localStream {
-	s.streamMu.Lock()
-	defer s.streamMu.Unlock()
-	return s.streams[streamID]
-}
-
 func (s *sessionState) closeStream(streamID uint32) bool {
 	s.streamMu.Lock()
 	stream, ok := s.streams[streamID]

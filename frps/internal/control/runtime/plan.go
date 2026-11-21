@@ -63,12 +63,13 @@ func ApplySessionRuntimeStartPlan(op RuntimeStartApplyDeps, target SessionRuntim
 		return nil
 	}
 	for _, tunnelID := range plan.ClearIssueTunnelIDs {
-		op.RecordTunnelRuntimeIssueForConfig(tunnelID, plan.Snapshot.Version, "")
+		op.RecordTunnelRuntimeIssueForConfig(tunnelID, plan.Snapshot.Version, "", RuntimeIssueKindNone)
 	}
 	if plan.BindErr != nil {
 		reason := BuildGroupEffectiveIPRuntimeReason(plan.Group, plan.BindErr)
+		kind := IssueKindForError(plan.BindErr)
 		for _, tunnel := range EnabledTunnels(plan.Snapshot) {
-			op.RecordTunnelRuntimeIssueForConfig(tunnel.TunnelID, plan.Snapshot.Version, reason)
+			op.RecordTunnelRuntimeIssueForConfig(tunnel.TunnelID, plan.Snapshot.Version, reason, kind)
 		}
 		return fmt.Errorf("%s: %w", reason, plan.BindErr)
 	}
@@ -86,7 +87,7 @@ func ApplySessionRuntimeStartPlan(op RuntimeStartApplyDeps, target SessionRuntim
 		}
 		started, startErr := op.StartTunnelListeners(opCtx)
 		if startErr != nil {
-			op.RecordTunnelRuntimeIssueForConfig(tunnel.TunnelID, plan.Snapshot.Version, startErr.Error())
+			op.RecordTunnelRuntimeIssueForConfig(tunnel.TunnelID, plan.Snapshot.Version, startErr.Error(), IssueKindForError(startErr))
 			target.Logger().Warn(
 				"tunnel listener start failed",
 				"tunnel_id", tunnel.TunnelID,
@@ -95,7 +96,7 @@ func ApplySessionRuntimeStartPlan(op RuntimeStartApplyDeps, target SessionRuntim
 			)
 			continue
 		}
-		op.RecordTunnelRuntimeIssueForConfig(tunnel.TunnelID, plan.Snapshot.Version, "")
+		op.RecordTunnelRuntimeIssueForConfig(tunnel.TunnelID, plan.Snapshot.Version, "", RuntimeIssueKindNone)
 		startUDPCleanup, attached := target.SessionAttachTunnelListeners(plan.Snapshot.Version, tunnel.TunnelID, started.TCPListeners, started.UDPListeners)
 		if !attached {
 			CloseStartedTunnelListeners(started.TCPListeners, started.UDPListeners)
@@ -120,7 +121,7 @@ func ApplySessionRuntimeStartPlan(op RuntimeStartApplyDeps, target SessionRuntim
 		}
 	}
 	for tunnelID := range target.SessionActiveRuntimeTunnelIDs() {
-		op.RecordTunnelRuntimeIssueForConfig(tunnelID, plan.Snapshot.Version, "")
+		op.RecordTunnelRuntimeIssueForConfig(tunnelID, plan.Snapshot.Version, "", RuntimeIssueKindNone)
 	}
 	return nil
 }

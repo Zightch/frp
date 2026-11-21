@@ -7,6 +7,7 @@ import (
 	"time"
 
 	controlruntime "github.com/zightch/frp/frps/internal/control/runtime"
+	controlruntimestate "github.com/zightch/frp/frps/internal/control/runtime/state"
 	controlsession "github.com/zightch/frp/frps/internal/control/session"
 	"github.com/zightch/frp/frps/pkg/protocol"
 )
@@ -206,9 +207,9 @@ type testSession struct {
 }
 
 func (s *testSession) SessionID() uint64 { return s.id }
-func (s *testSession) ObserveState() (controlruntime.ObservedConfigState, controlruntime.ObservedState) {
+func (s *testSession) ObserveState() (controlruntimestate.ObservedConfigState, controlruntime.ObservedState) {
 	state := testSessionState(s.group.ID, s.id, s.snapshot)
-	return controlruntime.ObservedConfigState{
+	return controlruntimestate.ObservedConfigState{
 		State: state,
 		Group: s.group,
 	}, controlruntime.ObservedState{}

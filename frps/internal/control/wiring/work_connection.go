@@ -1,7 +1,6 @@
 package wiring
 
 import (
-	"errors"
 	"log/slog"
 	"net"
 
@@ -141,29 +140,4 @@ func (s *Server) registerTCPWorkConn(session *sessionState, conn net.Conn) (*tcp
 
 func (s *Server) replyWorkAuthFailed(conn net.Conn, requestID uint32) error {
 	return s.replyError(conn, requestID, 0, protocol.ErrorCodeAuthWorkFailed, "tcp work auth failed")
-}
-
-func (s *Server) replyTCPWorkRegisterError(conn net.Conn, session *sessionState, frame protocol.Frame, err error) error {
-	switch {
-	case errors.Is(err, errTCPWorkPoolClosed), errors.Is(err, net.ErrClosed):
-		return s.replyErrorWithSession(
-			conn,
-			session,
-			frame.RequestID,
-			0,
-			protocol.ErrorCodeAuthSessionNotFound,
-			"session %d closed",
-			session.ID,
-		)
-	default:
-		return s.replyErrorWithSession(
-			conn,
-			session,
-			frame.RequestID,
-			0,
-			protocol.ErrorCodeProtocolBadBody,
-			"%s",
-			err.Error(),
-		)
-	}
 }

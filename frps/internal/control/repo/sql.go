@@ -123,21 +123,3 @@ func latestTime(left, right time.Time) time.Time {
 	}
 	return left
 }
-
-func rowTime(row storage.Row, key string) time.Time {
-	value, ok := storage.RowValue(row, key)
-	if !ok || value == nil {
-		return time.Time{}
-	}
-
-	switch typed := value.(type) {
-	case time.Time:
-		return typed.UTC()
-	case string:
-		return storage.ParseTimestamp(typed)
-	case []byte:
-		return storage.ParseTimestamp(string(typed))
-	default:
-		return storage.ParseTimestamp(fmt.Sprint(typed))
-	}
-}

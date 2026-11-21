@@ -1146,3 +1146,10 @@ func freeUDPPortRange(t *testing.T, size int) int {
 	t.Fatalf("failed to allocate contiguous udp port range of size %d", size)
 	return 0
 }
+
+// currentState 仅用于测试：读取当前会话状态，避免为测试保留生产 API。
+func (c *Client) currentState() *sessionState {
+	c.stateMu.RLock()
+	defer c.stateMu.RUnlock()
+	return c.state
+}

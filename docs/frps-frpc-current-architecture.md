@@ -101,10 +101,10 @@ flowchart TB
 
 - `cmd/frps/main.go`：零参数启动，固定读取当前工作目录下的 `data/config.json`，加载配置和日志，启动 `app.App`。
 - `internal/app`：按顺序初始化认证管理器、数据库、超时设置、证书资产运行时、本机网络快照，再并发启动管理面、控制面和证书校验刷新循环。
-- `internal/dbschema`：同时提供 SQLite / MySQL 建表语句和严格的表结构校验；启动时只校验当前代码依赖的业务表，额外残留表不参与业务关系，不做 schema 迁移兼容。
+- `internal/dbschema`：`logicalTables` 是唯一表定义来源，SQLite / MySQL 只在类型与方言选项上分支；同时提供建表语句和严格的表结构校验。启动时只校验当前代码依赖的业务表，额外残留表不参与业务关系，不做 schema 迁移兼容。
 - `internal/api`：根包只保留认证、健康检查、系统信息、WebUI 静态托管和子路由装配；业务按 `groupconfig`、`ratepolicy`、`certassets`、`settings`、`diagnostics` 分包。
 - `internal/control`：`internal/app` 直接 import `internal/control/wiring`；`wiring` 拼装 `protocol`、`session`、`runtime`、`domain/runtime`、`repo` 和 `bind` 子包。`ConcreteSessionState` 是单 session 控制状态和分组身份的状态所有者：`Control` 统一保存 desired/applied/pending 配置，`identity` 只保存 ID / Name / Enabled / EffectiveIP / ClientSecretHash；Group、Pending、Recovery 按需从 `Control` 派生。listener、TCP stream 和 UDP session 也由它持有；`session/supervisor` 只负责 group slot、agent 生命周期和事件分发。
-- `internal/control/runtime`：负责监听器启动、失败重试、巡检恢复和数据面 serve；`TunnelRetryTracker` 按隧道做指数退避。
+- `internal/control/runtime`：负责监听器启动、失败重试、巡检恢复和数据面 serve；`TunnelRetryTracker` 按隧道做指数退避。`runtime` 只保留真实接口与结构体，不再提供 `session`、`repo`、`listener`、`bind`、`runtime/state` 的类型别名，调用方直接引用对应包。
 - `internal/settings`：`entrycerts` 管理全局入口证书绑定（WebUI HTTPS、控制端口 TLS），`timeouts` 管理可持久化的超时设置和变更历史。
 - `internal/certassets` + `internal/tlscerts`：证书资产生命周期与按 SNI / usage 的证书选择规则。
 - `internal/system`：`effective_ip` 归一化与监听地址展开。
@@ -278,7 +278,7 @@ erDiagram
 
 - `frps/cmd/frps/main.go`
 - `frps/internal/app/{app,database,network,observe,timeouts,cert_refresh,entry_certificates}.go`
-- `frps/internal/dbschema/schema.go`
+- `frps/internal/dbschema/{spec,generate,validate,load,load_sqlite,load_mysql}.go`
 - `frps/internal/api/{server,webui,auth,system}.go`
 - `frps/internal/api/groupconfig/`
 - `frps/internal/api/ratepolicy/`
@@ -293,7 +293,7 @@ erDiagram
 - `frps/internal/control/runtime/{scan,retry,recovery}.go`
 - `frps/internal/control/runtime/listener/`
 - `frps/internal/control/runtime/serve/{tcp,udp}/`
-- `frps/internal/control/runtime/state/types.go`
+- `frps/internal/control/runtime/state/{types,observe,stream,runtime,config,accessors}.go`
 - `frps/internal/control/bind/`
 - `frps/internal/control/repo/`
 - `frps/internal/certassets/`

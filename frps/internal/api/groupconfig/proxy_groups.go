@@ -10,6 +10,7 @@ import (
 	"fmt"
 	"strings"
 
+	"github.com/zightch/frp/frps/internal/api/httpx"
 	"github.com/zightch/frp/frps/internal/storage"
 	"github.com/zightch/frp/frps/internal/system"
 )
@@ -132,7 +133,7 @@ WHERE id = ?
 			return wrapUniqueConstraintError(err, "proxy group name already exists")
 		}
 		if result.RowsAffected == 0 {
-			return &Error{Status: 404, Message: "proxy group not found"}
+			return &httpx.Error{Status: 404, Message: "proxy group not found"}
 		}
 
 		item, err = s.loadProxyGroupByID(ctx, tx, id)
@@ -142,7 +143,7 @@ WHERE id = ?
 		return ProxyGroupView{}, err
 	}
 
-	s.refreshGroups(id)
+	httpx.RefreshGroups(s.refresher, id)
 	return item, nil
 }
 
@@ -168,7 +169,7 @@ func (s *Service) DeleteProxyGroup(ctx context.Context, id int64) error {
 			return fmt.Errorf("delete proxy group: %w", err)
 		}
 		if result.RowsAffected == 0 {
-			return &Error{Status: 404, Message: "proxy group not found"}
+			return &httpx.Error{Status: 404, Message: "proxy group not found"}
 		}
 		return nil
 	})
@@ -176,7 +177,7 @@ func (s *Service) DeleteProxyGroup(ctx context.Context, id int64) error {
 		return err
 	}
 
-	s.refreshGroups(id)
+	httpx.RefreshGroups(s.refresher, id)
 	return nil
 }
 
@@ -211,7 +212,7 @@ WHERE id = ?
 			return wrapUniqueConstraintError(err, "proxy group key rotation failed")
 		}
 		if result.RowsAffected == 0 {
-			return &Error{Status: 404, Message: "proxy group not found"}
+			return &httpx.Error{Status: 404, Message: "proxy group not found"}
 		}
 
 		item, err = s.loadProxyGroupByID(ctx, tx, id)
@@ -225,7 +226,7 @@ WHERE id = ?
 		return ProxyGroupView{}, "", err
 	}
 
-	s.refreshGroups(id)
+	httpx.RefreshGroups(s.refresher, id)
 	return item, key, nil
 }
 
@@ -248,7 +249,7 @@ WHERE id = ?
 	)
 	if err != nil {
 		if errors.Is(err, sql.ErrNoRows) {
-			return ProxyGroupView{}, &Error{Status: 404, Message: "proxy group not found"}
+			return ProxyGroupView{}, &httpx.Error{Status: 404, Message: "proxy group not found"}
 		}
 		return ProxyGroupView{}, fmt.Errorf("load proxy group: %w", err)
 	}
@@ -269,7 +270,7 @@ func (s *Service) normalizeCreateProxyGroup(payload ProxyGroupCreateRequest) (no
 		item.Enabled = *payload.Enabled
 	}
 	if item.Name == "" {
-		return normalizedProxyGroup{}, &Error{Status: 400, Message: "name is required"}
+		return normalizedProxyGroup{}, &httpx.Error{Status: 400, Message: "name is required"}
 	}
 
 	normalizedIP, err := s.normalizeSubmittedEffectiveIP(payload.EffectiveIP)
@@ -305,10 +306,10 @@ func (s *Service) normalizeProxyGroupPatch(current ProxyGroupView, payload Proxy
 		hasChange = true
 	}
 	if !hasChange {
-		return normalizedProxyGroup{}, &Error{Status: 400, Message: "at least one of name, effective_ip, enabled is required"}
+		return normalizedProxyGroup{}, &httpx.Error{Status: 400, Message: "at least one of name, effective_ip, enabled is required"}
 	}
 	if item.Name == "" {
-		return normalizedProxyGroup{}, &Error{Status: 400, Message: "name is required"}
+		return normalizedProxyGroup{}, &httpx.Error{Status: 400, Message: "name is required"}
 	}
 	return item, nil
 }
@@ -316,16 +317,16 @@ func (s *Service) normalizeProxyGroupPatch(current ProxyGroupView, payload Proxy
 func (s *Service) normalizeSubmittedEffectiveIP(raw string) (string, error) {
 	normalizedIP, err := system.NormalizeListenIP(raw)
 	if err != nil {
-		return "", &Error{Status: 400, Message: "effective_ip must be a valid IP literal"}
+		return "", &httpx.Error{Status: 400, Message: "effective_ip must be a valid IP literal"}
 	}
 	if system.IsSpecialListenIP(normalizedIP) {
 		return normalizedIP, nil
 	}
 	if s.network == nil {
-		return "", &Error{Status: 503, Message: "local network snapshot is unavailable"}
+		return "", &httpx.Error{Status: 503, Message: "local network snapshot is unavailable"}
 	}
 	if !s.network.Current().HasIP(normalizedIP) {
-		return "", &Error{Status: 400, Message: "effective_ip must be a current local IP"}
+		return "", &httpx.Error{Status: 400, Message: "effective_ip must be a current local IP"}
 	}
 	return normalizedIP, nil
 }
@@ -337,18 +338,18 @@ func (s *Service) withProxyGroupStatus(item ProxyGroupView) ProxyGroupView {
 
 func (s *Service) deriveProxyGroupStatus(enabled bool, effectiveIP string) (string, string) {
 	if !enabled {
-		return proxyGroupStatusDisabled, ""
+		return ProxyGroupStatusDisabled, ""
 	}
 	if system.IsSpecialListenIP(effectiveIP) {
-		return proxyGroupStatusEnabled, ""
+		return ProxyGroupStatusEnabled, ""
 	}
 	if s == nil || s.network == nil {
-		return proxyGroupStatusAbnormal, proxyGroupStatusReasonSnapshotUnavailable
+		return ProxyGroupStatusAbnormal, proxyGroupStatusReasonSnapshotUnavailable
 	}
 	if s.network.Current().HasIP(effectiveIP) {
-		return proxyGroupStatusEnabled, ""
+		return ProxyGroupStatusEnabled, ""
 	}
-	return proxyGroupStatusAbnormal, proxyGroupStatusReasonMissingLocalIP
+	return ProxyGroupStatusAbnormal, ProxyGroupStatusReasonMissingLocalIP
 }
 
 func generateClientCredentials() (string, string, string, error) {

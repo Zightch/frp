@@ -7,9 +7,9 @@ import (
 	"time"
 
 	controlbind "github.com/zightch/frp/frps/internal/control/bind"
-	controlruntime "github.com/zightch/frp/frps/internal/control/runtime"
 	controltcp "github.com/zightch/frp/frps/internal/control/runtime/serve/tcp"
 	controludp "github.com/zightch/frp/frps/internal/control/runtime/serve/udp"
+	controlruntimestate "github.com/zightch/frp/frps/internal/control/runtime/state"
 	"github.com/zightch/frp/frps/pkg/protocol"
 )
 
@@ -39,9 +39,9 @@ type sessionUDPDatagramForwardOperation struct {
 	frames     []protocol.Frame
 }
 
-type publicStream = controlruntime.Stream
+type publicStream = controlruntimestate.Stream
 
-type publicUDPSession = controlruntime.UDPSession
+type publicUDPSession = controlruntimestate.UDPSession
 
 func newSessionRuntimeIOWriter(server *Server, conn net.Conn, session *sessionState, configVersion uint64) sessionRuntimeIOWriter {
 	return sessionRuntimeIOWriter{
@@ -172,16 +172,4 @@ func (s *Server) handlePublicUDPDatagram(serve tunnelRuntimeServeContext, listen
 
 func newPublicUDPSession(sessionID uint32, tunnel protocol.TunnelEntry, remotePort uint16, listener controlbind.UDPListener, clientAddr *net.UDPAddr, idleTimeout time.Duration, now time.Time) *publicUDPSession {
 	return controludp.NewPublicSession(sessionID, tunnel, remotePort, listener, clientAddr, idleTimeout, now)
-}
-
-func cloneUDPAddr(addr *net.UDPAddr) *net.UDPAddr {
-	return controludp.CloneUDPAddr(addr)
-}
-
-func sockAddrFromNetAddr(addr net.Addr) protocol.SockAddr {
-	return controltcp.SockAddrFromNetAddr(addr)
-}
-
-func sockAddrString(addr protocol.SockAddr) string {
-	return controltcp.SockAddrString(addr)
 }

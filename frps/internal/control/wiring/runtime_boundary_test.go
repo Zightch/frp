@@ -11,6 +11,7 @@ import (
 	controlrepo "github.com/zightch/frp/frps/internal/control/repo"
 	controlruntime "github.com/zightch/frp/frps/internal/control/runtime"
 	controlobserve "github.com/zightch/frp/frps/internal/control/runtime/observe"
+	controlruntimestate "github.com/zightch/frp/frps/internal/control/runtime/state"
 	controlsession "github.com/zightch/frp/frps/internal/control/session"
 	"github.com/zightch/frp/frps/pkg/protocol"
 	"github.com/zightch/frp/frps/pkg/testsupport"
@@ -19,15 +20,15 @@ import (
 func TestRuntimeIssueStoreKeepsNewerConfigVersion(t *testing.T) {
 	store := controlruntime.NewIssueStore()
 
-	store.RecordForConfig(7, 2, "newer issue")
-	store.RecordForConfig(7, 1, "")
+	store.RecordForConfig(7, 2, "newer issue", controlruntime.RuntimeIssueKindBindError)
+	store.RecordForConfig(7, 1, "", controlruntime.RuntimeIssueKindNone)
 
 	issues := store.SnapshotReasons()
 	if got := issues[7]; got != "newer issue" {
 		t.Fatalf("expected newer config version issue to win, got %#v", issues)
 	}
 
-	store.RecordForConfig(7, 2, "")
+	store.RecordForConfig(7, 2, "", controlruntime.RuntimeIssueKindNone)
 	if issues := store.SnapshotReasons(); len(issues) != 0 {
 		t.Fatalf("expected runtime issue to clear on matching config version, got %#v", issues)
 	}
@@ -250,7 +251,7 @@ func TestRuntimeSnapshotIndexBuildsSessionTunnelAndConnectionTargets(t *testing.
 
 	targetTunnels := viewIndex.SelectTunnels(
 		[]controlrepo.GroupRuntime{group},
-		map[int64]string{8: "bind failed"},
+		map[int64]controlruntime.RuntimeIssue{8: {Reason: "bind failed", Kind: controlruntime.RuntimeIssueKindBindError}},
 		controlobserve.TunnelStatus,
 		controlobserve.RuntimeIssueKind,
 	)
@@ -311,7 +312,7 @@ func TestRuntimeSnapshotBuildsProjectionFromSessionState(t *testing.T) {
 	target := controlruntime.NewRuntimeSessionTarget(controlruntime.SessionSnapshot{
 		GroupID:   group.ID,
 		SessionID: 11,
-		Config: controlruntime.ObservedConfigState{
+		Config: controlruntimestate.ObservedConfigState{
 			State: state,
 			Group: controlrepo.GroupRuntime{
 				ID:          group.ID,

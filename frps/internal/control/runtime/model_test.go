@@ -4,6 +4,8 @@ import (
 	"net"
 	"testing"
 
+	controlbind "github.com/zightch/frp/frps/internal/control/bind"
+	controlruntimestate "github.com/zightch/frp/frps/internal/control/runtime/state"
 	"github.com/zightch/frp/frps/pkg/protocol"
 )
 
@@ -28,7 +30,7 @@ func TestSessionSnapshotActiveRuntimeGroup(t *testing.T) {
 		enabledTunnel(t, 2, protocol.ProtocolTCP, 8001, 8001),
 	}
 	base := SessionSnapshot{
-		Config: ObservedConfigState{
+		Config: controlruntimestate.ObservedConfigState{
 			Group: GroupRuntime{
 				ID:          7,
 				Name:        "g",
@@ -76,7 +78,7 @@ func TestCloseStartedTunnelListenersClosesAll(t *testing.T) {
 	tcpB := newFakeTCPListener("127.0.0.1:8001")
 	udp := newFakeUDPListener("127.0.0.1:9000")
 
-	CloseStartedTunnelListeners([]net.Listener{tcpA, tcpB}, []UDPListener{udp})
+	CloseStartedTunnelListeners([]net.Listener{tcpA, tcpB}, []controlbind.UDPListener{udp})
 
 	if !tcpA.isClosed() || !tcpB.isClosed() {
 		t.Fatalf("TCP 监听器应全部关闭: a=%v b=%v", tcpA.isClosed(), tcpB.isClosed())

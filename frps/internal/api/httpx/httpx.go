@@ -20,6 +20,44 @@ type ResponseError interface {
 // SessionGuard 校验管理会话；返回 false 表示已经写出未授权响应。
 type SessionGuard func(http.ResponseWriter, *http.Request) bool
 
+// GroupRuntimeRefresher 按代理组刷新控制面运行时配置。
+type GroupRuntimeRefresher interface {
+	RefreshGroup(groupID int64)
+}
+
+// TunnelRuntimeStatusReader 提供隧道运行时异常信息。
+type TunnelRuntimeStatusReader interface {
+	TunnelRuntimeIssues() map[int64]string
+}
+
+// RefreshGroups 去重并跳过非正数的组 ID 后，逐个刷新代理组运行时配置。
+func RefreshGroups(refresher GroupRuntimeRefresher, groupIDs ...int64) {
+	if refresher == nil {
+		return
+	}
+
+	seen := make(map[int64]struct{}, len(groupIDs))
+	for _, groupID := range groupIDs {
+		if groupID <= 0 {
+			continue
+		}
+		if _, ok := seen[groupID]; ok {
+			continue
+		}
+		seen[groupID] = struct{}{}
+		refresher.RefreshGroup(groupID)
+	}
+}
+
+// RequireService 检查服务是否可用；不可用时写出统一的 503 响应并返回 nil。
+func RequireService[T any](writer http.ResponseWriter, service *T) *T {
+	if service == nil {
+		WriteError(writer, &Error{Status: http.StatusServiceUnavailable, Message: "management store is unavailable"})
+		return nil
+	}
+	return service
+}
+
 type Error struct {
 	Status  int
 	Message string

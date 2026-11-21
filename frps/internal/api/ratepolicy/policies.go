@@ -8,6 +8,7 @@ import (
 	"net/http"
 	"strings"
 
+	"github.com/zightch/frp/frps/internal/api/httpx"
 	"github.com/zightch/frp/frps/internal/storage"
 	policycore "github.com/zightch/frp/frps/pkg/ratepolicy"
 )
@@ -121,7 +122,7 @@ WHERE id = ?
 			return wrapUniqueConstraintError(err, "rate policy name already exists")
 		}
 		if result.RowsAffected == 0 {
-			return &Error{Status: http.StatusNotFound, Message: "rate policy not found"}
+			return &httpx.Error{Status: http.StatusNotFound, Message: "rate policy not found"}
 		}
 
 		item, err = s.loadRatePolicyByID(ctx, tx, id)
@@ -135,7 +136,7 @@ WHERE id = ?
 		return RatePolicyView{}, err
 	}
 
-	s.refreshGroups(groupIDs...)
+	httpx.RefreshGroups(s.refresher, groupIDs...)
 	return item, nil
 }
 
@@ -149,7 +150,7 @@ func (s *Service) DeleteRatePolicy(ctx context.Context, id int64) error {
 			return err
 		}
 		if count > 0 {
-			return &Error{Status: http.StatusConflict, Message: "rate policy still has bound tunnels"}
+			return &httpx.Error{Status: http.StatusConflict, Message: "rate policy still has bound tunnels"}
 		}
 
 		result, err := tx.ExecContext(ctx, "DELETE FROM rate_policies WHERE id = ?", id)
@@ -157,7 +158,7 @@ func (s *Service) DeleteRatePolicy(ctx context.Context, id int64) error {
 			return fmt.Errorf("delete rate policy: %w", err)
 		}
 		if result.RowsAffected == 0 {
-			return &Error{Status: http.StatusNotFound, Message: "rate policy not found"}
+			return &httpx.Error{Status: http.StatusNotFound, Message: "rate policy not found"}
 		}
 		return nil
 	})
@@ -185,7 +186,7 @@ GROUP BY rp.id, rp.name, rp.mode, rp.downlink_bps, rp.uplink_bps, rp.created_at,
 	)
 	if err != nil {
 		if errors.Is(err, sql.ErrNoRows) {
-			return RatePolicyView{}, &Error{Status: http.StatusNotFound, Message: "rate policy not found"}
+			return RatePolicyView{}, &httpx.Error{Status: http.StatusNotFound, Message: "rate policy not found"}
 		}
 		return RatePolicyView{}, fmt.Errorf("load rate policy: %w", err)
 	}
@@ -243,12 +244,12 @@ ORDER BY t.group_id
 func normalizeRatePolicy(payload RatePolicyRequest) (normalizedRatePolicy, error) {
 	name := strings.TrimSpace(payload.Name)
 	if name == "" {
-		return normalizedRatePolicy{}, &Error{Status: http.StatusBadRequest, Message: "rate policy name is required"}
+		return normalizedRatePolicy{}, &httpx.Error{Status: http.StatusBadRequest, Message: "rate policy name is required"}
 	}
 
 	mode, err := policycore.ParseMode(payload.Mode)
 	if err != nil {
-		return normalizedRatePolicy{}, &Error{Status: http.StatusBadRequest, Message: err.Error()}
+		return normalizedRatePolicy{}, &httpx.Error{Status: http.StatusBadRequest, Message: err.Error()}
 	}
 	downlinkBPS, err := normalizeRateValue(payload.Downlink)
 	if err != nil {
@@ -270,11 +271,11 @@ func normalizeRatePolicy(payload RatePolicyRequest) (normalizedRatePolicy, error
 func normalizeRateValue(payload RateValueRequest) (int64, error) {
 	unit, err := policycore.ParseUnit(payload.Unit)
 	if err != nil {
-		return 0, &Error{Status: http.StatusBadRequest, Message: err.Error()}
+		return 0, &httpx.Error{Status: http.StatusBadRequest, Message: err.Error()}
 	}
 	bps, err := policycore.ToBPS(payload.Value, unit)
 	if err != nil {
-		return 0, &Error{Status: http.StatusBadRequest, Message: err.Error()}
+		return 0, &httpx.Error{Status: http.StatusBadRequest, Message: err.Error()}
 	}
 	return bps, nil
 }

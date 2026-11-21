@@ -1,5 +1,7 @@
 package protocol
 
+import "fmt"
+
 func MarshalStreamOpen(message StreamOpen) ([]byte, error) {
 	var enc bodyEncoder
 	enc.u32(message.TunnelID)
@@ -70,4 +72,17 @@ func UnmarshalStreamClose(data []byte) (StreamClose, error) {
 		return message, err
 	}
 	return message, dec.done()
+}
+
+// StreamCloseResult 把 stream.close 帧解析成对端关闭原因：
+// 带 StreamCloseFlagHalf 标志视为正常半关闭；否则视为中止并返回带原因码的错误。
+func StreamCloseResult(frame Frame) error {
+	closeMessage, err := UnmarshalStreamClose(frame.Body)
+	if err != nil {
+		return err
+	}
+	if frame.Flags&StreamCloseFlagHalf == 0 {
+		return fmt.Errorf("stream aborted: reason=%d", closeMessage.Reason)
+	}
+	return nil
 }

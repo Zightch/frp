@@ -9,6 +9,7 @@ import (
 
 type tunnelIssue struct {
 	Reason        string
+	Kind          RuntimeIssueKind
 	ConfigVersion uint64
 }
 
@@ -23,6 +24,30 @@ func NewIssueStore() *IssueStore {
 	}
 }
 
+// Snapshot 返回包含展示文案与结构化分类的问题快照。
+func (s *IssueStore) Snapshot() map[int64]RuntimeIssue {
+	if s == nil {
+		return nil
+	}
+
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+
+	if len(s.tunnels) == 0 {
+		return nil
+	}
+
+	issues := make(map[int64]RuntimeIssue, len(s.tunnels))
+	for tunnelID, issue := range s.tunnels {
+		issues[tunnelID] = RuntimeIssue{
+			Reason: issue.Reason,
+			Kind:   issue.Kind,
+		}
+	}
+	return issues
+}
+
+// SnapshotReasons 返回仅包含展示文案的问题快照，供既有 API 兼容使用。
 func (s *IssueStore) SnapshotReasons() map[int64]string {
 	if s == nil {
 		return nil
@@ -55,7 +80,7 @@ func (s *IssueStore) ClearTunnels(tunnels []protocol.TunnelEntry) {
 	}
 }
 
-func (s *IssueStore) RecordForConfig(tunnelID uint32, configVersion uint64, reason string) {
+func (s *IssueStore) RecordForConfig(tunnelID uint32, configVersion uint64, reason string, kind RuntimeIssueKind) {
 	if s == nil || tunnelID == 0 {
 		return
 	}
@@ -76,6 +101,7 @@ func (s *IssueStore) RecordForConfig(tunnelID uint32, configVersion uint64, reas
 
 	s.tunnels[int64(tunnelID)] = tunnelIssue{
 		Reason:        trimmedReason,
+		Kind:          kind,
 		ConfigVersion: configVersion,
 	}
 }

@@ -97,7 +97,7 @@ func (r *SQLRepository) decodeGroupRuntimeRow(ctx context.Context, row storage.R
 		return GroupRuntime{}, fmt.Errorf("decode group client secret hash: %w", err)
 	}
 
-	groupUpdatedAt := rowTime(row, "updated_at")
+	groupUpdatedAt := storage.RowTime(row, "updated_at")
 	tunnels, latestUpdatedAt, err := r.loadTunnels(ctx, group.ID)
 	if err != nil {
 		return GroupRuntime{}, err
@@ -158,10 +158,10 @@ ORDER BY t.id
 			return nil, time.Time{}, fmt.Errorf("decode group tunnel: %w", err)
 		}
 		tunnels = append(tunnels, tunnel)
-		tunnelUpdatedAt := rowTime(row, "updated_at")
+		tunnelUpdatedAt := storage.RowTime(row, "updated_at")
 		latestUpdatedAt = latestTime(latestUpdatedAt, tunnelUpdatedAt)
-		latestUpdatedAt = latestTime(latestUpdatedAt, rowTime(row, "rate_policy_binding_updated_at"))
-		latestUpdatedAt = latestTime(latestUpdatedAt, rowTime(row, "rate_policy_updated_at"))
+		latestUpdatedAt = latestTime(latestUpdatedAt, storage.RowTime(row, "rate_policy_binding_updated_at"))
+		latestUpdatedAt = latestTime(latestUpdatedAt, storage.RowTime(row, "rate_policy_updated_at"))
 	}
 
 	return tunnels, latestUpdatedAt, nil
@@ -224,8 +224,8 @@ func (r *SQLRepository) decodeTunnelRow(row storage.Row) (protocol.TunnelEntry, 
 		return tunnel, fmt.Errorf("rate policy: %w", err)
 	}
 
-	revisionUpdatedAt := latestTime(rowTime(row, "updated_at"), rowTime(row, "rate_policy_binding_updated_at"))
-	revisionUpdatedAt = latestTime(revisionUpdatedAt, rowTime(row, "rate_policy_updated_at"))
+	revisionUpdatedAt := latestTime(storage.RowTime(row, "updated_at"), storage.RowTime(row, "rate_policy_binding_updated_at"))
+	revisionUpdatedAt = latestTime(revisionUpdatedAt, storage.RowTime(row, "rate_policy_updated_at"))
 
 	tunnel = protocol.TunnelEntry{
 		TunnelName:  strings.TrimSpace(storage.RowString(row, "name")),

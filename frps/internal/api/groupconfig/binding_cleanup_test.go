@@ -228,7 +228,16 @@ func seedBinding(t *testing.T, store *storage.SQL, policyID, tunnelID int64) {
 
 func countBindingsByTunnel(t *testing.T, store *storage.SQL, tunnelID int64) int64 {
 	t.Helper()
-	return countRows(t, store, `SELECT COUNT(1) AS count FROM rate_policy_bindings WHERE tunnel_id = ?`, tunnelID)
+
+	checker := apiratepolicy.NewService(apiratepolicy.Options{Store: store})
+	bound, err := checker.HasTunnelBindings(context.Background(), store, tunnelID)
+	if err != nil {
+		t.Fatalf("check tunnel rate policy bindings: %v", err)
+	}
+	if bound {
+		return 1
+	}
+	return 0
 }
 
 func countRows(t *testing.T, store *storage.SQL, query string, args ...any) int64 {

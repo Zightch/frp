@@ -72,7 +72,7 @@ func wrapUniqueConstraintError(err error, message string) error {
 		return nil
 	}
 	if httpx.IsUniqueConstraintError(err) {
-		return &Error{Status: 409, Message: message}
+		return &httpx.Error{Status: 409, Message: message}
 	}
 	return err
 }

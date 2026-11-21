@@ -19,6 +19,7 @@ import (
 	"time"
 
 	"github.com/zightch/frp/frps/internal/api/groupconfig"
+	apiratepolicy "github.com/zightch/frp/frps/internal/api/ratepolicy"
 	authn "github.com/zightch/frp/frps/internal/auth"
 	"github.com/zightch/frp/frps/internal/dbschema"
 	"github.com/zightch/frp/frps/internal/storage"
@@ -2875,18 +2876,15 @@ func boolToInt(value bool) int {
 func countRatePolicyBindingsByTunnel(t *testing.T, store *storage.SQL, tunnelID int64) int64 {
 	t.Helper()
 
-	row, err := store.QueryOne(
-		`SELECT COUNT(1) AS count FROM rate_policy_bindings WHERE tunnel_id = ?`,
-		tunnelID,
-	)
+	checker := apiratepolicy.NewService(apiratepolicy.Options{Store: store})
+	bound, err := checker.HasTunnelBindings(context.Background(), store, tunnelID)
 	if err != nil {
 		t.Fatalf("count rate policy bindings: %v", err)
 	}
-	count, err := storage.RowInt64(row, "count")
-	if err != nil {
-		t.Fatalf("decode rate policy binding count: %v", err)
+	if bound {
+		return 1
 	}
-	return count
+	return 0
 }
 
 func insertProxyGroup(t *testing.T, store *storage.SQL, id int64, name, tokenID, tokenHash, effectiveIP string, enabled bool) {

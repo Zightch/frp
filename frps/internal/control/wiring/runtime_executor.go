@@ -6,6 +6,7 @@ import (
 	"sync"
 
 	controlruntime "github.com/zightch/frp/frps/internal/control/runtime"
+	controlruntimestate "github.com/zightch/frp/frps/internal/control/runtime/state"
 	controlsession "github.com/zightch/frp/frps/internal/control/session"
 	controlsessionexecutor "github.com/zightch/frp/frps/internal/control/session/executor"
 )
@@ -87,11 +88,11 @@ func (r *runtimeExecutor) StoreDrained(drain controlsessionexecutor.RuntimeDrain
 	r.storeDrained(drain.Streams, drain.UDPSessions)
 }
 
-func (r *runtimeExecutor) TakeDrainedStreams() map[uint32]*controlruntime.Stream {
+func (r *runtimeExecutor) TakeDrainedStreams() map[uint32]*controlruntimestate.Stream {
 	return r.takeDrainedStreams()
 }
 
-func (r *runtimeExecutor) TakeDrainedUDPSessions() []*controlruntime.UDPSession {
+func (r *runtimeExecutor) TakeDrainedUDPSessions() []*controlruntimestate.UDPSession {
 	return r.takeDrainedUDPSessions()
 }
 

@@ -34,12 +34,6 @@ func (s *Server) writeFrameWithSession(conn net.Conn, session *sessionState, fra
 	return s.frameWriter(conn, session).WriteFrame(frame)
 }
 
-func (s *Server) writeFramesWithSession(conn net.Conn, session *sessionState, frames ...protocol.Frame) error {
-	session.WriteMu.Lock()
-	defer session.WriteMu.Unlock()
-	return s.frameWriter(conn, session).WriteFrames(frames...)
-}
-
 func (s *Server) writeRuntimeFrameWithSession(conn net.Conn, session *sessionState, configVersion uint64, frame protocol.Frame) error {
 	if !session.LockRuntimeIOWrite(configVersion) {
 		return errRuntimeIOStopped

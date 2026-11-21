@@ -19,20 +19,21 @@
 - `internal/system` 根包只保留 effective-IP 归一化，网络、端口、指标各自成包。
 - frps / frpc 的 build、vet、全量测试、`-tags testhooks`、关键包 `-race` 和两条 e2e 全部通过。
 
-本轮不做：
+本轮不做 / 待定：
 
 - `pkg/protocol/codec`、`wiring` 前缀组、`frpc/client` 前缀组的拆包（依赖先抽接口）。
 - 恢复请求每隧道只关闭一个绑定（待定）。
 
 ## 2. 当前现状
 
-- `control/runtime` 覆盖率 `16.2%`，`control/runtime/state` 覆盖率 `39.5%`，`dbschema` 没有测试。
-- `rate_policy_bindings` 有多个写入点，删除隧道和删除分组时绑定清理不完整。
-- SQLite / MySQL 各有一份手写 `CREATE TABLE` 副本，和 `tableSpec` 存在漂移风险。
-- `ConcreteSessionState` 保存 `DesiredGroup`、`Group`、`Pending`、`Recovery` 镜像字段，与 `Control` 重复；`RefreshPendingConfig` 已无调用方。
-- `internal/system` 把网络快照、端口占用和指标采集放在同一个包。
-- `internal/system/network_snapshot_fake.go` 有两个零引用替身。
-- e2e 的 `bad_token` / `disabled_group` 等待 `frpc` 退出，与当前固定 `5s` 重连行为不一致。
+- `control/runtime` 覆盖率 `84.4%`，`control/runtime/state` 覆盖率 `99.8%`，`dbschema` 有测试且覆盖率 `68.9%`。
+- `rate_policy_bindings` 只在 `api/ratepolicy` 写入，删除隧道、删除分组和绑定清理处于同一事务；SQLite / MySQL 建表语句统一由 `tableSpec` 生成，手写 `CREATE TABLE` 副本已删除。
+- `ConcreteSessionState` 只保存 `Control` 和 `identity`，`DesiredGroup`、`Group`、`Pending`、`Recovery` 镜像字段和死方法 `RefreshPendingConfig` 已删除。
+- `internal/system` 已拆成 `network/`、`portowner/`、`stats/`，根包只保留 effective-IP 归一化，两个零引用替身已删除。
+- `bad_token` / `disabled_group` e2e 按 info 级日志契约断言，CI 配置覆盖 `happy_path`、`bad_token`、`disabled_group` 和 `management-webui`。
+- 构建入口由 Makefile 统一，`make all` 构建全部支持平台并可选打包。
+- 本批完成 `dbschema` 单一表定义、`runtime/state` 原 `types.go` 拆分、零引用死代码与 `runtime` 纯别名层删除、管理 API 去重和 runtime issue 结构化 kind。
+- 剩余待办：恢复请求每隧道只关闭一个绑定（待定）；`pkg/protocol/codec_*.go`、`wiring` 前缀组、`frpc/client` 前缀组暂不拆包。
 
 ## 3. 工作内容
 
@@ -55,6 +56,18 @@
 - [x] `RuntimeState` 新增 `AttachedConfigVersion`：监听器挂载时写入，空闲重置和冻结时清零；`RuntimeSnapshotIndex` 不再借用 `Runtime.Generation`。
 - [x] 删除无生产调用方的 `IssueStore.Record` 与 `wiring.recordTunnelRuntimeIssue`，保留 `RecordForConfig`。
 - [x] 用 `FRPS_TEST_MYSQL_DSN` 在 MySQL 8.4.8 真实实例验证生成 DDL：清表、`Ensure` 幂等、逐表 `validateTable`、断言 10 张表存在。
+- [x] `dbschema` 的 10 张表合并到 `spec.go` 的唯一 `logicalTables`，SQLite / MySQL 只在类型与方言选项上分支；拆成 `spec.go`、`generate.go`、`validate.go`、`load.go`、`load_sqlite.go`、`load_mysql.go`，删除 `schema.go`，生成 DDL 与重构前逐字一致。
+- [x] `api/groupconfig` 读路径改走 `BindingChecker.HasTunnelBindings`，绑定表读写只保留在 `api/ratepolicy`。
+- [x] `runtime/state` 的原 `types.go` 拆成 `types.go`、`observe.go`、`stream.go`、`runtime.go`、`config.go`、`accessors.go`；过期“镜像字段”注释与测试文件名改为“派生字段”。
+- [x] 删除 frps 侧 `wiring` 的 `writeFrame`、`writeError`、`writeFramesWithSession`、`replyTCPWorkRegisterError`、`cloneUDPAddr`、`sockAddrFromNetAddr`、`sockAddrString`，`protocol` 的 `longstr`，`ratepolicy.NormalizeMode`；删除 frpc 侧 `sessionState.stream`，`setSnapshot`、`currentState` 移到 `_test.go`。
+- [x] 管理 API 去重：`httpx.Error` 成为唯一错误类型，`GroupRuntimeRefresher`、`TunnelRuntimeStatusReader` 收进 `httpx`，`RefreshGroups`、`RequireService` 各一份，`storage.RowTime` 取代 4 份 `rowTime`，`protocol.StreamCloseResult` 取代两份 `closeResult`。
+- [x] runtime issue 带结构化 kind：`IssueStore` 保存 `{Reason, Kind}`，`RuntimeIssueKind` 直接读 kind；三处端口冲突判定收成 `listener.IsListenPortConflictError`；`TunnelIDForBinding` 移到 `session` 包。
+- [x] 删除 `runtime` 纯别名层：删除 `control/runtime` 顶层类型别名文件与 `interface.go` 中的 10 个纯别名，调用方直接引用 `session`、`repo`、`listener`、`bind`、`runtime/state`。
+- [x] 删除 `api/groupconfig` 状态常量的导出与私有别名双份定义，`ProxyGroupStatusReasonSnapshotUnavailable` 改为私有。
+- [x] 两处 `abortStream` 保留对称实现并注明不跨包抽象的原因。
+- [x] `framebuf` 两个依赖 `sync.Pool` 内部身份的测试改为只断言可观察结果，删除 race 辅助文件；连续 50 次非 race、5 次 race 稳定。
+- [x] GitHub e2e 增加 `bad_token`、`disabled_group`，GitLab 增加 e2e job；文档规则明确 `docs/progress/` 归档豁免当前用词规则。
+- [x] 跑 frps / frpc build、vet、全量测试、`-tags testhooks`、`runtime` / `wiring` / `session` 的 `-race`、MySQL 集成、`happy_path` / `hot_reload` / `bad_token` / `disabled_group` 四条 e2e 和 gofmt。
 
 ## 4. 实现细节
 
@@ -87,5 +100,7 @@
 
 ## 7. 已完成
 
-- [x] 2026-11-20 第二轮：补测试降低风险并处理 5 个遗留项，详见 `docs/progress/2026-11-20.md` 第二轮一节。本轮尚未提交。
-- [x] 2026-11-20 第三轮：`LocalHost` 改用 `protocol.Host`、监听器显式记录 `AttachedConfigVersion`、删除非版本化 Issue 写入，并在 MySQL 8.4.8 真实实例验证生成 DDL；只剩恢复请求单绑定待定，详见 `docs/progress/2026-11-20.md` 第三轮一节。尚未提交。
+- [x] 2026-11-20 第二轮：补测试降低风险并处理 5 个遗留项，`7afbb56`，详见 `docs/progress/2026-11-20.md` 第二轮一节。
+- [x] 2026-11-20 第三轮：`LocalHost` 改用 `protocol.Host`、监听器显式记录 `AttachedConfigVersion`、删除非版本化 Issue 写入，并在 MySQL 8.4.8 真实实例验证生成 DDL，`5957a11`，详见 `docs/progress/2026-11-20.md` 第三轮一节；只剩恢复请求单绑定待定。
+- [x] 2026-11-21 构建入口：`make all` 构建全部支持平台并可选打包，`88784f2`。
+- [x] 2026-11-21 第三轮复审整理：`dbschema` 单一 `logicalTables` 与文件拆分、`rate_policy_bindings` 读路径注入 seam、`runtime/state/types.go` 拆分、零引用死代码与 `runtime` 纯别名层删除、管理 API 去重、runtime issue 结构化 kind、`framebuf` 测试稳定化、CI 补 e2e，详见 `docs/progress/2026-11-21.md`。

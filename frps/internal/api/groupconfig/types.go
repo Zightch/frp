@@ -2,8 +2,8 @@ package groupconfig
 
 import (
 	"context"
-	"net/http"
 
+	"github.com/zightch/frp/frps/internal/api/httpx"
 	"github.com/zightch/frp/frps/internal/storage"
 	"github.com/zightch/frp/frps/internal/system/network"
 )
@@ -13,34 +13,15 @@ const (
 	ProxyGroupStatusDisabled = "禁用"
 	ProxyGroupStatusAbnormal = "异常"
 
-	ProxyGroupStatusReasonMissingLocalIP      = "已配置 IP 当前不存在于本机"
-	ProxyGroupStatusReasonSnapshotUnavailable = "本机 IP 列表暂不可用"
+	ProxyGroupStatusReasonMissingLocalIP = "已配置 IP 当前不存在于本机"
 
 	TunnelStatusEnabled  = "启用"
 	TunnelStatusDisabled = "禁用"
 	TunnelStatusAbnormal = "异常"
 )
 
-const (
-	proxyGroupStatusEnabled  = ProxyGroupStatusEnabled
-	proxyGroupStatusDisabled = ProxyGroupStatusDisabled
-	proxyGroupStatusAbnormal = ProxyGroupStatusAbnormal
-
-	proxyGroupStatusReasonMissingLocalIP      = ProxyGroupStatusReasonMissingLocalIP
-	proxyGroupStatusReasonSnapshotUnavailable = ProxyGroupStatusReasonSnapshotUnavailable
-
-	tunnelStatusEnabled  = TunnelStatusEnabled
-	tunnelStatusDisabled = TunnelStatusDisabled
-	tunnelStatusAbnormal = TunnelStatusAbnormal
-)
-
-type GroupRuntimeRefresher interface {
-	RefreshGroup(groupID int64)
-}
-
-type TunnelRuntimeStatusReader interface {
-	TunnelRuntimeIssues() map[int64]string
-}
+// proxyGroupStatusReasonSnapshotUnavailable 仅用于包内状态推导，不对外导出。
+const proxyGroupStatusReasonSnapshotUnavailable = "本机 IP 列表暂不可用"
 
 // BindingCleaner 负责清理限速策略绑定，由 ratepolicy 一侧实现。
 // 调用方必须传入当前事务，以保证级联清理与业务删除处于同一事务。
@@ -49,27 +30,27 @@ type BindingCleaner interface {
 	DeleteBindingsByGroupID(ctx context.Context, tx *storage.Tx, groupID int64) error
 }
 
+// BindingChecker 查询隧道是否仍被限速策略绑定，由 ratepolicy 一侧实现。
+type BindingChecker interface {
+	HasTunnelBindings(ctx context.Context, conn storage.Conn, tunnelID int64) (bool, error)
+}
+
 type Options struct {
 	Store            *storage.SQL
 	Network          network.SnapshotReader
-	RuntimeRefresher GroupRuntimeRefresher
-	RuntimeStatus    TunnelRuntimeStatusReader
+	RuntimeRefresher httpx.GroupRuntimeRefresher
+	RuntimeStatus    httpx.TunnelRuntimeStatusReader
 	BindingCleaner   BindingCleaner
+	BindingChecker   BindingChecker
 }
 
 type Service struct {
 	store          *storage.SQL
 	network        network.SnapshotReader
-	refresher      GroupRuntimeRefresher
-	runtime        TunnelRuntimeStatusReader
+	refresher      httpx.GroupRuntimeRefresher
+	runtime        httpx.TunnelRuntimeStatusReader
 	bindingCleaner BindingCleaner
-}
-
-type Error struct {
-	Status  int
-	Message string
-	Code    string
-	Details any
+	bindingChecker BindingChecker
 }
 
 type ProxyGroupView struct {
@@ -154,32 +135,4 @@ type normalizedTunnel struct {
 	LocalStart  int64
 	LocalEnd    int64
 	Enabled     bool
-}
-
-func (e *Error) Error() string {
-	if e == nil {
-		return ""
-	}
-	return e.Message
-}
-
-func (e *Error) HTTPStatus() int {
-	if e == nil || e.Status == 0 {
-		return http.StatusInternalServerError
-	}
-	return e.Status
-}
-
-func (e *Error) HTTPCode() string {
-	if e == nil {
-		return ""
-	}
-	return e.Code
-}
-
-func (e *Error) HTTPDetails() any {
-	if e == nil {
-		return nil
-	}
-	return e.Details
 }

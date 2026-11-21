@@ -184,7 +184,7 @@ func (m *workConnMux) dispatch(frame protocol.Frame, release func()) (bool, erro
 		if err != nil {
 			return false, nil
 		}
-		stream.peerClose(closeResult(frame))
+		stream.peerClose(protocol.StreamCloseResult(frame))
 		return false, nil
 
 	case protocol.TypeStreamPause:
@@ -404,6 +404,7 @@ func (m *workConnMux) register(streamID uint32, requestID uint32) (*workMuxStrea
 }
 
 // abortStream 以中止语义结束一条流：发送 stream.close(flags=0) 并本地摘除。
+// 与 frps 侧的实现保持对称；流类型和 mux 内部状态不同，不做跨包抽象。
 func (m *workConnMux) abortStream(streamID uint32, reason uint16) {
 	if _, err := m.stream(streamID); err != nil {
 		return
@@ -478,17 +479,4 @@ func (m *workConnMux) close() {
 	for _, stream := range streams {
 		stream.abort(errWorkConnMuxClosed)
 	}
-}
-
-// closeResult 把 stream.close 解析成对端关闭原因。
-// half=1 视为正常半关闭，half=0 视为中止。
-func closeResult(frame protocol.Frame) error {
-	closeMessage, err := protocol.UnmarshalStreamClose(frame.Body)
-	if err != nil {
-		return err
-	}
-	if frame.Flags&protocol.StreamCloseFlagHalf == 0 {
-		return fmt.Errorf("stream aborted: reason=%d", closeMessage.Reason)
-	}
-	return nil
 }

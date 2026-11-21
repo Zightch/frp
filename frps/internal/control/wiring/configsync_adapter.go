@@ -39,7 +39,7 @@ func (s *Server) handleConfigAck(conn net.Conn, logger *slog.Logger, session *se
 			Group:                 appliedConfig.Group,
 			Snapshot:              appliedConfig.Snapshot,
 			ResolveEffectiveIP:    s.resolveGroupEffectiveIP,
-			RecordRuntimeIssue:    s.recordTunnelRuntimeIssueForConfig,
+			RecordRuntimeIssue:    s.recordTunnelRuntimeIssueForError,
 			RuntimeReason:         controlruntime.BuildGroupEffectiveIPRuntimeReason,
 			StartupRejectedReason: controlruntime.BuildInitialStartupRejectedReason,
 		})

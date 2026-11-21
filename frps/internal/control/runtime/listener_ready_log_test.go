@@ -5,6 +5,7 @@ import (
 	"reflect"
 	"testing"
 
+	controllistener "github.com/zightch/frp/frps/internal/control/runtime/listener"
 	"github.com/zightch/frp/frps/pkg/protocol"
 )
 
@@ -50,7 +51,7 @@ func (l stubUDPListener) LocalAddr() net.Addr                          { return 
 func TestLogTCPTunnelListenersReadyKeepsSinglePortDetail(t *testing.T) {
 	logger := &recordingLogger{}
 	tunnel := protocol.TunnelEntry{TunnelID: 3, RemoteStart: 8443, RemoteEnd: 8443}
-	logTCPTunnelListenersReady(logger, []TCPTunnelListener{
+	logTCPTunnelListenersReady(logger, []controllistener.TCPTunnelListener{
 		{Tunnel: tunnel, RemotePort: 8443, Listener: stubTCPListener{addr: "0.0.0.0:8443"}},
 		{Tunnel: tunnel, RemotePort: 8443, Listener: stubTCPListener{addr: "[::]:8443"}},
 	})
@@ -73,7 +74,7 @@ func TestLogTCPTunnelListenersReadyKeepsSinglePortDetail(t *testing.T) {
 func TestLogTCPTunnelListenersReadySummarizesRange(t *testing.T) {
 	logger := &recordingLogger{}
 	tunnel := protocol.TunnelEntry{TunnelID: 5, RemoteStart: 10000, RemoteEnd: 10002}
-	logTCPTunnelListenersReady(logger, []TCPTunnelListener{
+	logTCPTunnelListenersReady(logger, []controllistener.TCPTunnelListener{
 		{Tunnel: tunnel, RemotePort: 10000, Listener: stubTCPListener{addr: "0.0.0.0:10000"}},
 		{Tunnel: tunnel, RemotePort: 10000, Listener: stubTCPListener{addr: "[::]:10000"}},
 		{Tunnel: tunnel, RemotePort: 10001, Listener: stubTCPListener{addr: "0.0.0.0:10001"}},
@@ -97,7 +98,7 @@ func TestLogTCPTunnelListenersReadySummarizesRange(t *testing.T) {
 func TestLogUDPTunnelListenersReadySummarizesRange(t *testing.T) {
 	logger := &recordingLogger{}
 	tunnel := protocol.TunnelEntry{TunnelID: 6, RemoteStart: 10000, RemoteEnd: 10001}
-	logUDPTunnelListenersReady(logger, []UDPTunnelListener{
+	logUDPTunnelListenersReady(logger, []controllistener.UDPTunnelListener{
 		{Tunnel: tunnel, RemotePort: 10000, Listener: stubUDPListener{addr: "0.0.0.0:10000"}},
 		{Tunnel: tunnel, RemotePort: 10001, Listener: stubUDPListener{addr: "0.0.0.0:10001"}},
 	})

@@ -3,6 +3,7 @@ package runtime
 import (
 	"testing"
 
+	controlruntimestate "github.com/zightch/frp/frps/internal/control/runtime/state"
 	controlsession "github.com/zightch/frp/frps/internal/control/session"
 	"github.com/zightch/frp/frps/pkg/observe"
 	"github.com/zightch/frp/frps/pkg/protocol"
@@ -18,7 +19,7 @@ func sampleSessionSnapshot(t *testing.T) SessionSnapshot {
 	return SessionSnapshot{
 		GroupID:   11,
 		SessionID: 22,
-		Config: ObservedConfigState{
+		Config: controlruntimestate.ObservedConfigState{
 			Group: GroupRuntime{
 				ID:          11,
 				Name:        "group-a",
@@ -250,7 +251,7 @@ func TestRuntimeSnapshotIndexSelectNonListeningEnabledTunnels(t *testing.T) {
 	index := NewRuntimeSnapshotIndex([]SessionSnapshot{{
 		GroupID:   1,
 		SessionID: 10,
-		Config: ObservedConfigState{
+		Config: controlruntimestate.ObservedConfigState{
 			Group: GroupRuntime{ID: 1, Enabled: true, Snapshot: ConfigSnapshot{Tunnels: tunnels}},
 		},
 		Runtime: ObservedState{ActiveTunnelIDs: map[uint32]struct{}{1: {}}},
@@ -282,7 +283,7 @@ func TestRuntimeSnapshotIndexSelectTunnelsProjectsIssueAndListeners(t *testing.T
 	index := NewRuntimeSnapshotIndex([]SessionSnapshot{{
 		GroupID:   1,
 		SessionID: 10,
-		Config: ObservedConfigState{
+		Config: controlruntimestate.ObservedConfigState{
 			Group: GroupRuntime{ID: 1, Enabled: true, Snapshot: ConfigSnapshot{Version: 3, Tunnels: tunnels}},
 		},
 		Runtime: ObservedState{
@@ -296,18 +297,18 @@ func TestRuntimeSnapshotIndexSelectTunnelsProjectsIssueAndListeners(t *testing.T
 	group := GroupRuntime{ID: 1, Snapshot: ConfigSnapshot{Version: 3, Tunnels: tunnels}}
 	targets := index.SelectTunnels(
 		[]GroupRuntime{group, {ID: 2, Snapshot: ConfigSnapshot{Tunnels: []protocol.TunnelEntry{enabledTunnel(t, 9, protocol.ProtocolUDP, 7000, 7000)}}}},
-		map[int64]string{1: "  bind failed  "},
+		map[int64]RuntimeIssue{1: {Reason: "  bind failed  ", Kind: "issue"}},
 		func(tunnel protocol.TunnelEntry, reason string) (string, string) {
 			if reason == "" {
 				return "running", ""
 			}
 			return "failed", "status:" + reason
 		},
-		func(reason string) string {
-			if reason == "" {
+		func(issue RuntimeIssue) string {
+			if issue.Kind == "" {
 				return "none"
 			}
-			return "issue"
+			return string(issue.Kind)
 		},
 	)
 

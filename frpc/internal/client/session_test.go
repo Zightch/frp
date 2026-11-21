@@ -43,3 +43,10 @@ func TestSameTunnelExecutionDetectsExecutionChanges(t *testing.T) {
 		t.Fatal("expected remote port change to invalidate execution equality")
 	}
 }
+
+// setSnapshot 仅用于测试：直接写入会话快照，避免为测试保留生产 API。
+func (s *sessionState) setSnapshot(snapshot protocol.ConfigPush) {
+	s.snapshotMu.Lock()
+	defer s.snapshotMu.Unlock()
+	s.snapshot = snapshot
+}

@@ -420,6 +420,29 @@ func TestStreamCloseFlags(t *testing.T) {
 	}
 }
 
+func TestStreamCloseResultDistinguishesHalfCloseAndAbort(t *testing.T) {
+	body, err := MarshalStreamClose(StreamClose{Reason: CloseReasonEOF})
+	if err != nil {
+		t.Fatalf("marshal close: %v", err)
+	}
+
+	if err := StreamCloseResult(Frame{Flags: StreamCloseFlagHalf, Body: body}); err != nil {
+		t.Fatalf("half close should be accepted, got %v", err)
+	}
+
+	err = StreamCloseResult(Frame{Body: body})
+	if err == nil {
+		t.Fatal("expected abort error without half flag")
+	}
+	if !strings.Contains(err.Error(), "stream aborted") {
+		t.Fatalf("unexpected abort error: %v", err)
+	}
+
+	if err := StreamCloseResult(Frame{Flags: StreamCloseFlagHalf, Body: []byte{1}}); err == nil {
+		t.Fatal("expected decode error for truncated close body")
+	}
+}
+
 func TestParseFrameInPlaceAliasesBody(t *testing.T) {
 	wire, err := Frame{
 		Type: TypeStreamData,

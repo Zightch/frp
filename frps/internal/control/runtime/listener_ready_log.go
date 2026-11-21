@@ -5,9 +5,11 @@ import (
 	"net"
 	"strconv"
 	"strings"
+
+	controllistener "github.com/zightch/frp/frps/internal/control/runtime/listener"
 )
 
-func logTCPTunnelListenersReady(logger Logger, runtimes []TCPTunnelListener) {
+func logTCPTunnelListenersReady(logger Logger, runtimes []controllistener.TCPTunnelListener) {
 	if logger == nil || len(runtimes) == 0 {
 		return
 	}
@@ -45,7 +47,7 @@ func logTCPTunnelListenersReady(logger Logger, runtimes []TCPTunnelListener) {
 	)
 }
 
-func logUDPTunnelListenersReady(logger Logger, runtimes []UDPTunnelListener) {
+func logUDPTunnelListenersReady(logger Logger, runtimes []controllistener.UDPTunnelListener) {
 	if logger == nil || len(runtimes) == 0 {
 		return
 	}

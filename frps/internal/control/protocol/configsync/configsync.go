@@ -23,7 +23,7 @@ type InitialRuntimeValidationOptions struct {
 	Group                 controldomainruntime.GroupRuntime
 	Snapshot              controldomainruntime.ConfigSnapshot
 	ResolveEffectiveIP    func(controldomainruntime.GroupRuntime) (string, error)
-	RecordRuntimeIssue    func(tunnelID uint32, configVersion uint64, reason string)
+	RecordRuntimeIssue    func(tunnelID uint32, configVersion uint64, reason string, cause error)
 	RuntimeReason         func(controldomainruntime.GroupRuntime, error) string
 	StartupRejectedReason func(controldomainruntime.GroupRuntime, error) (string, bool)
 }
@@ -127,7 +127,7 @@ func ValidateInitialRuntime(options InitialRuntimeValidationOptions) error {
 		reason := options.RuntimeReason(options.Group, err)
 		if options.RecordRuntimeIssue != nil {
 			for _, tunnel := range controldomainruntime.EnabledTunnels(options.Snapshot) {
-				options.RecordRuntimeIssue(tunnel.TunnelID, options.Snapshot.Version, reason)
+				options.RecordRuntimeIssue(tunnel.TunnelID, options.Snapshot.Version, reason, err)
 			}
 		}
 		if reason, ok := options.StartupRejectedReason(options.Group, err); ok {

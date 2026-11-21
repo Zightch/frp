@@ -2,26 +2,7 @@ package runtime
 
 import (
 	"time"
-
-	controlsession "github.com/zightch/frp/frps/internal/control/session"
 )
-
-// TunnelIDForBinding returns the tunnel ID for a binding key based on the session state.
-func TunnelIDForBinding(state controlsession.SessionState, key controlsession.BindingKey) uint32 {
-	if state.Applied == nil {
-		return 0
-	}
-
-	for _, tunnel := range state.Applied.Snapshot.Tunnels {
-		if !tunnel.Enabled || tunnel.Protocol != key.Protocol {
-			continue
-		}
-		if key.Port >= tunnel.RemoteStart && key.Port <= tunnel.RemoteEnd {
-			return tunnel.TunnelID
-		}
-	}
-	return 0
-}
 
 type activeRuntimeTunnelIDProvider interface {
 	ActiveRuntimeTunnelIDs() map[uint32]struct{}

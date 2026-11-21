@@ -58,15 +58,6 @@ func (e *bodyEncoder) shortstr(value string) error {
 	return nil
 }
 
-func (e *bodyEncoder) longstr(value string) error {
-	if uint64(len(value)) > math.MaxUint32 {
-		return NewError(ErrorCodeProtocolBadBody, "longstr too long: %d", len(value))
-	}
-	e.u32(uint32(len(value)))
-	e.bytes([]byte(value))
-	return nil
-}
-
 type bodyDecoder struct {
 	data   []byte
 	offset int
@@ -148,18 +139,6 @@ func (d *bodyDecoder) u64() (uint64, error) {
 
 func (d *bodyDecoder) shortstr() (string, error) {
 	length, err := d.u16()
-	if err != nil {
-		return "", err
-	}
-	value, err := d.fixedBytes(int(length))
-	if err != nil {
-		return "", err
-	}
-	return string(value), nil
-}
-
-func (d *bodyDecoder) longstr() (string, error) {
-	length, err := d.u32()
 	if err != nil {
 		return "", err
 	}

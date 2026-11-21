@@ -130,11 +130,10 @@ func (h *Handler) requireManagementSession(writer http.ResponseWriter, request *
 }
 
 func (h *Handler) requireService(writer http.ResponseWriter) *Service {
-	if h == nil || h.service == nil {
-		httpx.WriteError(writer, &httpx.Error{Status: http.StatusServiceUnavailable, Message: "management store is unavailable"})
-		return nil
+	if h == nil {
+		return httpx.RequireService[Service](writer, nil)
 	}
-	return h.service
+	return httpx.RequireService(writer, h.service)
 }
 
 type ratePolicyResourceKind int

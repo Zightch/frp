@@ -5,24 +5,16 @@ import (
 	"net"
 
 	controlbind "github.com/zightch/frp/frps/internal/control/bind"
-	controlrepo "github.com/zightch/frp/frps/internal/control/repo"
-	controllistener "github.com/zightch/frp/frps/internal/control/runtime/listener"
 	controlruntimestate "github.com/zightch/frp/frps/internal/control/runtime/state"
 	controlsession "github.com/zightch/frp/frps/internal/control/session"
 	"github.com/zightch/frp/frps/pkg/observe"
 	"github.com/zightch/frp/frps/pkg/protocol"
 )
 
-// SessionState 是 controlsession.SessionState 的别名
-type SessionState = controlsession.SessionState
-
-// Repository 是 controlrepo.Repository 的别名
-type Repository = controlrepo.Repository
-
 // ActiveSession 表示活跃会话
 type ActiveSession struct {
 	Conn    net.Conn
-	Session *SessionState
+	Session *controlsession.SessionState
 }
 
 // TunnelRuntimeServeContext 定义隧道运行时服务上下文
@@ -33,16 +25,6 @@ type TunnelRuntimeServeContext struct {
 	Tunnel     protocol.TunnelEntry
 	RemotePort uint16
 }
-
-type TunnelListenerBatch = controllistener.TunnelListenerBatch
-type TCPTunnelListener = controllistener.TCPTunnelListener
-type UDPTunnelListener = controllistener.UDPTunnelListener
-
-// BindKind 是 controlbind.BindKind 的别名
-type BindKind = controlbind.BindKind
-
-// UDPListener 是 controlbind.UDPListener 的别名
-type UDPListener = controllistener.UDPListener
 
 // Logger 定义日志接口
 type Logger interface {
@@ -63,9 +45,6 @@ type RuntimeExecutor struct {
 	Logger  *slog.Logger
 	Session SessionStateProjectionTarget
 }
-
-// Event 是 controlsession.Event 的别名
-type Event = controlsession.Event
 
 // RuntimeSnapshotIndex 定义运行时快照索引
 type RuntimeSnapshotIndex struct {
@@ -88,7 +67,7 @@ type RuntimeSessionTarget struct {
 	EffectiveIP       string
 	Snapshot          ConfigSnapshot
 	LastAckedVersion  uint64
-	Pending           *RuntimePendingConfigTarget
+	Pending           *controlruntimestate.RuntimePendingConfig
 	RecoveryMode      observe.RecoveryMode
 	RuntimeFrozen     bool
 	ListenersStarted  bool
@@ -103,9 +82,6 @@ type RuntimeSessionTarget struct {
 	ListenersByTunnel map[uint32][]RuntimeListenerTarget
 	MissingByTunnel   map[uint32]RuntimeMissingListenerTarget
 }
-
-// RuntimePendingConfigTarget 定义运行时待定配置目标
-type RuntimePendingConfigTarget = controlruntimestate.RuntimePendingConfig
 
 // RuntimeListenerTarget 定义运行时监听器目标
 type RuntimeListenerTarget struct {
@@ -163,9 +139,6 @@ type RuntimeTunnelTarget struct {
 	MissingPorts []uint16
 }
 
-// RuntimeObservedConfig 定义运行时观察到的配置
-type RuntimeObservedConfig = controlruntimestate.RuntimeObservedConfig
-
 // SessionRuntimeStartTarget defines the interface for session runtime start operations.
 // This interface is implemented by the control package's sessionRuntimeStartTarget.
 type SessionRuntimeStartTarget interface {
@@ -174,7 +147,7 @@ type SessionRuntimeStartTarget interface {
 	SessionCanStartTunnelRuntime() bool
 	SessionActiveRuntimeTunnelIDs() map[uint32]struct{}
 	SessionResetRuntimeGenerationIfIdle()
-	SessionAttachTunnelListeners(configVersion uint64, tunnelID uint32, tcpListeners []net.Listener, udpListeners []UDPListener) (startUDPCleanup bool, attached bool)
+	SessionAttachTunnelListeners(configVersion uint64, tunnelID uint32, tcpListeners []net.Listener, udpListeners []controlbind.UDPListener) (startUDPCleanup bool, attached bool)
 	SessionHasActiveRuntimeListeners() bool
 
 	// Accessors

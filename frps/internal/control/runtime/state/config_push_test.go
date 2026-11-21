@@ -42,9 +42,9 @@ func testPendingSession(t *testing.T, version uint64, tunnels ...protocol.Tunnel
 
 // TestPrepareDesiredGroupUpdate 覆盖配置推送事务的返回值与 Control 层约束。
 //
-// PrepareDesiredGroupUpdate 当前只同步更新镜像字段（Group/DesiredGroup/Pending/
-// Recovery），这些镜像副作用集中断言在 mirror_fields_test.go。本测试只断言去镜像
-// 重构后仍应成立的返回值与 Control 层不变量。
+// PrepareDesiredGroupUpdate 只更新分组的身份与元数据，配置快照仍由随后的
+// DesiredRuntimeUpdated 事件写入 Control；派生结果集中断言在
+// derived_fields_test.go。本测试只断言该返回值与 Control 层不变量。
 func TestPrepareDesiredGroupUpdate(t *testing.T) {
 	t.Run("返回待推送的 runtime 快照", func(t *testing.T) {
 		snapshot := ConfigSnapshot{

@@ -20,7 +20,7 @@ type SessionSnapshot struct {
 	SessionID     uint64
 	ConnectedAtMs uint64
 	Conn          net.Conn
-	Config        ObservedConfigState
+	Config        controlruntimestate.ObservedConfigState
 	RecoveryMode  observe.RecoveryMode
 	State         controlsession.SessionState
 	Runtime       ObservedState
