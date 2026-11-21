@@ -414,7 +414,7 @@ type ObservedState struct {
     App       AppObservedState
     Server    ServerObservedState
     Snapshot  *SnapshotObservedState
-    Listeners *ListenerObservedState
+    Listeners *ListenerWorldObservedState
     Transport *TransportObservedState
 }
 ```
