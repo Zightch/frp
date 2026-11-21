@@ -202,15 +202,11 @@ type Conn interface {
 }
 
 type SQL struct {
-	objectID string
-
 	mu   sync.RWMutex
 	conn *sql.DB
 }
 
 type Tx struct {
-	parent *SQL
-
 	mu   sync.RWMutex
 	conn *sql.Tx
 }
@@ -249,7 +245,7 @@ func NewSQL(objectID string) *SQL {
 
 	instance, exists := sqlInstances[objectID]
 	if !exists {
-		instance = &SQL{objectID: objectID}
+		instance = &SQL{}
 		sqlInstances[objectID] = instance
 	}
 
@@ -288,21 +284,6 @@ func (s *SQL) SetConn(conn *sql.DB) error {
 	return nil
 }
 
-func (s *SQL) Ping() error {
-	return s.PingContext(context.Background())
-}
-
-func (s *SQL) PingContext(ctx context.Context) error {
-	ctx = ensureContext(ctx)
-
-	conn, err := s.rawConn()
-	if err != nil {
-		return err
-	}
-
-	return conn.PingContext(ctx)
-}
-
 func (s *SQL) Begin() (*Tx, error) {
 	return s.BeginTx(context.Background(), nil)
 }
@@ -321,8 +302,7 @@ func (s *SQL) BeginTx(ctx context.Context, options *sql.TxOptions) (*Tx, error) 
 	}
 
 	return &Tx{
-		parent: s,
-		conn:   tx,
+		conn: tx,
 	}, nil
 }
 

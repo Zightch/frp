@@ -27,7 +27,7 @@
 ## 2. 当前现状
 
 - `control/runtime` 覆盖率 `84.4%`，`control/runtime/state` 覆盖率 `99.8%`，`dbschema` 有测试且覆盖率 `68.9%`。
-- `rate_policy_bindings` 只在 `api/ratepolicy` 写入，删除隧道、删除分组和绑定清理处于同一事务；SQLite / MySQL 建表语句统一由 `tableSpec` 生成，手写 `CREATE TABLE` 副本已删除。
+- `rate_policy_bindings` 只在 `api/ratepolicy` 写入，删除隧道、删除分组和绑定清理处于同一事务；SQLite / MySQL 建表语句由 `logicalTables` 投影出各方言 `tableSpec` 后生成，手写 `CREATE TABLE` 副本已删除。
 - `ConcreteSessionState` 只保存 `Control` 和 `identity`，`DesiredGroup`、`Group`、`Pending`、`Recovery` 镜像字段和死方法 `RefreshPendingConfig` 已删除。
 - `internal/system` 已拆成 `network/`、`portowner/`、`stats/`，根包只保留 effective-IP 归一化，两个零引用替身已删除。
 - `bad_token` / `disabled_group` e2e 按 info 级日志契约断言，CI 配置覆盖 `happy_path`、`bad_token`、`disabled_group` 和 `management-webui`。

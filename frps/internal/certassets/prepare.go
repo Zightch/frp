@@ -119,29 +119,6 @@ func PrepareAssetsBestEffort(assets []Asset, options PrepareOptions) ([]Prepared
 	return result, systemCAPool
 }
 
-func (r *Runtime) SystemCACount() int {
-	if r == nil {
-		return 0
-	}
-	return r.systemCACount
-}
-
-func (r *Runtime) AssetCount() int {
-	if r == nil {
-		return 0
-	}
-	return len(r.assets)
-}
-
-func (r *Runtime) Assets() []PreparedAsset {
-	if r == nil || len(r.assets) == 0 {
-		return nil
-	}
-	cloned := make([]PreparedAsset, len(r.assets))
-	copy(cloned, r.assets)
-	return cloned
-}
-
 func ComputeCRTHash(crt string) (string, error) {
 	certs, err := parseCertificatesPEM(crt)
 	if err != nil {
