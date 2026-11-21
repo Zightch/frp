@@ -105,3 +105,4 @@
 - [x] 2026-11-21 构建入口：`make all` 构建全部支持平台并可选打包，`88784f2`。
 - [x] 2026-11-21 第三轮复审整理：`dbschema` 单一 `logicalTables` 与文件拆分、`rate_policy_bindings` 读路径注入 seam、`runtime/state/types.go` 拆分、零引用死代码与 `runtime` 纯别名层删除、管理 API 去重、runtime issue 结构化 kind、`framebuf` 测试稳定化、CI 补 e2e，`fbe4a72`，详见 `docs/progress/2026-11-21.md`。
 - [x] 2026-11-21 复审补充：阻塞原因统一走 `IssueKindForError`、删除私有转发与 5 个零引用函数、`dbschema` 删除未赋值字段、归档豁免句只留一处、`.gitattributes` 固定 Go 源文件 LF，`f4be950`（`.gitattributes` 为 `fb07bd1`），详见 `docs/progress/2026-11-21.md`。
+- [x] 2026-11-21 只写状态清理：删除 `SQL.objectID`、`Tx.parent`、`SQL.Ping`/`PingContext`、`Runtime.Assets`，测试专用计数访问器移到测试文件，`0bb53c8`。
