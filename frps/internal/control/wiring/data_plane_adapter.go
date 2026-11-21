@@ -162,10 +162,6 @@ func (s *Server) serveUDPIdleCleanup(conn net.Conn, logger Logger, session *sess
 	s.udpHandler().ServeIdleCleanup(context.Background(), s.sessionFrameWriter(conn, session), logger, session)
 }
 
-func (s *Server) cleanupIdlePublicUDPSessions(conn net.Conn, logger Logger, session *sessionState, now time.Time) error {
-	return s.udpHandler().CleanupIdleSessions(s.sessionFrameWriter(conn, session), logger, session, now)
-}
-
 func (s *Server) handlePublicUDPDatagram(serve tunnelRuntimeServeContext, listener controlbind.UDPListener, clientAddr *net.UDPAddr, payload []byte) error {
 	return s.udpHandler().HandlePublicDatagram(udpServeContext(serve), listener, clientAddr, payload)
 }

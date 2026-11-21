@@ -2,27 +2,27 @@
 
 ## 1. 目标要求
 
-第二轮目标：先补测试降低重构风险，再处理 5 个遗留项。第三轮处理其中 4 项，恢复请求每隧道只关闭一个绑定待定。阶段划分：
+本轮目标：处理第三轮复审提出的问题，收敛单一来源并清理残留。阶段划分：
 
-1. 测试补齐：提高 `frps/internal/control/runtime`、`control/runtime/state` 和 `dbschema` 的覆盖率。
-2. 单一来源：`rate_policy_bindings` 只保留一个写入者；`dbschema` 只保留一份建表定义。
-3. 去镜像：`ConcreteSessionState` 只保留 `Control` 和分组身份，其余视图按需派生。
-4. 目录拆分：`internal/system` 按网络、端口、指标拆包；评估三组前缀文件是否可拆。
-5. e2e 与归档：`bad_token` / `disabled_group` 改按日志契约断言，同步文档与进度归档。
+1. 单一来源：`dbschema` 的 SQLite / MySQL 表定义合并为一份；绑定表读写只留在 `api/ratepolicy`；runtime issue 使用结构化 kind。
+2. 删除优先：删除零引用函数、`runtime` 纯别名层、状态常量别名与测试专用生产 API。
+3. 结构拆分：`runtime/state` 实现与 `dbschema` 生成、校验按职责拆文件。
+4. 测试与 CI：补真实 MySQL 集成、`bad_token` / `disabled_group` e2e，稳定 framebuf 池断言。
+5. 文档：同步拆分后的结构路径，明确 `docs/progress/` 的用词边界。
 
 完成标准：
 
-- `control/runtime`、`control/runtime/state`、`dbschema` 的覆盖率分别达到 `84.4%`、`99.8%`、`68.9%`。
-- `rate_policy_bindings` 只在 `api/ratepolicy` 写入，删除路径在同一事务内清理绑定。
-- `dbschema` 的 SQLite / MySQL 建表语句都从 `tableSpec` 生成，没有手写副本。
-- `ConcreteSessionState` 不再保存 `DesiredGroup`、`Group`、`Pending`、`Recovery` 字段。
-- `internal/system` 根包只保留 effective-IP 归一化，网络、端口、指标各自成包。
-- frps / frpc 的 build、vet、全量测试、`-tags testhooks`、关键包 `-race` 和两条 e2e 全部通过。
+- `dbschema` 只有一份逻辑表定义，SQLite / MySQL 生成 DDL 与重构前逐字一致。
+- `rate_policy_bindings` 的读写只出现在 `api/ratepolicy`。
+- `runtime` 包不再导出纯类型别名；`RuntimeIssueKind` 只读存储的 kind，不从展示文案反推。
+- 零引用死代码与双份状态常量清零；`runtime/state`、`dbschema` 单文件不再接近 1000 行。
+- frps / frpc 的 build、vet、全量测试、`-tags testhooks`、关键包 `-race`、四条 e2e、真实 MySQL 集成和 gofmt 全部通过。
 
 本轮不做 / 待定：
 
 - `pkg/protocol/codec`、`wiring` 前缀组、`frpc/client` 前缀组的拆包（依赖先抽接口）。
 - 恢复请求每隧道只关闭一个绑定（待定）。
+- `abortStream` 两侧保持对称实现，不跨包抽象。
 
 ## 2. 当前现状
 
@@ -103,4 +103,4 @@
 - [x] 2026-11-20 第二轮：补测试降低风险并处理 5 个遗留项，`7afbb56`，详见 `docs/progress/2026-11-20.md` 第二轮一节。
 - [x] 2026-11-20 第三轮：`LocalHost` 改用 `protocol.Host`、监听器显式记录 `AttachedConfigVersion`、删除非版本化 Issue 写入，并在 MySQL 8.4.8 真实实例验证生成 DDL，`5957a11`，详见 `docs/progress/2026-11-20.md` 第三轮一节；只剩恢复请求单绑定待定。
 - [x] 2026-11-21 构建入口：`make all` 构建全部支持平台并可选打包，`88784f2`。
-- [x] 2026-11-21 第三轮复审整理：`dbschema` 单一 `logicalTables` 与文件拆分、`rate_policy_bindings` 读路径注入 seam、`runtime/state/types.go` 拆分、零引用死代码与 `runtime` 纯别名层删除、管理 API 去重、runtime issue 结构化 kind、`framebuf` 测试稳定化、CI 补 e2e，详见 `docs/progress/2026-11-21.md`。
+- [x] 2026-11-21 第三轮复审整理：`dbschema` 单一 `logicalTables` 与文件拆分、`rate_policy_bindings` 读路径注入 seam、`runtime/state/types.go` 拆分、零引用死代码与 `runtime` 纯别名层删除、管理 API 去重、runtime issue 结构化 kind、`framebuf` 测试稳定化、CI 补 e2e，`fbe4a72`，详见 `docs/progress/2026-11-21.md`。

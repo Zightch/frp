@@ -27,29 +27,21 @@ func (s *Server) clearTunnelRuntimeIssues(tunnels []protocol.TunnelEntry) {
 	s.runtimeIssues.ClearTunnels(tunnels)
 }
 
-func (s *Server) recordTunnelRuntimeIssueForConfig(tunnelID uint32, configVersion uint64, reason string, kind controlruntime.RuntimeIssueKind) {
+// recordTunnelRuntimeIssueForError 在记录时依据结构化错误判定一次分类。
+func (s *Server) recordTunnelRuntimeIssueForError(tunnelID uint32, configVersion uint64, reason string, cause error) {
+	s.RecordTunnelRuntimeIssueForConfig(tunnelID, configVersion, reason, controlruntime.IssueKindForError(cause))
+}
+
+func (s *Server) RecordTunnelRuntimeIssueForConfig(tunnelID uint32, configVersion uint64, reason string, kind controlruntime.RuntimeIssueKind) {
 	if s == nil || s.runtimeIssues == nil {
 		return
 	}
 	s.runtimeIssues.RecordForConfig(tunnelID, configVersion, reason, kind)
 }
 
-// recordTunnelRuntimeIssueForError 在记录时依据结构化错误判定一次分类。
-func (s *Server) recordTunnelRuntimeIssueForError(tunnelID uint32, configVersion uint64, reason string, cause error) {
-	s.recordTunnelRuntimeIssueForConfig(tunnelID, configVersion, reason, controlruntime.IssueKindForError(cause))
-}
-
-func (s *Server) clearUnknownTunnelRuntimeIssues(knownTunnelIDs map[int64]struct{}) {
+func (s *Server) ClearUnknownTunnelRuntimeIssues(knownTunnelIDs map[int64]struct{}) {
 	if s == nil || s.runtimeIssues == nil {
 		return
 	}
 	s.runtimeIssues.ClearUnknown(knownTunnelIDs)
-}
-
-func (s *Server) RecordTunnelRuntimeIssueForConfig(tunnelID uint32, configVersion uint64, reason string, kind controlruntime.RuntimeIssueKind) {
-	s.recordTunnelRuntimeIssueForConfig(tunnelID, configVersion, reason, kind)
-}
-
-func (s *Server) ClearUnknownTunnelRuntimeIssues(knownTunnelIDs map[int64]struct{}) {
-	s.clearUnknownTunnelRuntimeIssues(knownTunnelIDs)
 }

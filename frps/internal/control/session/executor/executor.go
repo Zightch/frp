@@ -2,7 +2,6 @@ package executor
 
 import (
 	"context"
-	"errors"
 	"fmt"
 	"net"
 	"strings"
@@ -11,7 +10,6 @@ import (
 	controlbind "github.com/zightch/frp/frps/internal/control/bind"
 	controlconfigsync "github.com/zightch/frp/frps/internal/control/protocol/configsync"
 	controlruntime "github.com/zightch/frp/frps/internal/control/runtime"
-	controllistener "github.com/zightch/frp/frps/internal/control/runtime/listener"
 	controlruntimestate "github.com/zightch/frp/frps/internal/control/runtime/state"
 	controlsession "github.com/zightch/frp/frps/internal/control/session"
 	"github.com/zightch/frp/frps/internal/testhooks"
@@ -316,7 +314,7 @@ func (h BindingPreparer) Handle(runtime Runtime, action controlsession.ActionPre
 	if err != nil {
 		return []controlsession.Event{
 			controlsession.BindingsPreparationFailed{
-				Reason:  BlockReasonForRuntimeError(err),
+				Reason:  BlockReasonForRuntimeIssueKind(controlruntime.IssueKindForError(err)),
 				Message: controlruntime.BuildGroupEffectiveIPRuntimeReason(group, err),
 			},
 		}
@@ -428,23 +426,6 @@ func closeControlConn(runtime Runtime, err error) []controlsession.Event {
 	return []controlsession.Event{controlsession.ControlConnClosed{Reason: err.Error()}}
 }
 
-func BlockReasonForRuntimeError(err error) controlsession.BlockReason {
-	var effectiveIPErr *controlruntime.GroupEffectiveIPStartError
-	if errors.As(err, &effectiveIPErr) {
-		switch effectiveIPErr.Kind {
-		case controlruntime.GroupEffectiveIPStartErrorInvalid:
-			return controlsession.BlockReasonEffectiveIPInvalid
-		case controlruntime.GroupEffectiveIPStartErrorNotLocal:
-			return controlsession.BlockReasonEffectiveIPNotLocal
-		}
-	}
-
-	if controllistener.IsListenPortConflictError(err) {
-		return controlsession.BlockReasonPortConflict
-	}
-	return controlsession.BlockReasonListenerStartFailed
-}
-
 // BlockReasonForRuntimeIssueKind 把结构化问题分类映射为会话阻塞原因。
 func BlockReasonForRuntimeIssueKind(kind controlruntime.RuntimeIssueKind) controlsession.BlockReason {
 	switch kind {
@@ -460,7 +441,7 @@ func BlockReasonForRuntimeIssueKind(kind controlruntime.RuntimeIssueKind) contro
 }
 
 func BindingFailureEvents(keys []controlsession.BindingKey, err error, epochs ...uint64) []controlsession.Event {
-	reason := BlockReasonForRuntimeError(err)
+	reason := BlockReasonForRuntimeIssueKind(controlruntime.IssueKindForError(err))
 	message := err.Error()
 	var epoch uint64
 	if len(epochs) != 0 {

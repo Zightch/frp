@@ -54,16 +54,14 @@ type logicalColumnSpec struct {
 	mysqlType  string
 	nullable   bool
 	primaryKey bool
-	// autoIncrement 无法完全共享：同名列在不同方言上的自增行为可能不同
-	// （当前主要体现在 MySQL 的 id 列），因此保留两个方言字段。
-	sqliteAutoIncrement bool
-	mysqlAutoIncrement  bool
+	// autoIncrement 只在 MySQL 的 id 列启用；SQLite 的 INTEGER PRIMARY KEY
+	// 本身即自增，不需要显式字段。
+	mysqlAutoIncrement bool
 	// defaultValue 是两个方言共享的默认值字面量；空字符串表示没有默认值。
 	defaultValue string
-	// sqliteDefault/mysqlDefault 只在某个方言的默认值与共享值不同时设置。
-	// 非 nil 时以指针指向的字面量为准，指向空字符串表示该方言没有默认值。
-	sqliteDefault *string
-	mysqlDefault  *string
+	// mysqlDefault 只在 MySQL 的默认值与共享值不同时设置。
+	// 非 nil 时以指针指向的字面量为准，指向空字符串表示 MySQL 没有默认值。
+	mysqlDefault *string
 }
 
 // logicalIndexSpec 是 SQLite 与 MySQL 共享的唯一索引定义。
@@ -333,10 +331,6 @@ func (column logicalColumnSpec) resolve(databaseType string) columnSpec {
 	switch databaseType {
 	case "sqlite":
 		resolved.columnType = column.sqliteType
-		resolved.autoIncrement = column.sqliteAutoIncrement
-		if column.sqliteDefault != nil {
-			resolved.defaultValue = *column.sqliteDefault
-		}
 	case "mysql":
 		resolved.columnType = column.mysqlType
 		resolved.autoIncrement = column.mysqlAutoIncrement

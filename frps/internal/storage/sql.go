@@ -265,10 +265,6 @@ func NewSQLWithConn(objectID string, conn *sql.DB) (*SQL, error) {
 	return store, nil
 }
 
-func (s *SQL) ObjectID() string {
-	return s.objectID
-}
-
 func (s *SQL) Raw() *sql.DB {
 	s.mu.RLock()
 	defer s.mu.RUnlock()
@@ -432,10 +428,6 @@ func (s *SQL) rawConn() (*sql.DB, error) {
 	}
 
 	return s.conn, nil
-}
-
-func (tx *Tx) Parent() *SQL {
-	return tx.parent
 }
 
 func (tx *Tx) Raw() *sql.Tx {

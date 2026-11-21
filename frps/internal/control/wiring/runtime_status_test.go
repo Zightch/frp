@@ -401,7 +401,7 @@ func TestServerScanNonListeningTunnelRuntimeIssuesScansActivePartialGroupAndReco
 		t.Fatalf("expected healthy tunnel listener to start, got %#v", session.Runtime.Listeners.TCP[8])
 	}
 
-	server.recordTunnelRuntimeIssueForConfig(7, group.Snapshot.Version, "", controlruntime.RuntimeIssueKindNone)
+	server.RecordTunnelRuntimeIssueForConfig(7, group.Snapshot.Version, "", controlruntime.RuntimeIssueKindNone)
 	if issues := server.TunnelRuntimeIssues(); len(issues) != 0 {
 		t.Fatalf("expected runtime issues to be cleared before polling, got %#v", issues)
 	}

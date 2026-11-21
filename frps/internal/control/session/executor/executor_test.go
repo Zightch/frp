@@ -9,7 +9,7 @@ import (
 	controlsession "github.com/zightch/frp/frps/internal/control/session"
 )
 
-func TestBlockReasonForRuntimeError(t *testing.T) {
+func TestBlockReasonForRuntimeIssueKindFromError(t *testing.T) {
 	tests := []struct {
 		name string
 		err  error
@@ -51,7 +51,7 @@ func TestBlockReasonForRuntimeError(t *testing.T) {
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			if got := BlockReasonForRuntimeError(tt.err); got != tt.want {
+			if got := BlockReasonForRuntimeIssueKind(controlruntime.IssueKindForError(tt.err)); got != tt.want {
 				t.Fatalf("unexpected block reason: got %v want %v", got, tt.want)
 			}
 		})

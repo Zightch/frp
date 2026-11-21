@@ -47,7 +47,7 @@ func (s *IssueStore) Snapshot() map[int64]RuntimeIssue {
 	return issues
 }
 
-// SnapshotReasons 返回仅包含展示文案的问题快照，供既有 API 兼容使用。
+// SnapshotReasons 返回仅包含展示文案的问题快照，供管理 API 展示 status_reason 使用。
 func (s *IssueStore) SnapshotReasons() map[int64]string {
 	if s == nil {
 		return nil

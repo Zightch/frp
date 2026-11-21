@@ -18,10 +18,6 @@ type SQLRepository struct {
 	store *storage.SQL
 }
 
-func NewRepository(store *storage.SQL) *SQLRepository {
-	return &SQLRepository{store: store}
-}
-
 func (r *SQLRepository) ListAssets(ctx context.Context) ([]Asset, error) {
 	if r == nil || r.store == nil {
 		return nil, fmt.Errorf("repository store is nil")
@@ -228,13 +224,6 @@ FROM certificate_assets a
 LEFT JOIN certificate_asset_relations r
 	ON r.child_asset_id = a.id
 	AND r.relation_type = '` + string(RelationTypeIssuedBy) + `'` + suffix
-}
-
-func nullableInt64(value *int64) any {
-	if value == nil {
-		return nil
-	}
-	return *value
 }
 
 func InsertRelation(ctx context.Context, conn storage.Conn, relation Relation) (int64, error) {

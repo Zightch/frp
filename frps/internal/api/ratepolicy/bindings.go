@@ -126,7 +126,7 @@ INSERT INTO rate_policy_bindings (
 }
 
 // HasTunnelBindings 判断隧道是否存在限速策略绑定。
-// 供 groupconfig 在修改隧道类型前校验，读取路径与写入路径统一收口到 ratepolicy。
+// 供 groupconfig 在修改隧道类型前校验；绑定表的读取与写入都由 ratepolicy 实现。
 func (s *Service) HasTunnelBindings(ctx context.Context, conn storage.Conn, tunnelID int64) (bool, error) {
 	row, err := conn.QueryOneContext(
 		ctx,
