@@ -40,11 +40,10 @@ function clampPercent(value: number): number {
       <el-col :xs="24" :md="12">
         <el-card class="metric-card">
           <div class="metric-donut">
-            <el-progress type="circle" :percentage="cpuDisplay" :width="120" :show-text="false" />
+            <el-progress type="circle" :percentage="cpuDisplay" :width="120" />
           </div>
           <div class="metric-detail">
             <span class="metric-label">CPU</span>
-            <span class="metric-value">{{ cpuDisplay }}%</span>
           </div>
           <Sparkline :series="[{ values: cpuHistory }]" />
         </el-card>
