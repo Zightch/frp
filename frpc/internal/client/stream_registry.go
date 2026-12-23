@@ -1,6 +1,7 @@
 package client
 
 import (
+	"context"
 	"net"
 	"sync"
 
@@ -12,15 +13,17 @@ type localStream struct {
 	closeOnce sync.Once
 }
 
-func (c *Client) prepareLocalTCPStream(state *sessionState, open protocol.StreamOpen) (*localStream, uint16, error) {
+func (c *Client) prepareLocalTCPStream(ctx context.Context, state *sessionState, open protocol.StreamOpen) (*localStream, uint16, error) {
 	tunnel, target, err := state.localTarget(open)
 	if err != nil {
 		return nil, protocol.ErrorCodeStreamTunnelNotFound, err
 	}
 
-	localConn, err := net.DialTimeout("tcp", target, defaultDialTimeout)
+	localConn, err := (&net.Dialer{Timeout: defaultDialTimeout}).DialContext(ctx, "tcp", target)
 	if err != nil {
-		c.logBackendDialFailure(tunnel, target, err)
+		if ctx.Err() == nil {
+			c.logBackendDialFailure(tunnel, target, err)
+		}
 		return nil, protocol.ErrorCodeStreamLocalDialFailed, err
 	}
 	c.clearBackendDialFailure(tunnel, target)
@@ -39,21 +42,15 @@ func (s *sessionState) addStream(streamID uint32, stream *localStream) bool {
 	return true
 }
 
-func (s *sessionState) closeStream(streamID uint32) bool {
+func (s *sessionState) closeStream(streamID uint32, stream *localStream) {
 	s.streamMu.Lock()
-	stream, ok := s.streams[streamID]
-	if ok {
+	if s.streams[streamID] == stream {
 		delete(s.streams, streamID)
 		s.activeStreams.Add(^uint32(0))
 	}
 	s.streamMu.Unlock()
 
-	if !ok {
-		return false
-	}
-
 	stream.close()
-	return true
 }
 
 func (s *sessionState) closeAllStreams() {

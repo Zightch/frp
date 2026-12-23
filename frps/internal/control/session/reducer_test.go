@@ -1,6 +1,10 @@
 package session
 
-import "testing"
+import (
+	"testing"
+
+	"github.com/zightch/frp/frps/pkg/protocol"
+)
 
 func TestReduceSessionAttachedSchedulesHelloAndReconcile(t *testing.T) {
 	state := NewState(7, 42)
@@ -64,6 +68,24 @@ func TestReduceConfigAckPromotesPendingSnapshot(t *testing.T) {
 	}
 }
 
+func TestReduceClonesIncomingAndPendingSnapshots(t *testing.T) {
+	input := DesiredRuntimeSnapshot{Tunnels: []DesiredTunnelRuntime{{
+		LocalHost: protocol.Host{Type: protocol.HostTypeIPv4, IP: []byte{127, 0, 0, 1}},
+	}}}
+	next, _ := Reduce(NewState(7, 42), DesiredRuntimeUpdated{Snapshot: input})
+	input.Tunnels[0].LocalHost.IP[0] = 10
+	if next.Desired.Tunnels[0].LocalHost.IP[0] != 127 {
+		t.Fatal("reducer retained the event's address slice")
+	}
+
+	next.Conn.Attached = true
+	reconciled, _ := Reduce(next, ReconcileRequested{})
+	reconciled.Desired.Tunnels[0].LocalHost.IP[0] = 10
+	if reconciled.Pending.Snapshot.Tunnels[0].LocalHost.IP[0] != 127 {
+		t.Fatal("pending snapshot shares desired's address slice")
+	}
+}
+
 func TestReconcilePushesDesiredSnapshotWhenAppliedDiffers(t *testing.T) {
 	state := NewState(7, 42)
 	state.Conn = ControlConnState{Attached: true, ConnID: "conn-1"}
@@ -72,7 +94,7 @@ func TestReconcilePushesDesiredSnapshotWhenAppliedDiffers(t *testing.T) {
 		EffectiveIP: "127.0.0.1",
 	}
 
-	next, actions := Reconcile(state)
+	next, actions := Reduce(state, ReconcileRequested{})
 
 	if next.Pending == nil {
 		t.Fatalf("expected pending config to be created")

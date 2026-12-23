@@ -11,6 +11,7 @@ import (
 	controlrepo "github.com/zightch/frp/frps/internal/control/repo"
 	controlruntime "github.com/zightch/frp/frps/internal/control/runtime"
 	controlobserve "github.com/zightch/frp/frps/internal/control/runtime/observe"
+	controltcp "github.com/zightch/frp/frps/internal/control/runtime/serve/tcp"
 	controlruntimestate "github.com/zightch/frp/frps/internal/control/runtime/state"
 	controlsession "github.com/zightch/frp/frps/internal/control/session"
 	"github.com/zightch/frp/frps/pkg/protocol"
@@ -183,11 +184,11 @@ func TestRuntimeSnapshotIndexBuildsSessionTunnelAndConnectionTargets(t *testing.
 		Conn:   publicServer,
 		remote: &net.TCPAddr{IP: net.ParseIP("127.0.0.1"), Port: 32000},
 	}
-	streamOpen, err := session.preparePublicStreamOpen(snapshot.Version, snapshot.Tunnels[0], activePort, streamConn, now)
+	streamOpen, err := controltcp.PreparePublicStreamOpen(session, snapshot.Version, snapshot.Tunnels[0], activePort, streamConn, now)
 	if err != nil {
 		t.Fatalf("prepare public stream open: %v", err)
 	}
-	defer session.ClosePublicStream(streamOpen.streamID)
+	defer session.ClosePublicStream(streamOpen.StreamID)
 
 	clientConn, serverConn := net.Pipe()
 	defer clientConn.Close()
@@ -242,7 +243,7 @@ func TestRuntimeSnapshotIndexBuildsSessionTunnelAndConnectionTargets(t *testing.
 		t.Fatalf("expected one runtime connection target, got %#v", sessionTarget.Connections)
 	}
 	connection := sessionTarget.Connections[0]
-	if connection.ID.ConnectionID != streamOpen.streamID || connection.ID.Kind != observedRuntimeConnectionKindTCPStream {
+	if connection.ID.ConnectionID != streamOpen.StreamID || connection.ID.Kind != observedRuntimeConnectionKindTCPStream {
 		t.Fatalf("unexpected runtime connection target identity: %#v", connection)
 	}
 	if connection.TunnelID != 7 || connection.RemotePort != activePort || connection.ClientAddr != "127.0.0.1:32000" {
@@ -407,7 +408,7 @@ func TestSessionPreparePublicStreamOpenBuildsFrameAndTracksConnectionMetadata(t 
 		Conn:   publicServer,
 		remote: &net.TCPAddr{IP: net.ParseIP("127.0.0.1"), Port: 31000},
 	}
-	streamOpen, err := session.preparePublicStreamOpen(2, protocol.TunnelEntry{
+	streamOpen, err := controltcp.PreparePublicStreamOpen(session, 2, protocol.TunnelEntry{
 		TunnelID:    7,
 		Protocol:    protocol.ProtocolTCP,
 		TunnelFlags: protocol.TunnelFlagEnabled,
@@ -415,20 +416,20 @@ func TestSessionPreparePublicStreamOpenBuildsFrameAndTracksConnectionMetadata(t 
 	if err != nil {
 		t.Fatalf("prepare public stream open: %v", err)
 	}
-	if streamOpen.blocked {
+	if streamOpen.Blocked {
 		t.Fatal("expected public stream open to be admitted")
 	}
-	if streamOpen.streamID == 0 || streamOpen.stream == nil {
+	if streamOpen.StreamID == 0 || streamOpen.Stream == nil {
 		t.Fatalf("unexpected stream open operation: %#v", streamOpen)
 	}
-	if session.PublicStream(streamOpen.streamID) != streamOpen.stream {
+	if session.PublicStream(streamOpen.StreamID) != streamOpen.Stream {
 		t.Fatal("expected opened stream to be tracked on session")
 	}
-	if streamOpen.openFrame.Type != protocol.TypeStreamOpen || streamOpen.openFrame.StreamID != streamOpen.streamID || streamOpen.openFrame.RequestID == 0 {
-		t.Fatalf("unexpected stream.open frame: %#v", streamOpen.openFrame)
+	if streamOpen.OpenFrame.Type != protocol.TypeStreamOpen || streamOpen.OpenFrame.StreamID != streamOpen.StreamID || streamOpen.OpenFrame.RequestID == 0 {
+		t.Fatalf("unexpected stream.open frame: %#v", streamOpen.OpenFrame)
 	}
 
-	streamOpenBody, err := protocol.UnmarshalStreamOpen(streamOpen.openFrame.Body)
+	streamOpenBody, err := protocol.UnmarshalStreamOpen(streamOpen.OpenFrame.Body)
 	if err != nil {
 		t.Fatalf("unmarshal stream.open body: %v", err)
 	}
@@ -453,14 +454,14 @@ func TestSessionPreparePublicStreamOpenBuildsFrameAndTracksConnectionMetadata(t 
 	if connection.Kind != observedRuntimeConnectionKindTCPStream || connection.Protocol != "tcp" {
 		t.Fatalf("unexpected observed stream connection: %#v", connection)
 	}
-	if connection.ConnectionID != streamOpen.streamID || connection.TunnelID != 7 || connection.RemotePort != 22000 {
+	if connection.ConnectionID != streamOpen.StreamID || connection.TunnelID != 7 || connection.RemotePort != 22000 {
 		t.Fatalf("unexpected observed stream identity: %#v", connection)
 	}
 	if connection.ClientAddr != "127.0.0.1:31000" || connection.OpenedAtMs != uint64(now.UnixMilli()) {
 		t.Fatalf("unexpected observed stream metadata: %#v", connection)
 	}
 
-	if !session.ClosePublicStream(streamOpen.streamID) {
+	if !session.ClosePublicStream(streamOpen.StreamID) {
 		t.Fatal("expected stream close to succeed")
 	}
 }

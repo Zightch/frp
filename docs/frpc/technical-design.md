@@ -93,9 +93,9 @@
 - `work_conn.go`
   - `tcp work connection` 建连与握手
 - `work_conn_mux.go`
-  - 单条 work conn 上按 `streamId` 多流复用
-  - `stream.data` / `stream.close` 中继
-  - `closeTCPWrite` 半关闭辅助
+  - 使用共享的 `streamflow.Mux` 管理工作连接和流表
+  - 处理 `stream.open`，拨号期间收到中止时取消本地拨号
+  - 回报建链结果并执行双向中继，由 `streamflow.Stream.DrainTo` 处理接收方向的半关闭
 - `work_pool.go`
   - work pool 维持与补池
 - `work_pool_retry.go`
@@ -215,11 +215,11 @@ server.hello -> tcp work pool target
 -> tcp.work.* handshake
 -> stream.open on one work conn
 -> 按 tunnelId + remotePort 解析本地目标
--> net.DialTimeout(local target)
+-> DialContext(local target)，流中止时取消拨号
 -> stream.opened
 -> same work conn carries stream.data / stream.close
 -> both directions half-closed, release this stream slot; work conn stays registered
--> work conn closes only on error / reload / reconnect
+-> work conn closes on connection failure / reload / reconnect
 ```
 
 当前错误路径：
@@ -228,7 +228,7 @@ server.hello -> tcp work pool target
 - tunnel 协议不匹配
 - tunnel 已禁用
 - 本地拨号失败
-- 本地读写失败
+- 本地读写失败或暂停超时，只中止当前流
 - work pool 暂时没有可分配的 work conn
 
 每个活跃本地 stream 保存一个 `net.Conn` 和一个流控状态：下行接收缓冲（跨水位回 `stream.pause` / `stream.resume`）和上行暂停判断（收到 `stream.pause` 时停读本地连接）。数据面承载体是共享的 work conn，按 `streamId` 区分。方向定义与 `docs/frps/design/rate-policy.md` §10 一致：下行 = 公网客户端 → 本地服务，上行 = 本地服务 → 公网客户端。

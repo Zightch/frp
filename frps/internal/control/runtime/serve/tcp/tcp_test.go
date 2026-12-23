@@ -27,7 +27,7 @@ func TestPreparePublicStreamOpenBuildsFrameAndTracksStream(t *testing.T) {
 	if session.streams[op.StreamID] != op.Stream {
 		t.Fatal("expected stream to be tracked")
 	}
-	if op.OpenFrame.Type != protocol.TypeStreamOpen || op.OpenFrame.StreamID != op.StreamID || op.OpenFrame.RequestID != op.Stream.OpenRequestID {
+	if op.OpenFrame.Type != protocol.TypeStreamOpen || op.OpenFrame.StreamID != op.StreamID || op.OpenFrame.RequestID != 77 {
 		t.Fatalf("unexpected open frame: %#v", op.OpenFrame)
 	}
 
@@ -41,75 +41,6 @@ func TestPreparePublicStreamOpenBuildsFrameAndTracksStream(t *testing.T) {
 	if !body.ClientAddr.IP.Equal(net.ParseIP("198.51.100.10")) || body.ClientAddr.Port != 43000 {
 		t.Fatalf("unexpected client addr: %#v", body.ClientAddr)
 	}
-}
-
-func TestHandleStreamOpenedSignalsReady(t *testing.T) {
-	session := newFakeSession()
-	stream := &Stream{
-		OpenRequestID: 77,
-		Ready:         make(chan error, 1),
-	}
-	session.streams[12] = stream
-	body := mustMarshalStreamOpened(t, protocol.StreamOpened{Status: protocol.StatusOK})
-
-	if err := (Handler{}).HandleStreamOpened(&recordingWriter{}, session, protocol.Frame{
-		Type:      protocol.TypeStreamOpened,
-		RequestID: 77,
-		StreamID:  12,
-		Body:      body,
-	}); err != nil {
-		t.Fatalf("handle stream.opened: %v", err)
-	}
-
-	select {
-	case err := <-stream.Ready:
-		if err != nil {
-			t.Fatalf("expected ready nil, got %v", err)
-		}
-	default:
-		t.Fatal("expected stream ready signal")
-	}
-}
-
-func TestHandleStreamOpenedSignalsError(t *testing.T) {
-	session := newFakeSession()
-	stream := &Stream{
-		OpenRequestID: 91,
-		Ready:         make(chan error, 1),
-	}
-	session.streams[12] = stream
-	body := mustMarshalStreamOpened(t, protocol.StreamOpened{
-		Status:    protocol.StatusError,
-		ErrorCode: protocol.ErrorCodeStreamLocalDialFailed,
-		Message:   "dial failed",
-	})
-
-	if err := (Handler{}).HandleStreamOpened(&recordingWriter{}, session, protocol.Frame{
-		Type:      protocol.TypeStreamOpened,
-		RequestID: 91,
-		StreamID:  12,
-		Body:      body,
-	}); err != nil {
-		t.Fatalf("handle stream.opened: %v", err)
-	}
-
-	select {
-	case err := <-stream.Ready:
-		if err == nil || err.Error() != "dial failed" {
-			t.Fatalf("unexpected ready error: %v", err)
-		}
-	default:
-		t.Fatal("expected stream ready error signal")
-	}
-}
-
-func mustMarshalStreamOpened(t *testing.T, opened protocol.StreamOpened) []byte {
-	t.Helper()
-	body, err := protocol.MarshalStreamOpened(opened)
-	if err != nil {
-		t.Fatalf("marshal stream.opened: %v", err)
-	}
-	return body
 }
 
 type fakeSession struct {
@@ -146,30 +77,10 @@ func (s *fakeSession) AddPublicStream(streamID uint32, stream *Stream, _ uint64)
 	return true
 }
 
-func (s *fakeSession) PublicStream(streamID uint32) *Stream {
-	return s.streams[streamID]
-}
-
 func (s *fakeSession) ClosePublicStream(streamID uint32) bool {
-	stream, ok := s.streams[streamID]
+	_, ok := s.streams[streamID]
 	delete(s.streams, streamID)
-	if ok && stream != nil {
-		stream.SignalReady(net.ErrClosed)
-	}
 	return ok
-}
-
-type recordingWriter struct {
-	frames []protocol.Frame
-	err    error
-}
-
-func (w *recordingWriter) WriteFrame(frame protocol.Frame) error {
-	if w.err != nil {
-		return w.err
-	}
-	w.frames = append(w.frames, frame)
-	return nil
 }
 
 type fakeConn struct {

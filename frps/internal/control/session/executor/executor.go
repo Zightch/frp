@@ -369,10 +369,6 @@ type StreamDrainer struct{}
 
 func (h StreamDrainer) Handle(runtime Runtime, action controlsession.ActionDrainStreams) []controlsession.Event {
 	for _, stream := range runtime.TakeDrainedStreams() {
-		if stream == nil {
-			continue
-		}
-		stream.SignalReady(net.ErrClosed)
 		stream.Close()
 	}
 	return nil

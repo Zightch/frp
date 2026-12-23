@@ -23,6 +23,7 @@ import (
 	"github.com/zightch/frp/frps/internal/config"
 	"github.com/zightch/frp/frps/internal/diagnostics"
 	"github.com/zightch/frp/frps/internal/settings/timeouts"
+	"github.com/zightch/frp/frps/internal/settings/udplimits"
 	"github.com/zightch/frp/frps/internal/storage"
 	"github.com/zightch/frp/frps/internal/system/network"
 	"github.com/zightch/frp/frps/internal/testhooks"
@@ -30,6 +31,7 @@ import (
 )
 
 type Options struct {
+	UDPLimits         *udplimits.Service
 	Addr              string
 	Timeouts          *timeouts.Provider
 	Store             *storage.SQL
@@ -159,6 +161,7 @@ func NewServer(options Options, logger *slog.Logger, version string) (*Server, e
 	srv.entryCertificates = entryCertificateService
 	apisettings.NewHandler(entryCertificateService, srv.requireManagementSession).RegisterRoutes(apiMux)
 
+	apisettings.RegisterUDPLimits(apiMux, options.UDPLimits, srv.requireManagementSession)
 	timeoutSettingsService := apisettings.NewTimeoutsService(apisettings.TimeoutsOptions{
 		Service: options.TimeoutSettings,
 	})

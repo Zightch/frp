@@ -9,7 +9,11 @@ import sys
 from dataclasses import asdict, dataclass
 from pathlib import Path
 
-import e2e_tcp_perf as perf
+import e2e_perf as perf
+from e2e_tcp_workload import TransferPattern, run_transfer_workload
+
+from e2e_common import start_process
+from e2e_workspace import build_go_binary
 
 
 DEFAULT_TRANSFER_CONCURRENCY = 4
@@ -21,39 +25,39 @@ DEFAULT_TIMEOUT_SECONDS = 60.0
 class Scenario:
     name: str
     description: str
-    pattern: perf.TransferPattern
+    pattern: TransferPattern
 
 
 DEFAULT_SCENARIOS = [
     Scenario(
         name="tiny_continuous",
         description="大流量 + 256B 连续发送",
-        pattern=perf.TransferPattern(write_chunk_bytes=256, burst_chunks=0, burst_pause_micros=0),
+        pattern=TransferPattern(write_chunk_bytes=256, burst_chunks=0, burst_pause_micros=0),
     ),
     Scenario(
         name="small_continuous",
         description="大流量 + 1KiB 连续发送",
-        pattern=perf.TransferPattern(write_chunk_bytes=1024, burst_chunks=0, burst_pause_micros=0),
+        pattern=TransferPattern(write_chunk_bytes=1024, burst_chunks=0, burst_pause_micros=0),
     ),
     Scenario(
         name="page_continuous",
         description="大流量 + 4KiB 连续发送",
-        pattern=perf.TransferPattern(write_chunk_bytes=4096, burst_chunks=0, burst_pause_micros=0),
+        pattern=TransferPattern(write_chunk_bytes=4096, burst_chunks=0, burst_pause_micros=0),
     ),
     Scenario(
         name="large_continuous",
         description="大流量 + 64KiB 连续发送",
-        pattern=perf.TransferPattern(write_chunk_bytes=64 * 1024, burst_chunks=0, burst_pause_micros=0),
+        pattern=TransferPattern(write_chunk_bytes=64 * 1024, burst_chunks=0, burst_pause_micros=0),
     ),
     Scenario(
         name="small_fragmented",
         description="碎片化 + 1KiB 发送 32 次后暂停 500us",
-        pattern=perf.TransferPattern(write_chunk_bytes=1024, burst_chunks=32, burst_pause_micros=500),
+        pattern=TransferPattern(write_chunk_bytes=1024, burst_chunks=32, burst_pause_micros=500),
     ),
     Scenario(
         name="large_fragmented",
         description="碎片化 + 64KiB 每次发送后暂停 200us",
-        pattern=perf.TransferPattern(write_chunk_bytes=64 * 1024, burst_chunks=1, burst_pause_micros=200),
+        pattern=TransferPattern(write_chunk_bytes=64 * 1024, burst_chunks=1, burst_pause_micros=200),
     ),
 ]
 
@@ -159,9 +163,9 @@ def build_binaries(repo_root: Path, output_dir: Path) -> dict[str, Path]:
         "frpc": output_dir / f"frpc{suffix}",
         "perf-target": output_dir / f"perf-target{suffix}",
     }
-    perf.build_go_binary(repo_root / "frps", "./cmd/frps", binaries["frps"])
-    perf.build_go_binary(repo_root / "frpc", "./cmd/frpc", binaries["frpc"])
-    perf.build_go_binary(repo_root / "frps", "./cmd/perftarget", binaries["perf-target"])
+    build_go_binary(repo_root / "frps", "./cmd/frps", binaries["frps"])
+    build_go_binary(repo_root / "frpc", "./cmd/frpc", binaries["frpc"])
+    build_go_binary(repo_root / "frps", "./cmd/perftarget", binaries["perf-target"])
     return binaries
 
 
@@ -174,7 +178,7 @@ def run_direct_baseline(
 ) -> dict[str, dict[str, float]]:
     ports = perf.allocate_ports()
     log_path = output_dir / "direct-target.log"
-    process = perf.start_process(
+    process = start_process(
         name="perf-target-direct",
         command=[str(perf_target_bin), "--listen", f"127.0.0.1:{ports.target}"],
         cwd=repo_root / "frps",
@@ -186,7 +190,7 @@ def run_direct_baseline(
         results: dict[str, dict[str, float]] = {}
         for scenario in scenarios:
             print(f"[stage] direct scenario={scenario.name}")
-            upload = perf.run_transfer_workload(
+            upload = run_transfer_workload(
                 workload_name="upload_symmetric",
                 host="127.0.0.1",
                 port=ports.target,
@@ -196,7 +200,7 @@ def run_direct_baseline(
                 timeout_seconds=args.timeout,
                 processes=processes,
             )
-            download = perf.run_transfer_workload(
+            download = run_transfer_workload(
                 workload_name="download_symmetric",
                 host="127.0.0.1",
                 port=ports.target,
@@ -212,7 +216,7 @@ def run_direct_baseline(
             }
         return results
     finally:
-        perf.cleanup(processes, None)
+        perf.cleanup(processes)
 
 
 def run_proxy_matrix(

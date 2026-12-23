@@ -24,7 +24,7 @@ SQLite / MySQL
 
 1. 初始化 `auth.Manager`
 2. 打开数据库并校验 schema
-3. 加载超时设置
+3. 加载超时设置和全局 UDP 会话上限
 4. 准备证书资产运行时
 5. 初始化本机网络快照服务
 6. 创建 control server
@@ -74,10 +74,10 @@ SQLite / MySQL
 
 ### `internal/diagnostics`
 
-- 每秒读取宿主指标和运行时连接快照
-- 计算连接、隧道、分组的转发速率
-- 保留两分钟采样历史
-- 管理抓包记录、抓包文件和下载
+- `service.go` 管理启停和系统视图，`sampling.go` 每秒采样并保留两分钟宿主指标历史。
+- `connections.go` 从同一轮采样读取连接、隧道、分组的转发速率。连接键复用时，用会话 ID、打开时间和隧道 ID 区分新旧连接，首轮速率从零开始。
+- `capture_service.go` 负责抓包入口与目标解析，连接列表和抓包使用相同的端口偏移计算。
+- `capture.go` 管理抓包任务和文件，`records.go` 持久化记录。连接消失或被替换后，下一次采样结束原连接的抓包。
 
 ### `internal/system`
 
@@ -105,11 +105,9 @@ SQLite / MySQL
 
 ### `internal/certassets`
 
-- 证书资产仓储与服务
-- PEM 解析
-- 上传与生成校验
-- 系统 CA 与数据库资产准备
-- 下载产物组装
+- `import.go` 解析上传内容，`generate.go` 处理签发参数和证书生成。两条路径共用 `service.go` 的事务、名称与内容查重、资产及签发关系写入。
+- `prepare.go` 准备系统 CA 和数据库资产，`describe.go` 计算管理端展示状态。写入响应只计算变更资产的状态，校验证书链时使用同一事务中的资产集合。
+- `delete.go` 计算级联删除影响，`download.go` 生成下载选项，`download_artifact.go` 根据选项组装文件。
 
 ### `internal/storage`
 
@@ -120,9 +118,9 @@ SQLite / MySQL
 
 ### `pkg/streamflow`
 
-- 单流单方向接收缓冲
-- 暂停 / 恢复信号
-- 两端 work connection mux 共用
+- 两端共用 `Mux` 处理工作连接读写、流表、控制帧队列和连接关闭。
+- `Stream` 维护接收缓冲与暂停闸门，按流进行半关闭或中止。
+- `frps` 在 `wiring/tcp_work_mux.go` 校验开流响应并唤醒对应请求，`frpc` 负责本地拨号和结果回报。
 
 ### `pkg/transport`
 

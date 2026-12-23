@@ -132,7 +132,7 @@ func (s *Server) registerTCPWorkConn(session *sessionState, conn net.Conn) (*tcp
 		return nil, err
 	}
 
-	go mux.start(func() ([]byte, func(), error) {
+	go mux.Run(func() ([]byte, func(), error) {
 		return framebuf.ReadFrameFrom(s.frames, conn, 0, s.frameContext(conn, session))
 	})
 	return handle, nil

@@ -29,17 +29,10 @@ func TestServerScenarioSkipsOverlappingRuntimeScanRoundDuringRecoveryPush(t *tes
 
 	listenKey := controlbind.ListenKey{Protocol: "tcp", IP: "127.0.0.1", Port: uint16(freeTCPPort(t))}
 	repo := &scriptedRuntimeRepository{
-		group: controlrepo.GroupRuntime{
-			ID:               1,
-			Name:             "group-a",
-			Enabled:          true,
-			EffectiveIP:      "127.0.0.1",
-			ClientSecretHash: tokenHash,
-			Snapshot: controlrepo.ConfigSnapshot{
-				Version:       1,
-				GeneratedAtMs: 100,
-			},
-		},
+		group: scenarioGroup(tokenHash, controlrepo.ConfigSnapshot{
+			Version:       1,
+			GeneratedAtMs: 100,
+		}),
 		listStarted: make(chan struct{}, 2),
 		allowList:   make(chan struct{}),
 	}
@@ -73,29 +66,7 @@ func TestServerScenarioSkipsOverlappingRuntimeScanRoundDuringRecoveryPush(t *tes
 	}
 	waitForIdleConfig(t, active.session)
 
-	repo.SetGroup(controlrepo.GroupRuntime{
-		ID:               1,
-		Name:             "group-a",
-		Enabled:          true,
-		EffectiveIP:      "127.0.0.1",
-		ClientSecretHash: tokenHash,
-		Snapshot: controlrepo.ConfigSnapshot{
-			Version:       2,
-			GeneratedAtMs: 200,
-			Tunnels: []protocol.TunnelEntry{
-				{
-					TunnelID:    7,
-					Protocol:    protocol.ProtocolTCP,
-					TunnelFlags: protocol.TunnelFlagEnabled,
-					RemoteStart: listenKey.Port,
-					RemoteEnd:   listenKey.Port,
-					LocalHost:   host,
-					LocalStart:  2200,
-					LocalEnd:    2200,
-				},
-			},
-		},
-	})
+	repo.SetGroup(scenarioGroup(tokenHash, scenarioTCPSnapshot(host, 2, listenKey.Port)))
 
 	firstScanDone := make(chan error, 1)
 	go func() {
@@ -194,12 +165,7 @@ func TestServerScenarioSkipsOverlappingRuntimeScanRoundDuringRecoveryPush(t *tes
 
 	assertHeartbeatStillWorks(t, clientConn)
 
-	_ = clientConn.Close()
-	select {
-	case <-done:
-	case <-time.After(2 * time.Second):
-		t.Fatal("server connection did not exit")
-	}
+	closeControlAndWait(t, clientConn, done)
 }
 
 func TestServerScenarioScanReusesFreshNetworkSnapshotBeforeRecoveryPush(t *testing.T) {
@@ -210,29 +176,7 @@ func TestServerScenarioScanReusesFreshNetworkSnapshotBeforeRecoveryPush(t *testi
 	recoveredListenKey := controlbind.ListenKey{Protocol: "tcp", IP: "127.0.0.2", Port: uint16(freeTCPPortExcept(t, int(initialListenKey.Port)))}
 	network := &mutableSnapshotReader{snapshot: localIPv4Snapshot("127.0.0.1")}
 	repo := &mutableRepository{
-		group: controlrepo.GroupRuntime{
-			ID:               1,
-			Name:             "group-a",
-			Enabled:          true,
-			EffectiveIP:      "127.0.0.1",
-			ClientSecretHash: tokenHash,
-			Snapshot: controlrepo.ConfigSnapshot{
-				Version:       1,
-				GeneratedAtMs: 100,
-				Tunnels: []protocol.TunnelEntry{
-					{
-						TunnelID:    7,
-						Protocol:    protocol.ProtocolTCP,
-						TunnelFlags: protocol.TunnelFlagEnabled,
-						RemoteStart: initialListenKey.Port,
-						RemoteEnd:   initialListenKey.Port,
-						LocalHost:   host,
-						LocalStart:  2200,
-						LocalEnd:    2200,
-					},
-				},
-			},
-		},
+		group: scenarioGroup(tokenHash, scenarioTCPSnapshot(host, 1, initialListenKey.Port)),
 	}
 	listenerFactory := bindtest.NewScriptedListenerFactory()
 	server := NewServer(
@@ -272,29 +216,10 @@ func TestServerScenarioScanReusesFreshNetworkSnapshotBeforeRecoveryPush(t *testi
 		Enabled:          true,
 		EffectiveIP:      "127.0.0.2",
 		ClientSecretHash: tokenHash,
-		Snapshot: controlrepo.ConfigSnapshot{
-			Version:       2,
-			GeneratedAtMs: 200,
-			Tunnels: []protocol.TunnelEntry{
-				{
-					TunnelID:    7,
-					Protocol:    protocol.ProtocolTCP,
-					TunnelFlags: protocol.TunnelFlagEnabled,
-					RemoteStart: recoveredListenKey.Port,
-					RemoteEnd:   recoveredListenKey.Port,
-					LocalHost:   host,
-					LocalStart:  2200,
-					LocalEnd:    2200,
-				},
-			},
-		},
+		Snapshot:         scenarioTCPSnapshot(host, 2, recoveredListenKey.Port),
 	}
 
-	refreshDone := make(chan struct{})
-	go func() {
-		defer close(refreshDone)
-		server.RefreshGroup(repo.group.ID)
-	}()
+	refreshDone := refreshGroupAsync(server, repo.group.ID)
 
 	emptyFrame := readMessage(t, clientConn)
 	if emptyFrame.Type != protocol.TypeConfigPush {
@@ -414,12 +339,7 @@ func TestServerScenarioScanReusesFreshNetworkSnapshotBeforeRecoveryPush(t *testi
 
 	assertHeartbeatStillWorks(t, clientConn)
 
-	_ = clientConn.Close()
-	select {
-	case <-done:
-	case <-time.After(2 * time.Second):
-		t.Fatal("server connection did not exit")
-	}
+	closeControlAndWait(t, clientConn, done)
 }
 
 func TestServerScenarioShutdownWhileScanRecoveryBindBlockedLeavesNoListenerLeak(t *testing.T) {
@@ -430,29 +350,7 @@ func TestServerScenarioShutdownWhileScanRecoveryBindBlockedLeavesNoListenerLeak(
 	listenerFactory := bindtest.NewScriptedListenerFactory()
 	listenerFactory.SetExternallyOccupied(listenKey, true)
 	repo := &scriptedRuntimeRepository{
-		group: controlrepo.GroupRuntime{
-			ID:               1,
-			Name:             "group-a",
-			Enabled:          true,
-			EffectiveIP:      "127.0.0.1",
-			ClientSecretHash: tokenHash,
-			Snapshot: controlrepo.ConfigSnapshot{
-				Version:       1,
-				GeneratedAtMs: 100,
-				Tunnels: []protocol.TunnelEntry{
-					{
-						TunnelID:    7,
-						Protocol:    protocol.ProtocolTCP,
-						TunnelFlags: protocol.TunnelFlagEnabled,
-						RemoteStart: listenKey.Port,
-						RemoteEnd:   listenKey.Port,
-						LocalHost:   host,
-						LocalStart:  2200,
-						LocalEnd:    2200,
-					},
-				},
-			},
-		},
+		group: scenarioGroup(tokenHash, scenarioTCPSnapshot(host, 1, listenKey.Port)),
 	}
 
 	server := NewServer(
@@ -557,29 +455,7 @@ func TestServerScenarioShutdownWhileRefreshBindBlockedDoesNotAttachStaleListener
 	refreshedListenKey := controlbind.ListenKey{Protocol: "tcp", IP: "127.0.0.1", Port: uint16(freeTCPPortExcept(t, int(initialListenKey.Port)))}
 	listenerFactory := bindtest.NewScriptedListenerFactory()
 	repo := &scriptedRuntimeRepository{
-		group: controlrepo.GroupRuntime{
-			ID:               1,
-			Name:             "group-a",
-			Enabled:          true,
-			EffectiveIP:      "127.0.0.1",
-			ClientSecretHash: tokenHash,
-			Snapshot: controlrepo.ConfigSnapshot{
-				Version:       1,
-				GeneratedAtMs: 100,
-				Tunnels: []protocol.TunnelEntry{
-					{
-						TunnelID:    7,
-						Protocol:    protocol.ProtocolTCP,
-						TunnelFlags: protocol.TunnelFlagEnabled,
-						RemoteStart: initialListenKey.Port,
-						RemoteEnd:   initialListenKey.Port,
-						LocalHost:   host,
-						LocalStart:  2200,
-						LocalEnd:    2200,
-					},
-				},
-			},
-		},
+		group: scenarioGroup(tokenHash, scenarioTCPSnapshot(host, 1, initialListenKey.Port)),
 	}
 
 	server := NewServer(
@@ -618,35 +494,9 @@ func TestServerScenarioShutdownWhileRefreshBindBlockedDoesNotAttachStaleListener
 	restoreHooks := testhooks.Install(controller)
 	defer restoreHooks()
 
-	repo.SetGroup(controlrepo.GroupRuntime{
-		ID:               1,
-		Name:             "group-a",
-		Enabled:          true,
-		EffectiveIP:      "127.0.0.1",
-		ClientSecretHash: tokenHash,
-		Snapshot: controlrepo.ConfigSnapshot{
-			Version:       2,
-			GeneratedAtMs: 200,
-			Tunnels: []protocol.TunnelEntry{
-				{
-					TunnelID:    7,
-					Protocol:    protocol.ProtocolTCP,
-					TunnelFlags: protocol.TunnelFlagEnabled,
-					RemoteStart: refreshedListenKey.Port,
-					RemoteEnd:   refreshedListenKey.Port,
-					LocalHost:   host,
-					LocalStart:  2200,
-					LocalEnd:    2200,
-				},
-			},
-		},
-	})
+	repo.SetGroup(scenarioGroup(tokenHash, scenarioTCPSnapshot(host, 2, refreshedListenKey.Port)))
 
-	refreshDone := make(chan struct{})
-	go func() {
-		defer close(refreshDone)
-		server.RefreshGroup(repo.group.ID)
-	}()
+	refreshDone := refreshGroupAsync(server, repo.group.ID)
 
 	recoveryFrame := readMessage(t, clientConn)
 	if recoveryFrame.Type != protocol.TypeConfigPush {

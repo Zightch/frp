@@ -8,13 +8,7 @@ import (
 )
 
 func DesiredRuntimeFromGroup(group GroupRuntime) controlsession.DesiredRuntimeSnapshot {
-	snapshot := group.Snapshot
-	return controlsession.DesiredRuntimeSnapshot{
-		Version:       snapshot.Version,
-		GeneratedAtMs: snapshot.GeneratedAtMs,
-		EffectiveIP:   group.EffectiveIP,
-		Tunnels:       DesiredTunnelsFromConfig(snapshot.Tunnels),
-	}
+	return DesiredRuntimeFromSnapshot(group.EffectiveIP, group.Snapshot)
 }
 
 func DesiredRuntimeFromSnapshot(effectiveIP string, snapshot ConfigSnapshot) controlsession.DesiredRuntimeSnapshot {
@@ -36,13 +30,14 @@ func DesiredTunnelsFromConfig(tunnels []protocol.TunnelEntry) []controlsession.D
 			Enabled:               tunnel.TunnelFlags&protocol.TunnelFlagEnabled != 0,
 			RemoteStart:           tunnel.RemoteStart,
 			RemoteEnd:             tunnel.RemoteEnd,
-			LocalHost:             tunnel.LocalHost,
+			LocalHost:             tunnel.LocalHost.Clone(),
 			LocalStart:            tunnel.LocalStart,
 			LocalEnd:              tunnel.LocalEnd,
 			RatePolicyID:          tunnel.RatePolicy.PolicyID,
 			RatePolicyMode:        tunnel.RatePolicy.Mode,
 			RatePolicyDownlinkBPS: tunnel.RatePolicy.DownlinkBPS,
 			RatePolicyUplinkBPS:   tunnel.RatePolicy.UplinkBPS,
+			MaxUDPSessions:        tunnel.MaxUDPSessions,
 		})
 	}
 	return desired
@@ -73,7 +68,7 @@ func ConfigTunnelsFromDesired(tunnels []controlsession.DesiredTunnelRuntime) []p
 			TunnelFlags: flags,
 			RemoteStart: tunnel.RemoteStart,
 			RemoteEnd:   tunnel.RemoteEnd,
-			LocalHost:   tunnel.LocalHost,
+			LocalHost:   tunnel.LocalHost.Clone(),
 			LocalStart:  tunnel.LocalStart,
 			LocalEnd:    tunnel.LocalEnd,
 			RatePolicy: protocol.TunnelRatePolicy{
@@ -82,6 +77,7 @@ func ConfigTunnelsFromDesired(tunnels []controlsession.DesiredTunnelRuntime) []p
 				DownlinkBPS: tunnel.RatePolicyDownlinkBPS,
 				UplinkBPS:   tunnel.RatePolicyUplinkBPS,
 			},
+			MaxUDPSessions: tunnel.MaxUDPSessions,
 		})
 	}
 	return configured

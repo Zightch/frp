@@ -19,13 +19,10 @@ type Stream struct {
 	RemotePort       uint16
 	ClientAddr       protocol.SockAddr
 	OpenedAtMs       uint64
-	OpenRequestID    uint32
 	LastActiveUnixMs atomic.Int64
 	BytesToBackend   atomic.Int64
 	BytesToClient    atomic.Int64
 	Captures         tap.Holder
-	Ready            chan error
-	ReadyOnce        sync.Once
 	CloseOnce        sync.Once
 }
 
@@ -41,18 +38,10 @@ type UDPSession struct {
 	IdleTimeout      time.Duration
 	LastActiveUnixMs atomic.Int64
 	ActiveTransfers  atomic.Int32
+	OnActivity       func(*UDPSession)
 	BytesToBackend   atomic.Int64
 	BytesToClient    atomic.Int64
 	Captures         tap.Holder
-}
-
-func (s *Stream) SignalReady(err error) {
-	if s == nil {
-		return
-	}
-	s.ReadyOnce.Do(func() {
-		s.Ready <- err
-	})
 }
 
 func (s *Stream) Touch(now time.Time) {
@@ -95,17 +84,35 @@ func (s *UDPSession) Touch(now time.Time) {
 		return
 	}
 	s.LastActiveUnixMs.Store(now.UTC().UnixMilli())
+	if s.OnActivity != nil {
+		s.OnActivity(s)
+	}
 }
 
 func (s *UDPSession) BeginTransfer() func() {
-	if s == nil {
-		return func() {}
-	}
+	release, _ := s.TryBeginTransfer()
+	return release
+}
 
-	s.ActiveTransfers.Add(1)
-	return func() {
-		s.ActiveTransfers.Add(-1)
+// TryBeginTransfer pins the session while a datagram is being processed.
+// A negative ActiveTransfers value marks a session selected for eviction.
+func (s *UDPSession) TryBeginTransfer() (func(), bool) {
+	if s == nil {
+		return func() {}, false
 	}
+	for {
+		active := s.ActiveTransfers.Load()
+		if active < 0 {
+			return func() {}, false
+		}
+		if s.ActiveTransfers.CompareAndSwap(active, active+1) {
+			return func() { s.ActiveTransfers.Add(-1) }, true
+		}
+	}
+}
+
+func (s *UDPSession) TryMarkEvicted() bool {
+	return s != nil && s.ActiveTransfers.CompareAndSwap(0, -1)
 }
 
 func (s *UDPSession) Key() string {

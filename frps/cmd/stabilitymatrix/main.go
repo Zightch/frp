@@ -68,6 +68,10 @@ func runMain() int {
 	return 0
 }
 
+var profileOrder = []string{"race", "gomaxprocs", "config-churn", "soak", "platform", "resource-pressure"}
+
+const appStartupPattern = "^TestAppStartup"
+
 func profileCatalog() map[string]profile {
 	return map[string]profile{
 		"race": {
@@ -77,7 +81,7 @@ func profileCatalog() map[string]profile {
 				{
 					Name:    "app-startup-race",
 					Package: "./internal/app",
-					Run:     anchored(appStartupTests()...),
+					Run:     appStartupPattern,
 					Timeout: "180s",
 					Count:   1,
 					Race:    true,
@@ -110,7 +114,7 @@ func profileCatalog() map[string]profile {
 				{
 					Name:    "app-startup-cpu-matrix",
 					Package: "./internal/app",
-					Run:     anchored(appStartupTests()...),
+					Run:     appStartupPattern,
 					Timeout: "180s",
 					Count:   1,
 					CPU:     "1,2,4",
@@ -177,7 +181,7 @@ func profileCatalog() map[string]profile {
 				{
 					Name:    "app-startup-platform-baseline",
 					Package: "./internal/app",
-					Run:     anchored(appStartupTests()...),
+					Run:     appStartupPattern,
 					Timeout: "180s",
 					Count:   1,
 					Tags:    []string{"testhooks"},
@@ -222,7 +226,6 @@ func profileCatalog() map[string]profile {
 }
 
 func resolveProfiles(spec string, catalog map[string]profile) ([]profile, error) {
-	order := []string{"race", "gomaxprocs", "config-churn", "soak", "platform", "resource-pressure"}
 	if strings.TrimSpace(spec) == "" {
 		spec = "platform"
 	}
@@ -248,7 +251,7 @@ func resolveProfiles(spec string, catalog map[string]profile) ([]profile, error)
 			continue
 		}
 		if name == "all" {
-			for _, entry := range order {
+			for _, entry := range profileOrder {
 				if err := appendProfile(entry); err != nil {
 					return nil, err
 				}
@@ -352,8 +355,7 @@ func mergedEnv(overrides map[string]string) []string {
 }
 
 func printProfiles(catalog map[string]profile) {
-	order := []string{"race", "gomaxprocs", "config-churn", "soak", "platform", "resource-pressure"}
-	for _, name := range order {
+	for _, name := range profileOrder {
 		current := catalog[name]
 		fmt.Printf("%s: %s\n", current.Name, current.Description)
 	}
@@ -370,14 +372,6 @@ func profileNames(selected []profile) string {
 
 func anchored(names ...string) string {
 	return "^(" + strings.Join(names, "|") + ")$"
-}
-
-func appStartupTests() []string {
-	return []string{
-		"TestAppStartupScenarioBlocksVisibilityUntilInitialScanReleases",
-		"TestAppStartupScenarioPublishesControlBeforeManagementVisibility",
-		"TestAppStartupScenarioFirstManagementResponseContainsInitialRuntimeStatus",
-	}
 }
 
 func controlCoreTests() []string {

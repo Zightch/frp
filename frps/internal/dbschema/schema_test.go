@@ -298,16 +298,11 @@ func TestGeneratedMySQLSchemaBootstrapsAndValidates(t *testing.T) {
 		t.Skipf("%s is not set; skipping real MySQL integration test", testdb.MySQLDSNEnv)
 	}
 
-	store, databaseType := testdb.NewStore(t, t.Name(), "dbschema.sqlite")
+	store, databaseType := testdb.NewIsolatedStore(t, t.Name(), "dbschema.sqlite")
 	if databaseType != "mysql" {
 		t.Fatalf("expected mysql test database, got %q", databaseType)
 	}
 	ctx := context.Background()
-
-	testdb.ResetTables(t, store, databaseType, testdb.FRPSTableNames...)
-	t.Cleanup(func() {
-		testdb.ResetTables(t, store, databaseType, testdb.FRPSTableNames...)
-	})
 
 	if err := Ensure(ctx, store, "mysql"); err != nil {
 		t.Fatalf("ensure generated mysql schema: %v", err)

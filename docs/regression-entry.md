@@ -1,6 +1,6 @@
 # 仓库级回归入口
 
-更新时间：2026-11-20
+更新时间：2026-12-22
 
 本文档是当前仓库的统一回归入口，只收录已经存在且当前有效的 Go 定向测试、模块级 `go test`、WebUI 构建和 Python e2e 命令矩阵。
 
@@ -16,7 +16,7 @@
 
 - `Go ubuntu-latest / windows-latest`：`go vet ./...`、`go test ./...`、`go test -tags testhooks ./...`（`frps`）、`go test ./...`（`frpc`）。
 - `WebUI`：`npm ci` + `npm run build`（含 `vue-tsc -b`），并把 `dist` 作为 e2e 输入。
-- `E2E ubuntu-latest`：`e2e_tcp_single.py --scenario happy_path` 与 `e2e_management_webui.py`。
+- `E2E ubuntu-latest` 运行 `e2e_tcp_single.py` 的 `happy_path`、`bad_token`、`disabled_group` 三个场景，以及 `e2e_management_webui.py`。
 
 `frps/go.sum` 与 `frps/webui/package-lock.json` 已入库：Go 回归按只读模块模式执行，`npm ci` 依赖锁文件。缺少任一文件时本地与 CI 都会直接失败。
 
@@ -49,14 +49,7 @@ go test ./...
 go test -tags testhooks ./...
 ```
 
-如果当前回归切到 MySQL：
-
-```powershell
-cd frps
-$env:FRPS_TEST_MYSQL_DSN="frps:123456@tcp(127.0.0.1:3306)/frps"
-go test -p 1 -parallel 1 ./...
-go test -p 1 -parallel 1 -tags testhooks ./...
-```
+本机 MySQL 测试见 [MySQL 回归](#mysql)。运行前先确认目标库允许删表。
 
 稳定性补充层入口：
 
@@ -75,6 +68,7 @@ go run ./cmd/stabilitymatrix -profile all
 cd frps
 go test ./internal/control/wiring -run 'TestServerAcceptsTCPWorkConnection|TestServerShutdownSessionClosesBusyTCPWorkConnection|TestServerClosesPublicTCPConnectionWhenNoIdleWorkConn|TestServerRefreshGroupPushesUpdatedConfigToActiveSession|TestServerRefreshGroupBlocksReplacementSessionUntilRefreshCompletes' -count=1
 go test ./internal/control/session ./internal/control/session/executor ./internal/control/runtime/serve/tcp -count=1
+go test -race -count=20 -run 'Mux|ControlConnectionRejectsStreamOpened' ./pkg/streamflow ./internal/control/wiring
 ```
 
 诊断面定向补充入口：
@@ -82,11 +76,39 @@ go test ./internal/control/session ./internal/control/session/executor ./interna
 ```powershell
 cd frps
 go test ./internal/diagnostics/... ./pkg/tap/...
+go test -race -count=1 ./internal/diagnostics
 go test ./internal/api -run 'TestDiagnosticsEndpointsRequireSessionAndReturnReadModels'
 go test ./internal/control/wiring -run 'TestRelayMuxToPublicWritesPayloadAndHalfCloses'
 ```
 
 抓包文件写在 `capture.dir`，默认 `./capture`，相对路径按配置文件所在目录解析。
+
+证书资产改动后，联跑服务层和管理 API，覆盖写入响应、证书状态、下载及级联删除。
+
+```powershell
+cd frps
+go test -count=1 ./internal/certassets ./internal/api -run 'TestAssetWrites|TestCertificateAsset|TestBuildDeleteImpact'
+```
+
+#### MySQL
+
+[本机联调环境](joint-debugging-environment.md#2-本机-mysql)已配置专用测试库。测试会删除并重建项目表，运行前确认其他实例没有使用该库。以下命令在仓库根目录的 PowerShell 7.1 及以上版本中执行，输入本机测试账号的口令。两轮测试按顺序运行，结束后恢复原有环境变量。
+
+```powershell
+& {
+    $previousDsn = $env:FRPS_TEST_MYSQL_DSN
+    try {
+        $password = Read-Host -MaskInput '本机 MySQL 测试账号口令'
+        $env:FRPS_TEST_MYSQL_DSN = 'user:{0}@tcp(127.0.0.1:3306)/frps_test' -f $password
+        go -C frps test -count=1 -p 1 -parallel 1 ./...
+        if ($LASTEXITCODE -ne 0) { throw 'frps MySQL 回归失败' }
+        go -C frps test -count=1 -p 1 -parallel 1 -tags testhooks ./...
+        if ($LASTEXITCODE -ne 0) { throw 'frps MySQL testhooks 回归失败' }
+    } finally {
+        $env:FRPS_TEST_MYSQL_DSN = $previousDsn
+    }
+}
+```
 
 ### 2.2 `frpc`
 
@@ -108,6 +130,7 @@ go test ./...
 
 ```powershell
 cd frpc
+go test -race -count=20 -run Mux ./internal/client
 go test ./internal/client -run 'TestClientRunSessionMaintainsTCPWorkPool|TestClientRunSessionReplenishesClosedTCPWorkConn|TestClientRunSessionRebuildsTCPWorkPoolAcrossSessions|TestClientHandleWorkStreamOpenUsesSnapshotForFirstStream|TestClientHandleWorkStreamOpenUsesReloadedSnapshotForNewStreams|TestIsTerminalRemoteErrorFollowsRetryableFlag' -count=1
 ```
 
@@ -124,6 +147,18 @@ npm run build
 
 ## 3. 当前核心 Python e2e 矩阵
 
+运行管理端、TCP 范围、UDP 单端口和 UDP 范围测试时，省略 `--output-dir` 会在 `test/tmp` 下创建独立目录。显式指定时请使用新目录或空目录。脚本检测到已有文件会退出，保留原内容。
+
+日常回归直接运行下方场景脚本。修改共享模块时，按下表选择联跑范围。
+
+| `test/` 下的共享模块 | 验证范围 |
+|---|---|
+| `e2e_common.py`、`e2e_workspace.py`、`e2e_management.py` | 服务进程、就绪检查、构建和管理接口，跑核心矩阵 |
+| `e2e_single.py`、`e2e_range.py` | TCP 和 UDP 对应的单端口或范围场景，含热重载 |
+| `e2e_rate_limit.py` | TCP、UDP 各三个限速场景 |
+| `e2e_tcp_echo.py`、`e2e_diagnostics.py` | TCP 单端口正常转发、诊断计数和抓包。修改回显服务时加跑 TCP 并发 |
+| `e2e_perf.py`、`e2e_tcp_workload.py` | TCP 并发、稳定性、传输对比和发送模式矩阵 |
+
 以下命令组成当前必须守住的最小端到端链路：
 
 ```powershell
@@ -136,6 +171,7 @@ python test/e2e_tcp_range.py
 python test/e2e_tcp_range.py --scenario hot_reload
 python test/e2e_udp_single.py --scenario happy_path
 python test/e2e_udp_single.py --scenario idle_cleanup
+python test/e2e_udp_single.py --scenario session_limit
 python test/e2e_udp_range.py
 python test/e2e_management_webui.py
 python test/e2e_management_webui.py --webui-prefix /frps
@@ -151,7 +187,8 @@ python test/e2e_management_webui.py --webui-prefix /frps
 - `e2e_tcp_range.py`：TCP range 偏移映射，并同轮确认 TCP single 不回退。
 - `e2e_tcp_range.py --scenario hot_reload`：range tunnel 在线热重载后按新偏移规则继续生效。
 - `e2e_udp_single.py --scenario happy_path`：UDP 单端口最小正向链路。
-- `e2e_udp_single.py --scenario idle_cleanup`：`frps` 侧空闲约 `30s` 后清理 UDP 会话，并向 `frpc` 下发 `udp.close`。
+- `e2e_udp_single.py --scenario session_limit` 验证单隧道和全局上限、最近活动顺序、客户端回收和 65507 字节 IPv4 UDP 回显。
+- `e2e_udp_single.py --scenario idle_cleanup`：`frps` 侧空闲约 `30s` 后清理 UDP 会话，并向 `frpc` 下发 `udp.close`。脚本会启用客户端调试日志，核对空闲关闭原因和同一客户端再次收发的结果。
 - `e2e_udp_range.py`：UDP range 偏移映射，并同轮确认 UDP single 不回退。
 - `e2e_management_webui.py`：管理密钥初始化、challenge 登录、会话恢复、`auth.json` 删除重置、最小管理 CRUD 和 WebUI 子路径别名。
 
@@ -164,6 +201,11 @@ python test/e2e_tcp_single.py --scenario bad_token
 python test/e2e_tcp_single.py --scenario disabled_group
 python test/e2e_tcp_single.py --scenario disabled_tunnel
 python test/e2e_tcp_single.py --scenario local_unavailable
+python test/e2e_udp_single.py --scenario hot_reload
+python test/e2e_udp_range.py --scenario hot_reload
+python test/e2e_udp_single.py --scenario rate_limit_independent
+python test/e2e_udp_single.py --scenario rate_limit_shared
+python test/e2e_udp_single.py --scenario rate_limit_reload
 python test/e2e_tcp_perf.py
 python test/e2e_tcp_perf.py --stability-concurrency 128 --stability-duration 30
 python test/e2e_tcp_perf.py --transfer-concurrency 8 --transfer-bytes-per-connection 67108864
@@ -175,6 +217,7 @@ python test/e2e_tcp_perf_matrix.py
 当前规则固定如下：
 
 - TCP 单端口负向场景只在改动登录、`proxy_group` 启停、隧道启停或本地目标失败路径时重点补跑。
+- 改动 UDP 隧道重载时，用两个 `hot_reload` 场景检查旧会话清理和新映射生效。改动 UDP 限速时，用三个 `rate_limit_*` 场景检查独享、共享和在线更新。
 - `e2e_tcp_perf.py` 属于 TCP 数据面性能回归基线；在 work-connection、`stream.data` / `stream.close` 中继或限速执行路径改动时应补跑。
 - `e2e_tcp_concurrency.py` 用于确认并发流不再按流增加 work connection；当前基线是并发流任意增长时 work 连接数保持在池大小。
 - `e2e_transport_perf.py` 和 `e2e_tcp_perf_matrix.py` 用于传输层直连 / 代理对比和发送模式矩阵；改动 mux、流控或零拷贝路径时补跑。

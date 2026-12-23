@@ -62,26 +62,34 @@ func PrepareRuntimeWithOptions(ctx context.Context, repo Repository, options Pre
 	return runtime, nil
 }
 
-func PrepareAssetsWithOptions(assets []Asset, options PrepareOptions) ([]PreparedAsset, *x509.CertPool, error) {
-	now := options.Now.UTC()
-	if now.IsZero() {
-		now = time.Now().UTC()
+func (o PrepareOptions) now() time.Time {
+	if o.Now.IsZero() {
+		return time.Now().UTC()
 	}
+	return o.Now.UTC()
+}
 
-	loadSystemCertPool := options.LoadSystemCertPool
-	if loadSystemCertPool == nil {
-		loadSystemCertPool = x509.SystemCertPool
+func (o PrepareOptions) systemPool() (*x509.CertPool, error) {
+	load := o.LoadSystemCertPool
+	if load == nil {
+		load = x509.SystemCertPool
 	}
-
-	systemCAPool, err := loadSystemCertPool()
+	pool, err := load()
 	if err != nil {
-		return nil, nil, fmt.Errorf("load system ca pool: %w", err)
+		return nil, fmt.Errorf("load system ca pool: %w", err)
 	}
-	if systemCAPool == nil {
-		systemCAPool = x509.NewCertPool()
+	if pool == nil {
+		pool = x509.NewCertPool()
 	}
+	return pool, nil
+}
 
-	prepared, err := prepareAssets(assets, systemCAPool, now, options)
+func PrepareAssetsWithOptions(assets []Asset, options PrepareOptions) ([]PreparedAsset, *x509.CertPool, error) {
+	systemCAPool, err := options.systemPool()
+	if err != nil {
+		return nil, nil, err
+	}
+	prepared, err := prepareAssets(assets, systemCAPool, options.now(), options)
 	if err != nil {
 		return nil, nil, err
 	}
@@ -89,34 +97,14 @@ func PrepareAssetsWithOptions(assets []Asset, options PrepareOptions) ([]Prepare
 }
 
 func PrepareAssetsBestEffort(assets []Asset, options PrepareOptions) ([]PreparedAsset, *x509.CertPool) {
-	now := options.Now.UTC()
-	if now.IsZero() {
-		now = time.Now().UTC()
-	}
-
-	loadSystemCertPool := options.LoadSystemCertPool
-	if loadSystemCertPool == nil {
-		loadSystemCertPool = x509.SystemCertPool
-	}
-
-	systemCAPool, err := loadSystemCertPool()
-	if err != nil || systemCAPool == nil {
+	systemCAPool, err := options.systemPool()
+	if err != nil {
 		systemCAPool = x509.NewCertPool()
 	}
-
-	result := make([]PreparedAsset, 0, len(assets))
-	for _, asset := range assets {
-		current, err := parseAsset(asset, now, PrepareOptions{
-			Now:                    now,
-			IgnoreTimeValidity:     true,
-			IgnoreSemanticValidity: true,
-		})
-		if err != nil {
-			continue
-		}
-		result = append(result, current)
-	}
-	return result, systemCAPool
+	options.IgnoreTimeValidity = true
+	options.IgnoreSemanticValidity = true
+	prepared, _ := parseAssets(assets, options.now(), options)
+	return prepared, systemCAPool
 }
 
 func ComputeCRTHash(crt string) (string, error) {
@@ -127,8 +115,7 @@ func ComputeCRTHash(crt string) (string, error) {
 	return computeCertificateHash(certs), nil
 }
 
-func prepareAssets(assets []Asset, systemCAPool *x509.CertPool, now time.Time, options PrepareOptions) ([]PreparedAsset, error) {
-	preparedByID := make(map[int64]PreparedAsset, len(assets))
+func parseAssets(assets []Asset, now time.Time, options PrepareOptions) ([]PreparedAsset, error) {
 	prepared := make([]PreparedAsset, 0, len(assets))
 	parseErrors := make([]error, 0)
 
@@ -139,20 +126,32 @@ func prepareAssets(assets []Asset, systemCAPool *x509.CertPool, now time.Time, o
 			continue
 		}
 		prepared = append(prepared, current)
-		preparedByID[asset.ID] = current
 	}
-	if len(parseErrors) > 0 {
-		return nil, errors.Join(parseErrors...)
-	}
+	return prepared, errors.Join(parseErrors...)
+}
 
+func indexPrepared(prepared []PreparedAsset) map[int64]PreparedAsset {
+	byID := make(map[int64]PreparedAsset, len(prepared))
+	for _, item := range prepared {
+		byID[item.Asset.ID] = item
+	}
+	return byID
+}
+
+func prepareAssets(assets []Asset, systemCAPool *x509.CertPool, now time.Time, options PrepareOptions) ([]PreparedAsset, error) {
+	prepared, err := parseAssets(assets, now, options)
+	if err != nil {
+		return nil, err
+	}
 	if !options.IgnoreSemanticValidity {
+		preparedByID := indexPrepared(prepared)
 		relationshipErrors := make([]error, 0)
 		for _, current := range prepared {
 			if err := validateIssuerRelation(current, preparedByID); err != nil {
 				relationshipErrors = append(relationshipErrors, wrapAssetError(current.Asset, err))
 			}
 		}
-		if cycleErr := detectIssuerCycles(prepared); cycleErr != nil {
+		if cycleErr := detectIssuerCycles(prepared, preparedByID); cycleErr != nil {
 			relationshipErrors = append(relationshipErrors, cycleErr)
 		}
 		if len(relationshipErrors) > 0 {
@@ -361,12 +360,8 @@ func validateIssuerRelation(asset PreparedAsset, assetsByID map[int64]PreparedAs
 	return nil
 }
 
-func detectIssuerCycles(prepared []PreparedAsset) error {
+func detectIssuerCycles(prepared []PreparedAsset, assetsByID map[int64]PreparedAsset) error {
 	state := make(map[int64]int, len(prepared))
-	assetsByID := make(map[int64]PreparedAsset, len(prepared))
-	for _, asset := range prepared {
-		assetsByID[asset.Asset.ID] = asset
-	}
 
 	var walk func(PreparedAsset) error
 	walk = func(asset PreparedAsset) error {
@@ -426,7 +421,10 @@ func validateAssetChain(asset PreparedAsset, assetsByID map[int64]PreparedAsset,
 		}
 		visited[issuerAssetID] = struct{}{}
 
-		issuer := assetsByID[issuerAssetID]
+		issuer, ok := assetsByID[issuerAssetID]
+		if !ok {
+			return fmt.Errorf("issuer asset %d does not exist", issuerAssetID)
+		}
 		addCertificateToPools(issuer.Leaf, roots, intermediates)
 		for _, cert := range issuer.Certificates[1:] {
 			addCertificateToPools(cert, roots, intermediates)

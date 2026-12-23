@@ -73,6 +73,11 @@ const routes: RouteRecordRaw[] = [
             component: () => import('@/views/settings/EntryCertificates.vue')
           },
           {
+            path: 'udp-sessions',
+            name: 'SettingsUdpSessions',
+            component: () => import('@/views/settings/UdpSessions.vue')
+          },
+          {
             path: 'timeouts',
             name: 'SettingsTimeouts',
             component: () => import('@/views/settings/Timeouts.vue')

@@ -2,6 +2,7 @@ package diagnostics
 
 import (
 	"compress/gzip"
+	"context"
 	"encoding/binary"
 	"errors"
 	"io"
@@ -15,12 +16,8 @@ import (
 	"github.com/zightch/frp/frps/pkg/tap"
 )
 
-func TestCaptureWritesGzippedPcapAndDeletesFile(t *testing.T) {
-	runtime := newFakeRuntime()
-	captureDir := t.TempDir()
-	service := newTestService(t, runtime, captureDir)
-	service.clock = fixedClock{now: time.Unix(1_700_000_000, 0).UTC()}
-
+func seedCaptureTunnel(t *testing.T, service *Service) {
+	t.Helper()
 	if _, err := service.store.ExecContext(t.Context(),
 		`INSERT INTO proxy_groups (id, name, client_id, client_secret_hash, effective_ip, enabled, created_at, updated_at)
 		 VALUES (1, 'group-a', 'cid', 'hash', '127.0.0.1', 1, '2026-01-01 00:00:00.000000', '2026-01-01 00:00:00.000000')`,
@@ -33,6 +30,16 @@ func TestCaptureWritesGzippedPcapAndDeletesFile(t *testing.T) {
 	); err != nil {
 		t.Fatalf("insert tunnel: %v", err)
 	}
+
+}
+
+func TestCaptureWritesGzippedPcapAndDeletesFile(t *testing.T) {
+	runtime := newFakeRuntime()
+	captureDir := t.TempDir()
+	service := newTestService(t, runtime, captureDir)
+	service.clock = fixedClock{now: time.Unix(1_700_000_000, 0).UTC()}
+
+	seedCaptureTunnel(t, service)
 
 	service.applyRuntimeSample(observe.RuntimeConnectionObservedState{
 		Sessions: []observe.RuntimeSessionObservedState{{GroupID: 1, SessionID: 10}},
@@ -142,18 +149,7 @@ func TestCaptureRejectsDuplicateConnectionCapture(t *testing.T) {
 	service := newTestService(t, runtime, t.TempDir())
 	service.clock = fixedClock{now: time.Unix(1_700_000_000, 0).UTC()}
 
-	if _, err := service.store.ExecContext(t.Context(),
-		`INSERT INTO proxy_groups (id, name, client_id, client_secret_hash, effective_ip, enabled, created_at, updated_at)
-		 VALUES (1, 'group-a', 'cid', 'hash', '127.0.0.1', 1, '2026-01-01 00:00:00.000000', '2026-01-01 00:00:00.000000')`,
-	); err != nil {
-		t.Fatalf("insert group: %v", err)
-	}
-	if _, err := service.store.ExecContext(t.Context(),
-		`INSERT INTO tunnels (id, group_id, name, protocol, remote_type, remote_start, remote_end, local_host, local_start, local_end, enabled, created_at, updated_at)
-		 VALUES (7, 1, 'web', 'tcp', 'single', 20000, 20000, '127.0.0.1', 8080, 8080, 1, '2026-01-01 00:00:00.000000', '2026-01-01 00:00:00.000000')`,
-	); err != nil {
-		t.Fatalf("insert tunnel: %v", err)
-	}
+	seedCaptureTunnel(t, service)
 
 	service.applyRuntimeSample(observe.RuntimeConnectionObservedState{
 		Connections: []observe.ConnectionObservedState{
@@ -213,18 +209,7 @@ func TestStopStaleCaptureWhenConnectionDisappears(t *testing.T) {
 	runtime := newFakeRuntime()
 	service := newTestService(t, runtime, t.TempDir())
 
-	if _, err := service.store.ExecContext(t.Context(),
-		`INSERT INTO proxy_groups (id, name, client_id, client_secret_hash, effective_ip, enabled, created_at, updated_at)
-		 VALUES (1, 'group-a', 'cid', 'hash', '127.0.0.1', 1, '2026-01-01 00:00:00.000000', '2026-01-01 00:00:00.000000')`,
-	); err != nil {
-		t.Fatalf("insert group: %v", err)
-	}
-	if _, err := service.store.ExecContext(t.Context(),
-		`INSERT INTO tunnels (id, group_id, name, protocol, remote_type, remote_start, remote_end, local_host, local_start, local_end, enabled, created_at, updated_at)
-		 VALUES (7, 1, 'web', 'tcp', 'single', 20000, 20000, '127.0.0.1', 8080, 8080, 1, '2026-01-01 00:00:00.000000', '2026-01-01 00:00:00.000000')`,
-	); err != nil {
-		t.Fatalf("insert tunnel: %v", err)
-	}
+	seedCaptureTunnel(t, service)
 
 	service.applyRuntimeSample(observe.RuntimeConnectionObservedState{
 		Connections: []observe.ConnectionObservedState{{
@@ -238,7 +223,7 @@ func TestStopStaleCaptureWhenConnectionDisappears(t *testing.T) {
 		t.Fatalf("start capture: %v", err)
 	}
 
-	service.captures.StopStale(t.Context(), map[string]struct{}{})
+	service.captures.StopStale(t.Context(), nil)
 
 	records, err := service.Captures(t.Context())
 	if err != nil {
@@ -278,8 +263,8 @@ func TestCaptureTargetPort(t *testing.T) {
 	}
 	for _, test := range cases {
 		t.Run(test.name, func(t *testing.T) {
-			if got := captureTargetPort(test.localStart, test.remoteStart, test.remotePort); got != test.want {
-				t.Fatalf("captureTargetPort() = %d, want %d", got, test.want)
+			if got := targetPort(test.localStart, test.remoteStart, test.remotePort); got != test.want {
+				t.Fatalf("targetPort() = %d, want %d", got, test.want)
 			}
 		})
 	}
@@ -340,4 +325,72 @@ func readGzippedPcap(t *testing.T, path string) [][]byte {
 		data = data[length:]
 	}
 	return packets
+}
+
+type cancelOnAttach struct {
+	*fakeRuntime
+	cancel context.CancelFunc
+}
+
+func (r cancelOnAttach) AttachCapture(groupID int64, kind string, id uint32, sink tap.Sink) error {
+	err := r.fakeRuntime.AttachCapture(groupID, kind, id, sink)
+	r.cancel()
+	return err
+}
+
+func TestCaptureCanceledAfterAttachRollsBack(t *testing.T) {
+	ctx, cancel := context.WithCancel(t.Context())
+	defer cancel()
+	runtime := cancelOnAttach{newFakeRuntime(), cancel}
+	dir := t.TempDir()
+	service := newTestService(t, runtime, dir)
+	seedCaptureTunnel(t, service)
+	service.applyRuntimeSample(observe.RuntimeConnectionObservedState{
+		Connections: []observe.ConnectionObservedState{{
+			GroupID: 1, SessionID: 10, ConnectionID: 5, Kind: "tcp_stream", TunnelID: 7,
+			ClientAddr: "203.0.113.5:45678", RemotePort: 20000,
+		}},
+	}, time.Now())
+	if _, err := service.StartCapture(ctx, 1, "tcp_stream", 5); !errors.Is(err, context.Canceled) {
+		t.Fatalf("expected cancellation, got %v", err)
+	}
+	if runtime.lastSink(1, "tcp_stream", 5) != nil {
+		t.Fatal("sink still attached")
+	}
+	if files, err := os.ReadDir(dir); err != nil || len(files) != 0 {
+		t.Fatalf("files=%v err=%v", files, err)
+	}
+	records, err := service.Captures(t.Context())
+	if err != nil || len(records) != 1 || records[0].Status != CaptureStatusFailed || records[0].FileName != "" {
+		t.Fatalf("records=%+v err=%v", records, err)
+	}
+}
+
+func TestCaptureEndsWhenSessionReusesConnectionKey(t *testing.T) {
+	runtime := newFakeRuntime()
+	service := newTestService(t, runtime, t.TempDir())
+	seedCaptureTunnel(t, service)
+	service.stats = &fakeStats{}
+	defer service.captures.StopAll(context.Background())
+	c := observe.ConnectionObservedState{
+		GroupID: 1, SessionID: 10, ConnectionID: 5, Kind: "tcp_stream", TunnelID: 7,
+		ClientAddr: "203.0.113.5:45678", RemotePort: 20000,
+	}
+	runtime.state.Connections = []observe.ConnectionObservedState{c}
+	service.sampleOnce(t.Context())
+	record, err := service.StartCapture(t.Context(), 1, c.Kind, 5)
+	if err != nil {
+		t.Fatal(err)
+	}
+	service.sampleOnce(t.Context())
+	if _, ok := service.captures.ActiveRecord(record.ID); !ok {
+		t.Fatal("live capture stopped early")
+	}
+	c.SessionID++
+	runtime.state.Connections = []observe.ConnectionObservedState{c}
+	service.sampleOnce(t.Context())
+	stored, err := getCaptureRecord(t.Context(), service.store, record.ID)
+	if err != nil || stored.Status != CaptureStatusStopped || runtime.lastSink(1, c.Kind, 5) != nil {
+		t.Fatalf("replacement kept old capture active: status=%q err=%v", stored.Status, err)
+	}
 }

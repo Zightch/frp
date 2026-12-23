@@ -70,36 +70,6 @@ func LoadAssetByID(ctx context.Context, conn storage.Conn, id int64) (Asset, err
 	return asset, nil
 }
 
-func ListAssetsByCRTHash(ctx context.Context, conn storage.Conn, crtHash string) ([]Asset, error) {
-	if conn == nil {
-		return nil, fmt.Errorf("asset connection is nil")
-	}
-
-	crtHash = strings.ToLower(strings.TrimSpace(crtHash))
-	if crtHash == "" {
-		return nil, nil
-	}
-
-	result, err := conn.QueryContext(
-		ctx,
-		buildAssetSelectQuery("WHERE a.crt_hash = ? ORDER BY a.id"),
-		crtHash,
-	)
-	if err != nil {
-		return nil, fmt.Errorf("list certificate assets by crt_hash: %w", err)
-	}
-
-	assets := make([]Asset, 0, len(result.Rows))
-	for _, row := range result.Rows {
-		asset, err := decodeAssetRow(row)
-		if err != nil {
-			return nil, fmt.Errorf("decode certificate asset: %w", err)
-		}
-		assets = append(assets, asset)
-	}
-	return assets, nil
-}
-
 func InsertAsset(ctx context.Context, conn storage.Conn, asset Asset) (int64, error) {
 	if conn == nil {
 		return 0, fmt.Errorf("asset connection is nil")

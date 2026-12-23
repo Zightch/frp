@@ -14,30 +14,10 @@ import (
 
 func TestCreateTunnelRejectsInvalidInputMatrix(t *testing.T) {
 	store := newTestStore(t)
-	manager := newTestAuthManager(t, true)
 
-	server, err := NewServer(
-		Options{
-			Addr: "127.0.0.1:7080",
-
-			Store: store,
-			Network: staticSnapshotReader{
-				snapshot: network.Snapshot{
-					AvailableIPs: []network.IPAddress{
-						{Addr: "127.0.0.1", Family: network.FamilyIPv4},
-					},
-				},
-			},
-			Auth: manager,
-		},
-		slog.New(slog.NewTextHandler(io.Discard, nil)),
-		"test",
-	)
-	if err != nil {
-		t.Fatalf("new server: %v", err)
-	}
-
-	sessionCookie := authenticatedManagementCookie(t, manager)
+	server, sessionCookie := newManagementTestServer(t, store, Options{
+		Network: loopbackNetwork(),
+	})
 	group := performRequest(
 		t,
 		server.Handler(),
@@ -180,29 +160,10 @@ func TestCreateTunnelRejectsInvalidInputMatrix(t *testing.T) {
 
 func TestCreateTunnelIgnoresRemovedTunnelTLSFields(t *testing.T) {
 	store := newTestStore(t)
-	manager := newTestAuthManager(t, true)
 
-	server, err := NewServer(
-		Options{
-			Addr:  "127.0.0.1:7080",
-			Store: store,
-			Network: staticSnapshotReader{
-				snapshot: network.Snapshot{
-					AvailableIPs: []network.IPAddress{
-						{Addr: "127.0.0.1", Family: network.FamilyIPv4},
-					},
-				},
-			},
-			Auth: manager,
-		},
-		slog.New(slog.NewTextHandler(io.Discard, nil)),
-		"test",
-	)
-	if err != nil {
-		t.Fatalf("new server: %v", err)
-	}
-
-	sessionCookie := authenticatedManagementCookie(t, manager)
+	server, sessionCookie := newManagementTestServer(t, store, Options{
+		Network: loopbackNetwork(),
+	})
 	group := performRequest(
 		t,
 		server.Handler(),
@@ -330,23 +291,8 @@ func TestTunnelStatusesDisableCombinationsDeriveFromConfig(t *testing.T) {
 
 func TestRatePolicyRejectsInvalidInputMatrix(t *testing.T) {
 	store := newTestStore(t)
-	manager := newTestAuthManager(t, true)
 
-	server, err := NewServer(
-		Options{
-			Addr: "127.0.0.1:7080",
-
-			Store: store,
-			Auth:  manager,
-		},
-		slog.New(slog.NewTextHandler(io.Discard, nil)),
-		"test",
-	)
-	if err != nil {
-		t.Fatalf("new server: %v", err)
-	}
-
-	sessionCookie := authenticatedManagementCookie(t, manager)
+	server, sessionCookie := newManagementTestServer(t, store, Options{})
 
 	cases := []struct {
 		name        string
@@ -414,30 +360,10 @@ func TestRatePolicyRejectsInvalidInputMatrix(t *testing.T) {
 
 func TestUpdateBoundTunnelToRangeRequiresUnbind(t *testing.T) {
 	store := newTestStore(t)
-	manager := newTestAuthManager(t, true)
 
-	server, err := NewServer(
-		Options{
-			Addr: "127.0.0.1:7080",
-
-			Store: store,
-			Network: staticSnapshotReader{
-				snapshot: network.Snapshot{
-					AvailableIPs: []network.IPAddress{
-						{Addr: "127.0.0.1", Family: network.FamilyIPv4},
-					},
-				},
-			},
-			Auth: manager,
-		},
-		slog.New(slog.NewTextHandler(io.Discard, nil)),
-		"test",
-	)
-	if err != nil {
-		t.Fatalf("new server: %v", err)
-	}
-
-	sessionCookie := authenticatedManagementCookie(t, manager)
+	server, sessionCookie := newManagementTestServer(t, store, Options{
+		Network: loopbackNetwork(),
+	})
 	group := performRequest(
 		t,
 		server.Handler(),

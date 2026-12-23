@@ -1,7 +1,7 @@
 package session
 
 func Reduce(state SessionState, event Event) (SessionState, []Action) {
-	next := cloneState(state)
+	next := Clone(state)
 
 	switch typed := event.(type) {
 	case SessionAttached:
@@ -19,9 +19,9 @@ func Reduce(state SessionState, event Event) (SessionState, []Action) {
 		return next, actions
 
 	case DesiredRuntimeUpdated:
-		snapshot := typed.Snapshot
+		snapshot := typed.Snapshot.clone()
+		next.Desired = &snapshot
 		if next.Pending != nil && !snapshotsEqual(next.Pending.Snapshot, snapshot) {
-			next.Desired = &snapshot
 			if next.Applied == nil && !desiredHasEnabledTunnels(next.Pending.Snapshot) {
 				return next, nil
 			}
@@ -35,7 +35,6 @@ func Reduce(state SessionState, event Event) (SessionState, []Action) {
 				ActionCloseControlConn{Reason: "config update replaced pending session"},
 			}
 		}
-		next.Desired = &snapshot
 		return next, []Action{
 			ActionRequestReconcile{Reason: "desired_runtime_updated"},
 		}
@@ -46,7 +45,7 @@ func Reduce(state SessionState, event Event) (SessionState, []Action) {
 		}
 
 	case ReconcileRequested:
-		return Reconcile(next)
+		return reconcile(next)
 
 	case ConfigAckReceived:
 		if next.Pending == nil {
@@ -60,13 +59,7 @@ func Reduce(state SessionState, event Event) (SessionState, []Action) {
 			}
 		}
 
-		var previousApplied *AppliedRuntimeSnapshot
-		if next.Applied != nil {
-			copyApplied := *next.Applied
-			copyApplied.Snapshot.Tunnels = append([]DesiredTunnelRuntime(nil), next.Applied.Snapshot.Tunnels...)
-			previousApplied = &copyApplied
-		}
-
+		previousApplied := next.Applied
 		applied := AppliedRuntimeSnapshot{Snapshot: next.Pending.Snapshot}
 		next.Applied = &applied
 		next.Pending = nil
@@ -210,11 +203,7 @@ func Reduce(state SessionState, event Event) (SessionState, []Action) {
 
 	case ControlConnClosed:
 		next.Conn = ControlConnState{}
-		if next.Phase == SessionPhaseDraining {
-			next.Phase = SessionPhaseClosed
-		} else {
-			next.Phase = SessionPhaseClosed
-		}
+		next.Phase = SessionPhaseClosed
 		return next, nil
 
 	case ProtocolErrorDetected:

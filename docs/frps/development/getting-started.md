@@ -57,13 +57,13 @@ frps/data/config.json
 
 ## MySQL
 
-当前 MySQL 只接受驱动标准 DSN，例如：
+手工运行时将下方占位符替换为运行库的连接信息。Go 测试会删表，使用[联调环境中的专用测试库](../../joint-debugging-environment.md#2-本机-mysql)，测试命令见[MySQL 回归](../../regression-entry.md#mysql)。
 
 ```json
 {
   "database": {
     "type": "mysql",
-    "dsn": "frps:123456@tcp(127.0.0.1:3306)/frps"
+    "dsn": "<运行账号>:<口令>@tcp(127.0.0.1:3306)/<运行库>"
   }
 }
 ```

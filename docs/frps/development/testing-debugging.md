@@ -17,11 +17,7 @@
 
 ### 2.1 Go 测试
 
-如果设置了 `FRPS_TEST_MYSQL_DSN`，`frps` 的 Go 测试只能串行执行：
-
-- MySQL 测试复用 DSN 指向的现有数据库，不负责建库，只验表和按当前 schema 建表。
-- 不能并发跑多个共享同一 MySQL 库的 `frps` 测试包，否则会因为删表、残留数据或事务竞争导致假失败。
-- 只要启用了 `FRPS_TEST_MYSQL_DSN`，无论是模块级 `go test ./...`，还是跨多个包的定向回归，都应显式加上 `-p 1 -parallel 1`。
+MySQL 测试连接已有的专用测试库，按用例删除并重建项目表。设置 `FRPS_TEST_MYSQL_DSN` 后，同一库只运行一个测试进程，使用 `-p 1 -parallel 1` 串行执行。账号、库名与连接检查见[本机联调环境](../../joint-debugging-environment.md#2-本机-mysql)，命令见[MySQL 回归](../../regression-entry.md#mysql)。
 
 当前重点覆盖：
 

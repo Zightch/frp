@@ -2,6 +2,7 @@ package session
 
 import (
 	"context"
+	"slices"
 	"sync"
 )
 
@@ -28,9 +29,9 @@ func NewAgentWithObserver(initial SessionState, executor Executor, observe func(
 	return &Agent{
 		executor: executor,
 		observe:  observe,
-		events:   make(chan Event, 64),
+		events:   make(chan Event),
 		done:     make(chan struct{}),
-		state:    cloneState(initial),
+		state:    Clone(initial),
 	}
 }
 
@@ -40,54 +41,36 @@ func (a *Agent) Run(ctx context.Context) {
 	for {
 		select {
 		case <-ctx.Done():
-			a.apply(ctx, ShutdownRequested{})
-			return
-		case event, ok := <-a.events:
-			if !ok {
-				a.apply(ctx, ShutdownRequested{})
-				return
+			if a.apply(ctx, ShutdownRequested{}) != SessionPhaseClosed {
+				a.apply(ctx, ControlConnClosed{Reason: "shutdown"})
 			}
-			a.apply(ctx, event)
-			if a.State().Phase == SessionPhaseClosed {
+			return
+		case event := <-a.events:
+			if a.apply(ctx, event) == SessionPhaseClosed {
 				return
 			}
 		}
 	}
 }
 
+// Enqueue 在 Run 接收事件后返回 true。事件的后续动作可能仍在执行。
 func (a *Agent) Enqueue(event Event) bool {
 	if a == nil {
 		return false
 	}
-
-	select {
-	case <-a.done:
-		return false
-	default:
+	switch e := event.(type) {
+	case DesiredRuntimeUpdated:
+		e.Snapshot = e.Snapshot.clone()
+		event = e
+	case BindingsPrepared:
+		e.Keys = slices.Clone(e.Keys)
+		event = e
 	}
-
 	select {
 	case a.events <- event:
 		return true
 	case <-a.done:
 		return false
-	}
-}
-
-func (a *Agent) Stop() {
-	if a == nil {
-		return
-	}
-
-	select {
-	case <-a.done:
-		return
-	default:
-	}
-
-	select {
-	case a.events <- ShutdownRequested{}:
-	default:
 	}
 }
 
@@ -104,25 +87,22 @@ func (a *Agent) State() SessionState {
 	}
 	a.mu.RLock()
 	defer a.mu.RUnlock()
-	return cloneState(a.state)
+	return Clone(a.state)
 }
 
 func (a *Agent) setState(state SessionState) {
 	a.mu.Lock()
-	next := cloneState(state)
+	next := Clone(state)
 	a.state = next
 	a.mu.Unlock()
 	if a.observe != nil {
-		a.observe(next)
+		a.observe(Clone(next))
 	}
 }
 
-func (a *Agent) apply(ctx context.Context, event Event) {
-	if a == nil {
-		return
-	}
-
-	state := a.State()
+func (a *Agent) apply(ctx context.Context, event Event) SessionPhase {
+	// Run 是唯一写入者，Reduce 复制状态后再更新。
+	state := a.state
 	queue := []Event{event}
 
 	for len(queue) > 0 {
@@ -132,11 +112,15 @@ func (a *Agent) apply(ctx context.Context, event Event) {
 		next, actions := Reduce(state, current)
 		state = next
 		a.setState(state)
+		if state.Phase == SessionPhaseClosed {
+			break
+		}
 
 		for _, action := range actions {
 			queue = append(queue, a.executeAction(ctx, state, action)...)
 		}
 	}
+	return state.Phase
 }
 
 func (a *Agent) executeAction(ctx context.Context, state SessionState, action Action) []Event {

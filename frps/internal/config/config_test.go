@@ -37,6 +37,19 @@ func TestLoadIgnoresUnknownFields(t *testing.T) {
 	}
 }
 
+func TestLoadRequiresSingleJSONObject(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "config.json")
+	for _, input := range []string{"{} {}", "{} null", "{} garbage", "null", "{} \r\n\t"} {
+		if err := os.WriteFile(path, []byte(input), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		_, err := Load(path)
+		if (err == nil) != (input == "{} \r\n\t") {
+			t.Errorf("Load(%q) error = %v", input, err)
+		}
+	}
+}
+
 func TestLoadRejectsKnownFieldsWithWrongType(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "config.json")
 	content := []byte(`{"control_listen_addr":10}`)

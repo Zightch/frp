@@ -87,9 +87,10 @@ func SameTunnelEntry(left, right protocol.TunnelEntry) bool {
 		leftFlags == rightFlags &&
 		left.RemoteStart == right.RemoteStart &&
 		left.RemoteEnd == right.RemoteEnd &&
-		SameHost(left.LocalHost, right.LocalHost) &&
+		left.LocalHost.Equal(right.LocalHost) &&
 		left.LocalStart == right.LocalStart &&
 		left.LocalEnd == right.LocalEnd &&
+		left.MaxUDPSessions == right.MaxUDPSessions &&
 		left.Revision == right.Revision &&
 		SameTunnelRatePolicy(left.RatePolicy, right.RatePolicy)
 }
@@ -99,19 +100,6 @@ func SameTunnelRatePolicy(left, right protocol.TunnelRatePolicy) bool {
 		left.Mode == right.Mode &&
 		left.DownlinkBPS == right.DownlinkBPS &&
 		left.UplinkBPS == right.UplinkBPS
-}
-
-// SameHost checks if two host values are the same.
-func SameHost(left, right protocol.Host) bool {
-	if left.Type != right.Type || left.Name != right.Name {
-		return false
-	}
-	switch left.Type {
-	case protocol.HostTypeIPv4, protocol.HostTypeIPv6:
-		return left.IP.Equal(right.IP)
-	default:
-		return true
-	}
 }
 
 // FilterTunnelsByID filters tunnels by the given tunnel IDs.

@@ -4,6 +4,7 @@ import type { FormInstance } from 'element-plus'
 import {
   proxyGroupsApi as groupConfigApi,
   tunnelsApi,
+  udpSessionsApi,
   localIPsApi,
   type ProxyGroup,
   type Tunnel,
@@ -67,6 +68,7 @@ export function useGroupConfigView() {
   const tunnelDrawerMode = ref<'create' | 'edit'>('create')
   const tunnelFormRef = ref<FormInstance>()
   const tunnelSubmitting = ref(false)
+  const defaultTunnelLimit = ref<number>()
   const tunnelForm = ref<TunnelFormModel>(createTunnelForm())
   const tunnelFormRules = createTunnelFormRules(tunnelForm)
 
@@ -99,11 +101,13 @@ export function useGroupConfigView() {
     error.value = ''
 
     try {
-      const [groupsResult, tunnelsResult, ipsResult] = await Promise.all([
+      const [groupsResult, tunnelsResult, ipsResult, limitsResult] = await Promise.all([
         groupConfigApi.list(),
         tunnelsApi.list(),
-        localIPsApi.list()
+        localIPsApi.list(),
+        udpSessionsApi.get()
       ])
+      defaultTunnelLimit.value = limitsResult.data?.default_tunnel
 
       if (groupsResult.error) {
         error.value = groupsResult.error
@@ -287,7 +291,7 @@ export function useGroupConfigView() {
     tunnelDrawerMode.value = 'create'
     editingTunnelId.value = null
     editingTunnelGroupId.value = selectedGroupId.value
-    tunnelForm.value = createTunnelForm()
+    tunnelForm.value = { ...createTunnelForm(), max_udp_sessions: defaultTunnelLimit.value }
     tunnelDrawerVisible.value = true
     nextTick(() => tunnelFormRef.value?.clearValidate())
   }
@@ -299,6 +303,7 @@ export function useGroupConfigView() {
     tunnelForm.value = {
       name: tunnel.name,
       protocol: tunnel.protocol,
+      max_udp_sessions: tunnel.max_udp_sessions ?? defaultTunnelLimit.value,
       remote_type: tunnel.remote_type,
       remote_start: tunnel.remote_start,
       remote_end: tunnel.remote_end,

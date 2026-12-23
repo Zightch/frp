@@ -1,6 +1,7 @@
 package client
 
 import (
+	"context"
 	"io"
 	"log/slog"
 	"net"
@@ -9,6 +10,7 @@ import (
 	"time"
 
 	"github.com/zightch/frp/frps/pkg/protocol"
+	"github.com/zightch/frp/frps/pkg/streamflow"
 	"github.com/zightch/frp/frps/pkg/transport"
 )
 
@@ -21,7 +23,7 @@ func startWorkMux(t *testing.T, client *Client, state *sessionState, conn net.Co
 	})
 	done := make(chan error, 1)
 	go func() {
-		done <- mux.run(func() ([]byte, func(), error) {
+		done <- mux.Run(func() ([]byte, func(), error) {
 			return client.readWorkFrameOwned(conn, state)
 		})
 	}()
@@ -306,8 +308,6 @@ func TestWorkMuxIgnoresFramesForClosedStream(t *testing.T) {
 	}
 }
 
-var _ = sync.Mutex{}
-
 func mustMarshalClientClose(t *testing.T, reason uint16) []byte {
 	t.Helper()
 	body, err := protocol.MarshalStreamClose(protocol.StreamClose{Reason: reason})
@@ -331,8 +331,8 @@ func waitForGate(t *testing.T, mux *workConnMux, streamID uint32, wantPaused boo
 	t.Helper()
 	deadline := time.Now().Add(2 * time.Second)
 	for {
-		stream, err := mux.stream(streamID)
-		if err == nil && stream.gate.Paused() == wantPaused {
+		stream := mux.Lookup(streamID)
+		if stream != nil && stream.Gate.Paused() == wantPaused {
 			return
 		}
 		if time.Now().After(deadline) {
@@ -394,7 +394,7 @@ func TestWorkMuxAbortsStreamWhenPauseExpires(t *testing.T) {
 	state.setSnapshot(protocol.ConfigPush{ConfigVersion: 1})
 
 	mux, _ := startWorkMux(t, client, state, conn)
-	mux.pauseTimeout = 30 * time.Millisecond
+	mux.PauseTimeout = 30 * time.Millisecond
 
 	stream, err := mux.register(7, 1)
 	if err != nil {
@@ -403,12 +403,12 @@ func TestWorkMuxAbortsStreamWhenPauseExpires(t *testing.T) {
 
 	chunk := make([]byte, protocol.MaxDataBodyLen)
 	for total := 0; total < protocol.FlowHighWatermark; total += len(chunk) {
-		stream.inbound.Append(chunk)
+		stream.Inbound.Append(chunk)
 	}
 
 	deadline := time.Now().Add(2 * time.Second)
 	for {
-		if _, err := mux.stream(7); err != nil {
+		if mux.Lookup(7) == nil {
 			break
 		}
 		if time.Now().After(deadline) {
@@ -434,5 +434,132 @@ func TestWorkMuxAbortsStreamWhenPauseExpires(t *testing.T) {
 	}
 	if message.Reason != protocol.CloseReasonIdleTimeout {
 		t.Fatalf("unexpected close reason: %d", message.Reason)
+	}
+}
+
+func TestWorkMuxRelayIsolatesAbort(t *testing.T) {
+	for _, source := range []string{"peer", "local"} {
+		t.Run(source, func(t *testing.T) {
+			frames := make(chan protocol.Frame, 8)
+			write := func(f protocol.Frame) error {
+				f.Body = append([]byte(nil), f.Body...)
+				frames <- f
+				return nil
+			}
+			state := newSessionState(1000)
+			mux := newWorkConnMux(nil, state, write)
+			defer mux.Close(nil)
+			start := func(id uint32) (net.Conn, net.Conn, chan struct{}) {
+				stream, err := mux.register(id, id)
+				if err != nil {
+					t.Fatal(err)
+				}
+				conn, peer := net.Pipe()
+				t.Cleanup(func() { _ = peer.Close() })
+				if err := peer.SetDeadline(time.Now().Add(3 * time.Second)); err != nil {
+					t.Fatal(err)
+				}
+				done := make(chan struct{})
+				stream.State.local = &localStream{conn: conn}
+				if !state.addStream(id, stream.State.local) {
+					t.Fatal("duplicate stream")
+				}
+				go func() {
+					defer close(done)
+					defer mux.Unregister(stream)
+					mux.relay(stream, stream.State.local)
+				}()
+				return conn, peer, done
+			}
+			wait := func(done chan struct{}) {
+				t.Helper()
+				select {
+				case <-done:
+				case <-time.After(2 * time.Second):
+					t.Fatal("relay did not exit")
+				}
+			}
+			next := func() protocol.Frame {
+				t.Helper()
+				select {
+				case f := <-frames:
+					return f
+				case <-time.After(2 * time.Second):
+					t.Fatal("no work frame")
+				}
+				return protocol.Frame{}
+			}
+			bad, _, stopped := start(7)
+			_, peer, active := start(8)
+			if source == "peer" {
+				if _, err := mux.Dispatch(streamflow.CloseFrame(7, protocol.CloseReasonReadError), nil); err != nil {
+					t.Fatal(err)
+				}
+			} else {
+				_ = bad.Close()
+				f := next()
+				if f.Type != protocol.TypeStreamClose || f.StreamID != 7 || f.Flags != 0 {
+					t.Fatalf("unexpected abort: %#v", f)
+				}
+			}
+			wait(stopped)
+			if len(frames) != 0 {
+				t.Fatal("duplicate or echoed close")
+			}
+			if state.activeStreams.Load() != 1 {
+				t.Fatalf("active streams=%d", state.activeStreams.Load())
+			}
+			if _, err := peer.Write([]byte("out")); err != nil {
+				t.Fatal(err)
+			}
+			if f := next(); f.Type != protocol.TypeStreamData || f.StreamID != 8 || string(f.Body) != "out" {
+				t.Fatalf("bad outbound data: %#v", f)
+			}
+			if _, err := mux.Dispatch(protocol.Frame{Type: protocol.TypeStreamData, StreamID: 8, Body: []byte("in")}, nil); err != nil {
+				t.Fatal(err)
+			}
+			data := make([]byte, 2)
+			if _, err := io.ReadFull(peer, data); err != nil || string(data) != "in" {
+				t.Fatalf("bad inbound data: %q %v", data, err)
+			}
+			mux.Close(nil)
+			wait(active)
+			if state.activeStreams.Load() != 0 {
+				t.Fatal("connection failure left live streams")
+			}
+		})
+	}
+}
+
+func TestWorkMuxAbortWhileDialingPreservesOtherOwner(t *testing.T) {
+	state := newSessionState(1000)
+	mux := newWorkConnMux(nil, state, nil)
+	defer mux.Close(nil)
+	local, peer := net.Pipe()
+	defer peer.Close()
+	defer state.closeAllStreams()
+	if !state.addStream(7, &localStream{conn: local}) {
+		t.Fatal("register local stream")
+	}
+	stream, err := mux.register(7, 1)
+	if err != nil {
+		t.Fatal(err)
+	}
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	stream.State.cancelDial = cancel
+	if _, err := mux.Dispatch(streamflow.CloseFrame(7, protocol.CloseReasonReadError), nil); err != nil {
+		t.Fatal(err)
+	}
+	if ctx.Err() == nil || state.activeStreams.Load() != 1 {
+		t.Fatal("abort must cancel dialing and preserve unrelated owner")
+	}
+	replacement, err := mux.register(7, 2)
+	if err != nil {
+		t.Fatal(err)
+	}
+	mux.AbortStream(stream, protocol.CloseReasonIdleTimeout)
+	if got := mux.Lookup(7); got != replacement {
+		t.Fatal("stale abort removed replacement")
 	}
 }

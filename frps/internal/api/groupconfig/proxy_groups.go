@@ -157,6 +157,7 @@ func (s *Service) DeleteProxyGroup(ctx context.Context, id int64) error {
 		}
 
 		for _, statement := range []string{
+			"DELETE FROM udp_session_limits WHERE id IN (SELECT id FROM tunnels WHERE group_id = ?)",
 			"DELETE FROM tunnels WHERE group_id = ?",
 		} {
 			if _, err := tx.ExecContext(ctx, statement, id); err != nil {

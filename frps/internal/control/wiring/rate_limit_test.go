@@ -44,12 +44,10 @@ func TestSessionStateAddPublicStreamRegistersTunnelRateLimiters(t *testing.T) {
 	streamA := &publicStream{
 		Conn:   serverA,
 		Tunnel: tunnel,
-		Ready:  make(chan error, 1),
 	}
 	streamB := &publicStream{
 		Conn:   serverB,
 		Tunnel: tunnel,
-		Ready:  make(chan error, 1),
 	}
 
 	if !session.AddPublicStream(101, streamA, snapshot.Version) {
@@ -117,10 +115,10 @@ func TestSessionStateAddPublicStreamRegistersSharedPolicyAcrossTunnels(t *testin
 	defer clientB.Close()
 	defer serverB.Close()
 
-	if !session.AddPublicStream(101, &publicStream{Conn: serverA, Tunnel: tunnelA, Ready: make(chan error, 1)}, snapshot.Version) {
+	if !session.AddPublicStream(101, &publicStream{Conn: serverA, Tunnel: tunnelA}, snapshot.Version) {
 		t.Fatal("expected first shared stream to register")
 	}
-	if !session.AddPublicStream(102, &publicStream{Conn: serverB, Tunnel: tunnelB, Ready: make(chan error, 1)}, snapshot.Version) {
+	if !session.AddPublicStream(102, &publicStream{Conn: serverB, Tunnel: tunnelB}, snapshot.Version) {
 		t.Fatal("expected second shared stream to register")
 	}
 
@@ -165,7 +163,7 @@ func TestSessionStateClosePublicStreamCancelsRateLimitContext(t *testing.T) {
 	defer clientConn.Close()
 	defer serverConn.Close()
 
-	stream := &publicStream{Conn: serverConn, Tunnel: tunnel, Ready: make(chan error, 1)}
+	stream := &publicStream{Conn: serverConn, Tunnel: tunnel}
 	if !session.AddPublicStream(101, stream, snapshot.Version) {
 		t.Fatal("expected stream to register")
 	}
@@ -213,7 +211,7 @@ func TestSessionStateFreezeTunnelRuntimeRebuildsStreamRateLimitersAfterReload(t 
 	defer clientA.Close()
 	defer serverA.Close()
 
-	if !session.AddPublicStream(101, &publicStream{Conn: serverA, Tunnel: tunnel, Ready: make(chan error, 1)}, snapshot.Version) {
+	if !session.AddPublicStream(101, &publicStream{Conn: serverA, Tunnel: tunnel}, snapshot.Version) {
 		t.Fatal("expected initial stream to register")
 	}
 
@@ -243,7 +241,7 @@ func TestSessionStateFreezeTunnelRuntimeRebuildsStreamRateLimitersAfterReload(t 
 	defer clientB.Close()
 	defer serverB.Close()
 
-	if !session.AddPublicStream(202, &publicStream{Conn: serverB, Tunnel: reloadedTunnel, Ready: make(chan error, 1)}, 4) {
+	if !session.AddPublicStream(202, &publicStream{Conn: serverB, Tunnel: reloadedTunnel}, 4) {
 		t.Fatal("expected reloaded stream to register")
 	}
 
@@ -407,7 +405,7 @@ func TestSessionStateSharedPolicyReusesLimiterPairAcrossSessionsAndProtocols(t *
 	clientConn, serverConn := net.Pipe()
 	defer clientConn.Close()
 	defer serverConn.Close()
-	if !tcpSession.AddPublicStream(101, &publicStream{Conn: serverConn, Tunnel: tcpTunnel, Ready: make(chan error, 1)}, 3) {
+	if !tcpSession.AddPublicStream(101, &publicStream{Conn: serverConn, Tunnel: tcpTunnel}, 3) {
 		t.Fatal("expected tcp shared stream to register")
 	}
 
@@ -467,13 +465,13 @@ func TestSessionStateSharedPolicyConfigChangeBuildsNewLimiterPairAcrossSessions(
 	clientA, serverA := net.Pipe()
 	defer clientA.Close()
 	defer serverA.Close()
-	if !oldSession.AddPublicStream(101, &publicStream{Conn: serverA, Tunnel: oldTunnel, Ready: make(chan error, 1)}, 3) {
+	if !oldSession.AddPublicStream(101, &publicStream{Conn: serverA, Tunnel: oldTunnel}, 3) {
 		t.Fatal("expected old shared stream to register")
 	}
 	clientB, serverB := net.Pipe()
 	defer clientB.Close()
 	defer serverB.Close()
-	if !newSession.AddPublicStream(102, &publicStream{Conn: serverB, Tunnel: newTunnel, Ready: make(chan error, 1)}, 4) {
+	if !newSession.AddPublicStream(102, &publicStream{Conn: serverB, Tunnel: newTunnel}, 4) {
 		t.Fatal("expected new shared stream to register")
 	}
 
@@ -524,13 +522,13 @@ func TestSessionStateSharedPolicyReleaseRemovesServerEntry(t *testing.T) {
 	clientA, serverA := net.Pipe()
 	defer clientA.Close()
 	defer serverA.Close()
-	if !sessionA.AddPublicStream(101, &publicStream{Conn: serverA, Tunnel: tunnel, Ready: make(chan error, 1)}, 3) {
+	if !sessionA.AddPublicStream(101, &publicStream{Conn: serverA, Tunnel: tunnel}, 3) {
 		t.Fatal("expected first shared stream to register")
 	}
 	clientB, serverB := net.Pipe()
 	defer clientB.Close()
 	defer serverB.Close()
-	if !sessionB.AddPublicStream(102, &publicStream{Conn: serverB, Tunnel: tunnelB, Ready: make(chan error, 1)}, 4) {
+	if !sessionB.AddPublicStream(102, &publicStream{Conn: serverB, Tunnel: tunnelB}, 4) {
 		t.Fatal("expected second shared stream to register")
 	}
 	if refs := sharedStoreRefCount(shared, tunnel); refs != 2 {

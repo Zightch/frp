@@ -13,11 +13,24 @@ import threading
 import time
 from pathlib import Path
 
-import e2e_tcp_perf as perf
-import e2e_tcp_single as single
+import e2e_perf as perf
+import e2e_tcp_echo as echo
+
+from e2e_common import (
+    ManagedProcess,
+    build_token_material,
+    count_log_occurrences,
+    dump_process_logs,
+    init_sqlite_db,
+    start_process,
+    wait_http_ready,
+    wait_log_contains,
+    wait_sqlite_schema,
+)
+from e2e_workspace import build_or_resolve_binaries
 
 
-class HoldEchoServer(single.ThreadedEchoServer):
+class HoldEchoServer(echo.ThreadedEchoServer):
     request_queue_size = 1024
 
 
@@ -58,23 +71,17 @@ def main() -> int:
     frps_log = output_dir / "frps.log"
     frpc_log = output_dir / "frpc.log"
 
-    binary_args = argparse.Namespace(
-        frps_bin=args.frps_bin,
-        frpc_bin=args.frpc_bin,
-        target_mode="python",
-        perf_target_bin=None,
-    )
-    processes: list[perf.ManagedProcess] = []
-    echo_handle: single.EchoServerHandle | None = None
+    processes: list[ManagedProcess] = []
+    echo_handle: echo.EchoServerHandle | None = None
     sampler: perf.ProcessSampler | None = None
 
     stage = "prepare"
     try:
         print(f"[stage] {stage}")
-        binaries = perf.build_or_resolve_binaries(binary_args, repo_root, output_dir)
+        binaries = build_or_resolve_binaries(args, repo_root, output_dir)
         ports = perf.allocate_ports()
-        token = perf.build_token_material()
-        perf.init_sqlite_db(db_path)
+        token = build_token_material()
+        init_sqlite_db(db_path)
         perf.write_frps_config(config_path, db_path, ports, "info")
 
         if args.tls_cert:
@@ -82,19 +89,7 @@ def main() -> int:
                 raise ValueError("--tls-key is required with --tls-cert")
             stage = "bootstrap schema for entry certificate"
             print(f"[stage] {stage}")
-            bootstrap = perf.start_process(
-                name="frps-bootstrap",
-                command=[str(binaries["frps"])],
-                cwd=output_dir,
-                log_path=output_dir / "frps-bootstrap.log",
-            )
-            perf.wait_http_ready(
-                url=f"http://127.0.0.1:{ports.management}/readyz",
-                timeout_seconds=args.timeout,
-                processes=[bootstrap],
-            )
-            perf.wait_sqlite_schema(db_path, min(args.timeout, 15.0))
-            perf.terminate_process(bootstrap)
+            perf.bootstrap_schema(binaries["frps"], output_dir, db_path, ports.management, args.timeout)
 
             stage = "seed entry certificate"
             print(f"[stage] {stage}")
@@ -107,16 +102,16 @@ def main() -> int:
 
         stage = "start frps"
         print(f"[stage] {stage}")
-        frps = perf.start_process(
+        frps = start_process(
             name="frps",
             command=[str(binaries["frps"])],
             cwd=output_dir,
             log_path=frps_log,
         )
         processes.append(frps)
-        perf.wait_http_ready(f"http://127.0.0.1:{ports.management}/readyz", args.timeout, processes)
-        perf.wait_log_contains(frps_log, "frpc control listener ready", args.timeout, processes)
-        perf.wait_sqlite_schema(db_path, min(args.timeout, 15.0))
+        wait_http_ready(f"http://127.0.0.1:{ports.management}/readyz", args.timeout, processes)
+        wait_log_contains(frps_log, "frpc control listener ready", args.timeout, processes)
+        wait_sqlite_schema(db_path, min(args.timeout, 15.0))
         perf.seed_runtime_data(db_path, token, ports)
 
         stage = "start echo server"
@@ -125,25 +120,25 @@ def main() -> int:
 
         stage = "start frpc"
         print(f"[stage] {stage}")
-        frpc = perf.start_process(
+        frpc = start_process(
             name="frpc",
             command=[
                 str(binaries["frpc"]),
                 "--server",
                 f"{args.server_host}:{ports.control}",
                 "--key",
-                token.token_value,
+                token.frpc_token,
                 *(["--tls"] if args.tls_cert else []),
             ],
             cwd=repo_root / "frpc",
             log_path=frpc_log,
         )
         processes.append(frpc)
-        perf.wait_log_contains(frps_log, "frpc control login succeeded", args.timeout, processes)
-        perf.wait_log_contains(frps_log, "config acknowledged", args.timeout, processes)
-        perf.wait_log_contains(frps_log, "tcp tunnel listener ready", args.timeout, processes)
-        perf.wait_log_contains(frpc_log, "登录成功", args.timeout, processes)
-        perf.wait_log_contains(frpc_log, "领取配置", args.timeout, processes)
+        wait_log_contains(frps_log, "frpc control login succeeded", args.timeout, processes)
+        wait_log_contains(frps_log, "config acknowledged", args.timeout, processes)
+        wait_log_contains(frps_log, "tcp tunnel listener ready", args.timeout, processes)
+        wait_log_contains(frpc_log, "登录成功", args.timeout, processes)
+        wait_log_contains(frpc_log, "领取配置", args.timeout, processes)
 
         ready_before = count_log_occurrences(frps_log, "tcp work connection ready")
         sampler = perf.ProcessSampler({"frps": frps, "frpc": frpc}, 1.0)
@@ -217,7 +212,7 @@ def main() -> int:
     except Exception as exc:
         print(f"[FAIL] stage={stage}: {exc}", file=sys.stderr)
         print(f"[FAIL] output_dir={output_dir}", file=sys.stderr)
-        perf.dump_process_logs(processes)
+        dump_process_logs(processes)
         return 1
     finally:
         if sampler is not None:
@@ -229,7 +224,7 @@ def main() -> int:
             echo_handle.server.shutdown()
             echo_handle.server.server_close()
             echo_handle.thread.join(timeout=5.0)
-        perf.cleanup(processes, None)
+        perf.cleanup(processes)
 
 
 def resolve_output_dir(args: argparse.Namespace, repo_root: Path) -> Path:
@@ -239,11 +234,11 @@ def resolve_output_dir(args: argparse.Namespace, repo_root: Path) -> Path:
     return (repo_root / "test" / "tmp" / f"tcp-concurrency-{timestamp}").resolve()
 
 
-def run_hold_echo_server(host: str, port: int) -> single.EchoServerHandle:
-    server = HoldEchoServer((host, port), single.EchoRequestHandler)
+def run_hold_echo_server(host: str, port: int) -> echo.EchoServerHandle:
+    server = HoldEchoServer((host, port), echo.EchoRequestHandler)
     thread = threading.Thread(target=server.serve_forever, name="hold-echo-server", daemon=True)
     thread.start()
-    return single.EchoServerHandle(server=server, thread=thread)
+    return echo.EchoServerHandle(server=server, thread=thread)
 
 
 def run_hold_workload(
@@ -355,13 +350,6 @@ def percentile(ordered: list[float], ratio: float) -> float:
         return 0.0
     index = min(int(math.ceil(len(ordered) * ratio)) - 1, len(ordered) - 1)
     return ordered[max(index, 0)]
-
-
-def count_log_occurrences(path: Path, needle: str) -> int:
-    try:
-        return path.read_text(encoding="utf-8", errors="replace").count(needle)
-    except OSError:
-        return 0
 
 
 def count_remote_port_conns(port: int) -> tuple[int, int]:

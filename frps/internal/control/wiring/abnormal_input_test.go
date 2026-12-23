@@ -20,6 +20,26 @@ import (
 	"github.com/zightch/frp/frps/pkg/protocol"
 )
 
+func TestControlConnectionRejectsStreamOpened(t *testing.T) {
+	server, tokenID, tokenHash := newConfigAckMatrixServer(t)
+	conn, done, _ := authenticateServerSession(t, server, tokenID, tokenHash)
+	defer conn.Close()
+	writeTCPWorkStreamOpened(t, conn, protocol.Frame{RequestID: 77, StreamID: 12}, protocol.StreamOpened{Status: protocol.StatusOK})
+	reply := readMessage(t, conn)
+	if reply.Type != protocol.TypeError || reply.RequestID != 77 || reply.StreamID != 12 {
+		t.Fatalf("unexpected control reply: %#v", reply)
+	}
+	body, err := protocol.UnmarshalErrorBody(reply.Body)
+	if err != nil || body.ErrorCode != protocol.ErrorCodeProtocolBadBody || body.Retryable {
+		t.Fatalf("unexpected control error: %#v, %v", body, err)
+	}
+	select {
+	case <-done:
+	case <-time.After(2 * time.Second):
+		t.Fatal("control connection stayed open after unexpected frame")
+	}
+}
+
 func TestServerRejectsInvalidConfigAckMatrix(t *testing.T) {
 	cases := []struct {
 		name        string
@@ -327,11 +347,7 @@ func buildConfigAckFrame(t *testing.T, requestID uint32, streamID uint32, versio
 func newDirtyEffectiveIPStore(t *testing.T, effectiveIP string) (*storage.SQL, [16]byte, [32]byte) {
 	t.Helper()
 
-	store, dbType := testdb.NewStore(t, t.Name(), "dirty-effective-ip.sqlite")
-	testdb.ResetTables(t, store, dbType, testdb.FRPSTableNames...)
-	t.Cleanup(func() {
-		testdb.ResetTables(t, store, dbType, testdb.FRPSTableNames...)
-	})
+	store, dbType := testdb.NewIsolatedStore(t, t.Name(), "dirty-effective-ip.sqlite")
 	if err := dbschema.Ensure(context.Background(), store, dbType); err != nil {
 		t.Fatalf("bootstrap test schema: %v", err)
 	}

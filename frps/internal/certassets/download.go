@@ -4,7 +4,6 @@ import (
 	"context"
 	"database/sql"
 	"fmt"
-	"sort"
 )
 
 type DownloadMode string
@@ -48,38 +47,12 @@ func (s *Service) DownloadOptions(ctx context.Context, id int64) (DownloadOption
 	if err != nil {
 		return DownloadOptions{}, err
 	}
-	return buildDownloadOptionsFromAssets(assets, id)
-}
-
-func buildDownloadOptionsFromAssets(assets []Asset, id int64) (DownloadOptions, error) {
-	target, ok := findAssetByID(assets, id)
+	describedByID, children := indexDescriptions(assets, s.managementPrepareOptionsAt(s.now()))
+	target, ok := describedByID[id]
 	if !ok {
 		return DownloadOptions{}, sql.ErrNoRows
 	}
-
-	described := DescribeAssetsBestEffort(assets)
-	describedByID := make(map[int64]DescribedAsset, len(described))
-	assetsByID := make(map[int64]Asset, len(assets))
-	childrenByParentID := make(map[int64][]Asset)
-	for _, item := range described {
-		describedByID[item.ID] = item
-	}
-	for _, item := range assets {
-		assetsByID[item.ID] = item
-		if item.HasIssuer() {
-			parentID := *item.IssuerAssetID
-			childrenByParentID[parentID] = append(childrenByParentID[parentID], item)
-		}
-	}
-	for parentID := range childrenByParentID {
-		sort.Slice(childrenByParentID[parentID], func(left, right int) bool {
-			return childrenByParentID[parentID][left].ID < childrenByParentID[parentID][right].ID
-		})
-	}
-
-	options := DownloadOptions{
-		Target: describedByID[id],
-	}
+	options := DownloadOptions{Target: target}
 
 	if target.Source == SourceUpload {
 		options.Modes = []DownloadModeOption{
@@ -96,18 +69,17 @@ func buildDownloadOptionsFromAssets(assets []Asset, id int64) (DownloadOptions, 
 	current := target
 	depth := 0
 	for {
-		currentDescription, ok := describedByID[current.ID]
-		if !ok {
-			return DownloadOptions{}, fmt.Errorf("described asset %d not found", current.ID)
+		if depth >= len(describedByID) {
+			return DownloadOptions{}, fmt.Errorf("issuer_asset_id cycle detected at asset %d", current.ID)
 		}
 		options.ChainItems = append(options.ChainItems, DownloadChainItem{
-			Item:  currentDescription,
+			Item:  current,
 			Depth: depth,
 		})
 		if !current.HasIssuer() {
 			break
 		}
-		next, exists := assetsByID[*current.IssuerAssetID]
+		next, exists := describedByID[*current.IssuerAssetID]
 		if !exists {
 			break
 		}
@@ -124,17 +96,13 @@ func buildDownloadOptionsFromAssets(assets []Asset, id int64) (DownloadOptions, 
 	var walk func(parentID int64, depth int)
 	walk = func(parentID int64, depth int) {
 		item := describedByID[parentID]
-		var parentAssetID *int64
-		if assetItem, exists := assetsByID[parentID]; exists && assetItem.HasIssuer() {
-			parentAssetID = assetItem.IssuerAssetID
-		}
 		options.TreeItems = append(options.TreeItems, DownloadTreeItem{
 			Item:          item,
-			ParentAssetID: parentAssetID,
+			ParentAssetID: item.IssuerAssetID,
 			Depth:         depth,
 		})
-		for _, child := range childrenByParentID[parentID] {
-			walk(child.ID, depth+1)
+		for _, child := range children[parentID] {
+			walk(child, depth+1)
 		}
 	}
 	walk(id, 0)

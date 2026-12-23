@@ -624,7 +624,8 @@ body：
 
 用途：
 
-- `frpc` 告知 `frps` 该条工作连接上的本地 TCP 目标是否已准备好。
+- `frpc` 在收到 `stream.open` 的工作连接上回报本地 TCP 目标是否已准备好。
+- 如果 `frps` 在控制连接上收到 `stream.opened`，按非预期消息返回 `protocol_bad_body` 并关闭该控制连接。
 
 头字段要求：
 
@@ -638,6 +639,8 @@ body：
 | 1 | `status` | `u8` | `1=ok`，`2=error` |
 | 2 | `errorCode` | `u16` | 成功时为 `0` |
 | 3 | `message` | `shortstr` | 成功时应为空 |
+
+- 等待 `stream.opened` 超时时，服务端中止当前流。客户端取消未完成的拨号，服务端忽略已关闭流的迟到响应。
 
 ## 9.6 `stream.data`
 
@@ -669,7 +672,8 @@ body：
 语义：
 
 - 收到 `half=1` 时，接收方对本地连接执行 `CloseWrite`，另一方向继续转发。
-- 收到 `half=0` 时，双方关闭本地连接，当前 work 连接按错误路径摘除。
+- 收到 `half=0` 时，关闭本地连接并摘除当前流，无需回发中止帧。
+- 单流读写失败、收到 `half=0` 或暂停超时，只关闭当前流。只有 work 连接本身关闭或收到连接级协议错误时，才摘除 work 连接并关闭其余流。
 - 两个方向都结束后，流结束，`frps` 释放这条流占用的并发槽位。
 - 流结束后 work 连接继续留在池中承载其他流。
 
@@ -701,7 +705,7 @@ body：
 | 下行 公网 → 后端 | `frpc` | `frpc` | `frps` 停读该流公网连接 |
 | 上行 后端 → 公网 | `frps` | `frps` | `frpc` 停读该流后端连接 |
 
-一条流暂停超过暂停超时后按中止语义关闭，防止后端卡死时永久占用缓冲和并发槽位。接收缓冲不设上限，因为它必须容纳 pause 生效前已经在路上的数据；在途数据排空后不再新增，缓冲停止增长。
+一条流暂停超过暂停超时后按中止语义关闭该流，其他流继续使用 work 连接。接收缓冲不设上限，因为它必须容纳 pause 生效前已经在路上的数据；在途数据排空后不再新增，缓冲停止增长。
 
 ## 9.9 TCP 多流复用时序
 
@@ -723,7 +727,7 @@ public tcp accepted on frps
 -> the same work connection keeps carrying other streams
 ```
 
-- 只有在读写错误、协议错误、配置热重载、会话结束或服务端关闭时才摘除 work 连接，此时该连接上的所有流一起失败。
+- work 连接本身读写失败、连接级协议错误、配置热重载、会话结束或服务端关闭时，摘除受影响的 work 连接并关闭其上的所有流。
 - 本地目标拨号失败时，`frpc` 回复 `stream.opened(status=error)`，只影响这一条流，work 连接继续可用。
 
 ## 10. UDP 会话协议
@@ -802,6 +806,7 @@ frps receives first public datagram
 ## 10.5 UDP 生命周期约定
 
 - `frps` 是 UDP session 生命周期的唯一裁决方：`sessionId` 由 `frps` 分配，空闲超时也由 `frps` 判断并下发 `udp.close`。
+- `frps` 因会话容量淘汰旧会话时，使用 `udp.close` 通知原客户端，`reasonCode` 为 `5`，消息为 `udp session capacity reached`。
 - `frpc` 不做本地 idle timeout 判断；只有在收到 `udp.close`、发生本地不可恢复错误，或底层控制连接结束时才释放本地 UDP session。
 - `udp.open.remotePort` 始终表示该 UDP session 首次命中的实际公网端口；对 range tunnel，`frpc` 也按 `offset = remotePort - remoteStart` 计算本地目标端口。
 - 对 UDP range，`frps` 必须按 `tunnelId + remotePort + public client addr` 识别 session；单端口只是该规则中 `remotePort` 固定不变的特例。

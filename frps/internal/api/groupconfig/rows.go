@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"time"
 
+	"github.com/zightch/frp/frps/internal/settings/udplimits"
 	"github.com/zightch/frp/frps/internal/storage"
 	"github.com/zightch/frp/frps/internal/system"
 )
@@ -61,6 +62,11 @@ func decodeTunnelRow(row storage.Row) (TunnelView, error) {
 	item.GroupEffectiveIP = storage.RowString(row, "group_effective_ip")
 	item.Name = storage.RowString(row, "name")
 	item.Protocol = storage.RowString(row, "protocol")
+	if item.Protocol == "udp" {
+		if item.MaxUDPSessions, err = udplimits.Tunnel(row); err != nil {
+			return item, err
+		}
+	}
 	item.RemoteType = storage.RowString(row, "remote_type")
 	item.LocalHost = storage.RowString(row, "local_host")
 	item.CreatedAt = storage.RowTimeString(row, "created_at")

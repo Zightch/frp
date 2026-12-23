@@ -12,8 +12,10 @@ import (
 // sessionState is the root assembly wrapper around concrete session runtime state.
 type sessionState struct {
 	*controlruntimestate.ConcreteSessionState
-	rateLimit *sessionRateLimitState
-	tcpWork   *tcpWorkConnPool
+	rateLimit         *sessionRateLimitState
+	tcpWork           *tcpWorkConnPool
+	udpAdmission      *udpSessionAdmission
+	notifyUDPEviction func(uint32)
 
 	tcpWorkMu       sync.RWMutex
 	tcpWorkPoolSize uint16

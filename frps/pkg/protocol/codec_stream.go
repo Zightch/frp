@@ -74,6 +74,15 @@ func UnmarshalStreamClose(data []byte) (StreamClose, error) {
 	return message, dec.done()
 }
 
+// StreamAbortError 表示合法的中止帧，调用方可与解码错误区分。
+type StreamAbortError struct {
+	Reason uint16
+}
+
+func (e *StreamAbortError) Error() string {
+	return fmt.Sprintf("stream aborted: reason=%d", e.Reason)
+}
+
 // StreamCloseResult 把 stream.close 帧解析成对端关闭原因：
 // 带 StreamCloseFlagHalf 标志视为正常半关闭；否则视为中止并返回带原因码的错误。
 func StreamCloseResult(frame Frame) error {
@@ -82,7 +91,7 @@ func StreamCloseResult(frame Frame) error {
 		return err
 	}
 	if frame.Flags&StreamCloseFlagHalf == 0 {
-		return fmt.Errorf("stream aborted: reason=%d", closeMessage.Reason)
+		return &StreamAbortError{Reason: closeMessage.Reason}
 	}
 	return nil
 }

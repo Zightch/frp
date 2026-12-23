@@ -22,13 +22,6 @@ type runtimeExecutor struct {
 	drainedSessions []*publicUDPSession
 }
 
-func (s *Server) unregisterRuntimeExecutor(sessionID uint64) {
-	if s == nil || s.supervisor == nil || sessionID == 0 {
-		return
-	}
-	s.supervisor.DetachRuntime(sessionID)
-}
-
 func (s *Server) runtimeExecutor(sessionID uint64) *runtimeExecutor {
 	if s == nil || s.supervisor == nil || sessionID == 0 {
 		return nil

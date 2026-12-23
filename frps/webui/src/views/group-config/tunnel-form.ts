@@ -1,11 +1,12 @@
 import type { Ref } from 'vue'
 import { nextTick } from 'vue'
 import type { FormInstance, FormRules } from 'element-plus'
-import type { Tunnel, TunnelPayload } from '@/api'
+import { maxSessionCount, type Tunnel, type TunnelPayload } from '@/api'
 
 export type TunnelFormModel = {
   name: string
   protocol: 'tcp' | 'udp'
+  max_udp_sessions?: number
   remote_type: 'single' | 'range'
   remote_start: number | null
   remote_end: number | null
@@ -189,6 +190,10 @@ export function createTunnelFormRules(form: Ref<TunnelFormModel>): FormRules<Tun
   return {
     name: [{ asyncValidator: createRequiredTextValidator('隧道名称'), trigger: 'blur' }],
     protocol: [{ required: true, message: '请选择协议', trigger: 'change' }],
+    max_udp_sessions: [{
+      type: 'integer', required: true, min: 1, max: maxSessionCount,
+      message: '会话上限必须是正整数', trigger: ['blur', 'change']
+    }],
     remote_type: [{ required: true, message: '请选择远端类型', trigger: 'change' }],
     remote_start: [{ asyncValidator: createPortStartValidator(form, 'remote_start'), trigger: ['blur', 'change'] }],
     remote_end: [{ asyncValidator: createPortEndValidator(form, 'remote_end'), trigger: ['blur', 'change'] }],
@@ -208,6 +213,7 @@ export function buildTunnelPayload(form: Ref<TunnelFormModel>, groupId: number):
     group_id: groupId,
     name: form.value.name.trim(),
     protocol: form.value.protocol,
+    max_udp_sessions: form.value.protocol === 'udp' ? form.value.max_udp_sessions : undefined,
     remote_type: form.value.remote_type,
     remote_start: remoteStart,
     remote_end: isRange ? (form.value.remote_end as number) : remoteStart,

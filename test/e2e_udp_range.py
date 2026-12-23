@@ -3,115 +3,52 @@ from __future__ import annotations
 
 import argparse
 import datetime
-import hashlib
-import http.cookiejar
 import json
-import os
 import shutil
-import signal
 import socket
-import sqlite3
-import subprocess
 import sys
 import threading
 import time
-import urllib.error
-import urllib.request
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import IO
+
+from e2e_common import (
+    ManagedProcess,
+    build_token_material,
+    count_log_occurrences,
+    dump_process_logs,
+    expect_no_connected_udp_response,
+    read_log_text,
+    run_connected_udp_exchange,
+    run_public_udp_client,
+    start_process,
+    terminate_process,
+    wait_http_ready,
+    wait_log_contains,
+    wait_log_count_at_least,
+    wait_sqlite_schema,
+)
+from e2e_management import (
+    assert_tunnel_mapping,
+    load_tunnel_record,
+    login_management_session,
+    patch_range_tunnel_via_management,
+)
+from e2e_range import Ports, allocate_ports, format_ports, seed_runtime_data
+from e2e_workspace import (
+    RuntimePaths,
+    build_or_copy_binary,
+    build_runtime_paths,
+    prepare_output_dirs,
+    resolve_webui_dist,
+    write_config_file,
+)
 
 
 DEFAULT_TIMEOUT_SECONDS = 30.0
 SCHEMA_TIMEOUT_SECONDS = 15.0
 SUPPORTED_SCENARIOS = ("happy_path", "hot_reload")
 MANAGEMENT_SECRET = "frp-udp-range-e2e-management-secret"
-UDP_RANGE_SIZE = 2
-
-
-@dataclass(frozen=True)
-class Ports:
-    control: int
-    management: int
-    remote_single: int
-    remote_range_start: int
-    reloaded_remote_range_start: int
-    local_single: int
-    local_range_start: int
-    reloaded_local_range_start: int
-
-    @property
-    def remote_range_end(self) -> int:
-        return self.remote_range_start + UDP_RANGE_SIZE - 1
-
-    @property
-    def local_range_end(self) -> int:
-        return self.local_range_start + UDP_RANGE_SIZE - 1
-
-    @property
-    def remote_range_ports(self) -> list[int]:
-        return [self.remote_range_start + offset for offset in range(UDP_RANGE_SIZE)]
-
-    @property
-    def local_range_ports(self) -> list[int]:
-        return [self.local_range_start + offset for offset in range(UDP_RANGE_SIZE)]
-
-    @property
-    def reloaded_remote_range_end(self) -> int:
-        return self.reloaded_remote_range_start + UDP_RANGE_SIZE - 1
-
-    @property
-    def reloaded_local_range_end(self) -> int:
-        return self.reloaded_local_range_start + UDP_RANGE_SIZE - 1
-
-    @property
-    def reloaded_remote_range_ports(self) -> list[int]:
-        return [self.reloaded_remote_range_start + offset for offset in range(UDP_RANGE_SIZE)]
-
-    @property
-    def reloaded_local_range_ports(self) -> list[int]:
-        return [self.reloaded_local_range_start + offset for offset in range(UDP_RANGE_SIZE)]
-
-
-@dataclass(frozen=True)
-class TokenMaterial:
-    token_id: str
-    token_secret: str
-    token_hash: str
-    frpc_token: str
-
-
-@dataclass(frozen=True)
-class RuntimePaths:
-    output_dir: Path
-    workspace_dir: Path
-    data_dir: Path
-    webui_dir: Path
-    webui_dist_dir: Path
-    frps_bin_path: Path
-    frpc_bin_path: Path
-    config_path: Path
-    db_path: Path
-    frps_log_path: Path
-    frpc_log_path: Path
-    result_json_path: Path
-
-
-@dataclass
-class ManagedProcess:
-    name: str
-    command: list[str]
-    cwd: Path
-    log_path: Path
-    log_handle: IO[str]
-    popen: subprocess.Popen[str]
-
-
-@dataclass(frozen=True)
-class HTTPResult:
-    status: int
-    body: bytes
-    headers: dict[str, str]
 
 
 @dataclass
@@ -156,7 +93,7 @@ def parse_args() -> argparse.Namespace:
     )
     parser.add_argument(
         "--output-dir",
-        help="Directory used for the isolated workspace, logs, sqlite database, and result.json.",
+        help="New or empty directory used for the isolated workspace, logs, sqlite database, and result.json.",
     )
     parser.add_argument(
         "--payload-prefix",
@@ -210,37 +147,31 @@ def main() -> int:
     try:
         print(f"[info] scenario={args.scenario}")
         print(f"[stage] {stage}")
-        prepare_output_dirs(paths)
+        prepare_output_dirs(paths.output_dir)
 
         stage = "build or resolve binaries"
         print(f"[stage] {stage}")
-        build_or_copy_binary(
-            source_arg=args.frps_bin,
-            module_dir=repo_root / "frps",
-            package="./cmd/frps",
-            output_path=paths.frps_bin_path,
-            binary_name="frps",
-        )
-        build_or_copy_binary(
-            source_arg=args.frpc_bin,
-            module_dir=repo_root / "frpc",
-            package="./cmd/frpc",
-            output_path=paths.frpc_bin_path,
-            binary_name="frpc",
-        )
+        build_or_copy_binary(args.frps_bin, repo_root / "frps", "frps", paths.frps_bin_path)
+        build_or_copy_binary(args.frpc_bin, repo_root / "frpc", "frpc", paths.frpc_bin_path)
 
         stage = "build or resolve webui dist"
         print(f"[stage] {stage}")
-        copy_webui_dist(resolve_webui_dist(args, repo_root), paths.webui_dist_dir)
+        shutil.copytree(resolve_webui_dist(args, repo_root), paths.webui_dist_dir)
 
         stage = "allocate ports and token"
         print(f"[stage] {stage}")
-        ports = allocate_ports()
+        ports = allocate_ports("udp")
         token = build_token_material()
 
         stage = "write fixed data/config.json"
         print(f"[stage] {stage}")
-        write_config_file(paths.config_path, ports, args.frps_log_level)
+        write_config_file(paths.config_path, ports.control, ports.management, args.frps_log_level)
+
+        stage = "start local udp servers"
+        print(f"[stage] {stage}")
+        for name, port in ports.backends(args.scenario == "hot_reload"):
+            handle = start_recorded_udp_server(name, "127.0.0.1", port, f"{name}:".encode("ascii"))
+            local_servers.append(handle)
 
         stage = "start frps from isolated workspace"
         print(f"[stage] {stage}")
@@ -262,15 +193,7 @@ def main() -> int:
 
         stage = "seed udp single and range runtime data"
         print(f"[stage] {stage}")
-        seed_runtime_data(paths.db_path, token, ports)
-
-        stage = "start python local udp servers"
-        print(f"[stage] {stage}")
-        local_servers = [
-            start_recorded_udp_server("single", "127.0.0.1", ports.local_single, b"single:"),
-            start_recorded_udp_server("range-0", "127.0.0.1", ports.local_range_start, b"range-0:"),
-            start_recorded_udp_server("range-1", "127.0.0.1", ports.local_range_start + 1, b"range-1:"),
-        ]
+        seed_runtime_data(paths.db_path, token, ports, "udp")
 
         stage = "start frpc"
         print(f"[stage] {stage}")
@@ -301,25 +224,6 @@ def main() -> int:
         print(f"[stage] {stage}")
         verification = run_verification_round(paths, ports, local_servers, args.payload_prefix, args.timeout, processes)
         if args.scenario == "hot_reload":
-            stage = "start reload local udp servers"
-            print(f"[stage] {stage}")
-            local_servers.extend(
-                [
-                    start_recorded_udp_server(
-                        "reload-range-0",
-                        "127.0.0.1",
-                        ports.reloaded_local_range_start,
-                        b"reload-range-0:",
-                    ),
-                    start_recorded_udp_server(
-                        "reload-range-1",
-                        "127.0.0.1",
-                        ports.reloaded_local_range_start + 1,
-                        b"reload-range-1:",
-                    ),
-                ],
-            )
-
             stage = "run udp range hot reload verification"
             print(f"[stage] {stage}")
             hot_reload_summary = run_hot_reload_scenario(
@@ -394,370 +298,6 @@ def resolve_output_dir(args: argparse.Namespace, repo_root: Path) -> Path:
     return (repo_root / "test" / "tmp" / f"udp-range-e2e-{timestamp}").resolve()
 
 
-def build_runtime_paths(output_dir: Path) -> RuntimePaths:
-    workspace_dir = output_dir / "workspace"
-    data_dir = workspace_dir / "data"
-    webui_dir = workspace_dir / "webui"
-    return RuntimePaths(
-        output_dir=output_dir,
-        workspace_dir=workspace_dir,
-        data_dir=data_dir,
-        webui_dir=webui_dir,
-        webui_dist_dir=webui_dir / "dist",
-        frps_bin_path=workspace_dir / executable_name("frps"),
-        frpc_bin_path=output_dir / executable_name("frpc"),
-        config_path=data_dir / "config.json",
-        db_path=data_dir / "frps.db",
-        frps_log_path=output_dir / "frps.log",
-        frpc_log_path=output_dir / "frpc.log",
-        result_json_path=output_dir / "result.json",
-    )
-
-
-def executable_name(base: str) -> str:
-    return f"{base}.exe" if os.name == "nt" else base
-
-
-def prepare_output_dirs(paths: RuntimePaths) -> None:
-    if paths.output_dir.exists():
-        shutil.rmtree(paths.output_dir)
-    paths.data_dir.mkdir(parents=True, exist_ok=True)
-    paths.webui_dir.mkdir(parents=True, exist_ok=True)
-
-
-def build_or_copy_binary(
-    source_arg: str | None,
-    module_dir: Path,
-    package: str,
-    output_path: Path,
-    binary_name: str,
-) -> None:
-    if source_arg:
-        source = Path(source_arg).resolve()
-        if not source.is_file():
-            raise RuntimeError(f"{binary_name} binary does not exist: {source}")
-        shutil.copy2(source, output_path)
-        return
-
-    ensure_go_available()
-    build_go_binary(module_dir, package, output_path)
-
-
-def ensure_go_available() -> None:
-    if shutil.which("go") is None:
-        raise RuntimeError("go executable not found in PATH; pass --frps-bin and --frpc-bin to skip building")
-
-
-def build_go_binary(module_dir: Path, package: str, output_path: Path) -> None:
-    result = subprocess.run(
-        ["go", "build", "-o", str(output_path), package],
-        cwd=str(module_dir),
-        capture_output=True,
-        text=True,
-        encoding="utf-8",
-        errors="replace",
-        check=False,
-    )
-    if result.returncode != 0:
-        raise RuntimeError(
-            f"go build failed for {package} in {module_dir}\n"
-            f"stdout:\n{result.stdout}\n"
-            f"stderr:\n{result.stderr}"
-        )
-
-
-def resolve_webui_dist(args: argparse.Namespace, repo_root: Path) -> Path:
-    if args.webui_dist:
-        source = Path(args.webui_dist).resolve()
-        if not source.is_dir():
-            raise RuntimeError(f"webui dist directory does not exist: {source}")
-        index_path = source / "index.html"
-        if not index_path.is_file():
-            raise RuntimeError(f"webui dist directory is missing index.html: {index_path}")
-        return source
-
-    dist_dir = (repo_root / "frps" / "webui" / "dist").resolve()
-    if dist_dir.is_dir() and (dist_dir / "index.html").is_file():
-        return dist_dir
-
-    npm_executable = resolve_npm_executable()
-    if npm_executable is None:
-        raise RuntimeError("npm executable not found in PATH; pass --webui-dist to skip building")
-
-    result = subprocess.run(
-        [npm_executable, "run", "build"],
-        cwd=str(repo_root / "frps" / "webui"),
-        capture_output=True,
-        text=True,
-        encoding="utf-8",
-        errors="replace",
-        check=False,
-    )
-    if result.returncode != 0:
-        raise RuntimeError(
-            "npm run build failed for frps/webui\n"
-            f"stdout:\n{result.stdout}\n"
-            f"stderr:\n{result.stderr}"
-        )
-
-    if not dist_dir.is_dir() or not (dist_dir / "index.html").is_file():
-        raise RuntimeError(f"webui dist directory was not produced: {dist_dir}")
-    return dist_dir
-
-
-def resolve_npm_executable() -> str | None:
-    for candidate in ("npm.cmd", "npm"):
-        resolved = shutil.which(candidate)
-        if resolved:
-            return resolved
-    return None
-
-
-def copy_webui_dist(source_dist: Path, target_dist: Path) -> None:
-    if target_dist.exists():
-        shutil.rmtree(target_dist)
-    shutil.copytree(source_dist, target_dist)
-
-
-def allocate_ports() -> Ports:
-    tcp_ports = reserve_port_numbers(socket.SOCK_STREAM, 2)
-    excluded: set[int] = set()
-
-    remote_range_start, reloaded_remote_range_start = find_free_overlapping_udp_ranges(excluded)
-    excluded.update(remote_range_start + offset for offset in range(UDP_RANGE_SIZE + 1))
-
-    remote_single = find_free_udp_port(excluded)
-    excluded.add(remote_single)
-
-    local_range_start = find_free_udp_port_range(UDP_RANGE_SIZE, excluded)
-    excluded.update(local_range_start + offset for offset in range(UDP_RANGE_SIZE))
-
-    local_single = find_free_udp_port(excluded)
-    excluded.add(local_single)
-
-    reloaded_local_range_start = find_free_udp_port_range(UDP_RANGE_SIZE, excluded)
-
-    return Ports(
-        control=tcp_ports[0],
-        management=tcp_ports[1],
-        remote_single=remote_single,
-        remote_range_start=remote_range_start,
-        reloaded_remote_range_start=reloaded_remote_range_start,
-        local_single=local_single,
-        local_range_start=local_range_start,
-        reloaded_local_range_start=reloaded_local_range_start,
-    )
-
-
-def reserve_port_numbers(sock_type: int, count: int) -> list[int]:
-    reserved: list[socket.socket] = []
-    ports: list[int] = []
-    try:
-        for _ in range(count):
-            probe = socket.socket(socket.AF_INET, sock_type)
-            probe.bind(("127.0.0.1", 0))
-            if sock_type == socket.SOCK_STREAM:
-                probe.listen(1)
-            reserved.append(probe)
-            ports.append(probe.getsockname()[1])
-    finally:
-        for probe in reserved:
-            probe.close()
-    return ports
-
-
-def find_free_udp_port(excluded: set[int]) -> int:
-    for _ in range(200):
-        probe = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
-        try:
-            probe.bind(("127.0.0.1", 0))
-            port = probe.getsockname()[1]
-        finally:
-            probe.close()
-
-        if port not in excluded:
-            return port
-
-    raise RuntimeError("failed to allocate a distinct udp port")
-
-
-def find_free_udp_port_range(size: int, excluded: set[int]) -> int:
-    if size <= 0:
-        raise ValueError("udp port range size must be positive")
-
-    seed = find_free_udp_port(excluded)
-    max_start = 65535 - size + 1
-    for start in range(max(seed, 1024), max_start + 1):
-        if udp_range_is_bindable(start, size, excluded):
-            return start
-    for start in range(1024, max(seed, 1024)):
-        if udp_range_is_bindable(start, size, excluded):
-            return start
-
-    raise RuntimeError(f"failed to allocate contiguous udp port range of size {size}")
-
-
-def udp_range_is_bindable(start: int, size: int, excluded: set[int]) -> bool:
-    listeners: list[socket.socket] = []
-    try:
-        for offset in range(size):
-            port = start + offset
-            if port in excluded:
-                return False
-            probe = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
-            try:
-                probe.bind(("127.0.0.1", port))
-            except OSError:
-                probe.close()
-                return False
-            listeners.append(probe)
-        return True
-    finally:
-        for listener in listeners:
-            listener.close()
-
-
-def find_free_overlapping_udp_ranges(excluded: set[int]) -> tuple[int, int]:
-    span_start = find_free_udp_port_range(UDP_RANGE_SIZE + 1, excluded)
-    return (span_start, span_start + 1)
-
-
-def build_token_material() -> TokenMaterial:
-    token_id_bytes = os.urandom(16)
-    token_secret_bytes = os.urandom(32)
-    token_id = token_id_bytes.hex()
-    token_secret = token_secret_bytes.hex()
-    token_hash = hashlib.sha256(token_secret_bytes).hexdigest()
-    return TokenMaterial(
-        token_id=token_id,
-        token_secret=token_secret,
-        token_hash=token_hash,
-        frpc_token=token_id + token_secret,
-    )
-
-
-def write_config_file(config_path: Path, ports: Ports, log_level: str) -> None:
-    config = {
-        "control_listen_addr": f"127.0.0.1:{ports.control}",
-        "management_listen_addr": f"127.0.0.1:{ports.management}",
-        "database": {
-            "type": "sqlite",
-            "path": "./frps.db",
-        },
-        "webui": {
-            "dist_dir": "../webui/dist",
-        },
-        "log": {
-            "level": log_level,
-            "format": "text",
-        },
-    }
-    config_path.write_text(json.dumps(config, indent=2), encoding="utf-8")
-
-
-def wait_sqlite_schema(db_path: Path, timeout_seconds: float) -> None:
-    deadline = time.time() + timeout_seconds
-    required_tables = {"proxy_groups", "tunnels"}
-
-    while time.time() < deadline:
-        try:
-            with sqlite3.connect(db_path, timeout=1.0) as conn:
-                rows = conn.execute(
-                    "SELECT name FROM sqlite_master WHERE type = 'table'",
-                ).fetchall()
-        except sqlite3.Error:
-            time.sleep(0.25)
-            continue
-
-        existing = {str(row[0]) for row in rows}
-        if required_tables.issubset(existing):
-            return
-        time.sleep(0.25)
-
-    raise TimeoutError(f"sqlite schema was not bootstrapped in time: {db_path}")
-
-
-def seed_runtime_data(db_path: Path, token: TokenMaterial, ports: Ports) -> None:
-    created_at = timestamp_now()
-    with sqlite3.connect(db_path, timeout=5.0) as conn:
-        conn.execute("PRAGMA busy_timeout = 5000")
-        cursor = conn.execute(
-            """
-            INSERT INTO proxy_groups (
-                name,
-                client_id,
-                client_secret_hash,
-                effective_ip,
-                enabled,
-                created_at,
-                updated_at
-            ) VALUES (?, ?, ?, ?, ?, ?, ?)
-            """,
-            (
-                "e2e-group",
-                token.token_id,
-                token.token_hash,
-                "0.0.0.0",
-                1,
-                created_at,
-                created_at,
-            ),
-        )
-        group_id = cursor.lastrowid
-        if group_id is None:
-            raise RuntimeError("failed to insert proxy_groups row")
-
-        conn.executemany(
-            """
-            INSERT INTO tunnels (
-                group_id,
-                name,
-                protocol,
-                remote_type,
-                remote_start,
-                remote_end,
-                local_host,
-                local_start,
-                local_end,
-                enabled,
-                created_at,
-                updated_at
-            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-            """,
-            [
-                (
-                    int(group_id),
-                    "e2e-udp-single",
-                    "udp",
-                    "single",
-                    ports.remote_single,
-                    ports.remote_single,
-                    "127.0.0.1",
-                    ports.local_single,
-                    ports.local_single,
-                    1,
-                    created_at,
-                    created_at,
-                ),
-                (
-                    int(group_id),
-                    "e2e-udp-range",
-                    "udp",
-                    "range",
-                    ports.remote_range_start,
-                    ports.remote_range_end,
-                    "127.0.0.1",
-                    ports.local_range_start,
-                    ports.local_range_end,
-                    1,
-                    created_at,
-                    created_at,
-                ),
-            ],
-        )
-        conn.commit()
-
-
 def start_recorded_udp_server(name: str, host: str, port: int, response_prefix: bytes) -> RecordedUDPServerHandle:
     sock = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
     sock.bind((host, port))
@@ -807,114 +347,6 @@ def stop_recorded_udp_server(handle: RecordedUDPServerHandle) -> None:
     except OSError:
         pass
     handle.thread.join(timeout=5.0)
-
-
-def start_process(
-    name: str,
-    command: list[str],
-    cwd: Path,
-    log_path: Path,
-    env: dict[str, str] | None = None,
-) -> ManagedProcess:
-    log_path.parent.mkdir(parents=True, exist_ok=True)
-    log_handle = log_path.open("w", encoding="utf-8", buffering=1)
-    merged_env = os.environ.copy()
-    if env:
-        merged_env.update(env)
-
-    creationflags = getattr(subprocess, "CREATE_NEW_PROCESS_GROUP", 0) if os.name == "nt" else 0
-    try:
-        popen = subprocess.Popen(
-            command,
-            cwd=str(cwd),
-            stdout=log_handle,
-            stderr=subprocess.STDOUT,
-            text=True,
-            env=merged_env,
-            creationflags=creationflags,
-        )
-    except Exception:
-        log_handle.close()
-        raise
-
-    return ManagedProcess(
-        name=name,
-        command=command,
-        cwd=cwd,
-        log_path=log_path,
-        log_handle=log_handle,
-        popen=popen,
-    )
-
-
-def wait_http_ready(url: str, timeout_seconds: float, processes: list[ManagedProcess]) -> None:
-    deadline = time.time() + timeout_seconds
-    while time.time() < deadline:
-        ensure_processes_alive(processes)
-        try:
-            with urllib.request.urlopen(url, timeout=1.0) as response:
-                if response.status == 200:
-                    return
-        except (OSError, urllib.error.URLError):
-            time.sleep(0.25)
-            continue
-        time.sleep(0.25)
-
-    raise TimeoutError(f"http readiness check timed out: {url}")
-
-
-def wait_log_contains(
-    log_path: Path,
-    needle: str,
-    timeout_seconds: float,
-    processes: list[ManagedProcess],
-) -> None:
-    deadline = time.time() + timeout_seconds
-    while time.time() < deadline:
-        ensure_processes_alive(processes)
-        try:
-            content = log_path.read_text(encoding="utf-8", errors="replace")
-        except OSError:
-            time.sleep(0.25)
-            continue
-
-        if needle in content:
-            return
-        time.sleep(0.25)
-
-    raise TimeoutError(f"log readiness check timed out: {needle!r} in {log_path}")
-
-
-def wait_log_count_at_least(
-    log_path: Path,
-    needle: str,
-    minimum_count: int,
-    timeout_seconds: float,
-    processes: list[ManagedProcess],
-) -> None:
-    deadline = time.time() + timeout_seconds
-    while time.time() < deadline:
-        ensure_processes_alive(processes)
-        try:
-            content = log_path.read_text(encoding="utf-8", errors="replace")
-        except OSError:
-            time.sleep(0.25)
-            continue
-
-        if content.count(needle) >= minimum_count:
-            return
-        time.sleep(0.25)
-
-    raise TimeoutError(
-        f"log count check timed out: {needle!r} expected at least {minimum_count} in {log_path}",
-    )
-
-
-def ensure_processes_alive(processes: list[ManagedProcess]) -> None:
-    for process in processes:
-        return_code = process.popen.poll()
-        if return_code is not None:
-            raise RuntimeError(f"{process.name} exited unexpectedly with code {return_code}")
 
 
 def run_verification_round(
@@ -1009,20 +441,6 @@ def run_verification_round(
             [f"{host}:{port}" for host, port in range1_clients],
         ],
     }
-
-
-def run_public_udp_client(host: str, port: int, payload: bytes, timeout_seconds: float) -> bytes:
-    with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as sock:
-        sock.settimeout(timeout_seconds)
-        sock.connect((host, port))
-        return run_connected_udp_exchange(sock, payload)
-
-
-def run_connected_udp_exchange(sock: socket.socket, payload: bytes) -> bytes:
-    sent = sock.send(payload)
-    if sent != len(payload):
-        raise RuntimeError(f"short udp send: {sent}/{len(payload)}")
-    return sock.recv(65535)
 
 
 def wait_for_server_payload(handle: RecordedUDPServerHandle, payload: bytes, timeout_seconds: float) -> None:
@@ -1123,7 +541,7 @@ def run_hot_reload_scenario(
             ports.reloaded_local_range_start,
             ports.reloaded_local_range_end,
         )
-        assert_range_tunnel_mapping(
+        assert_tunnel_mapping(
             paths.db_path,
             "e2e-udp-range",
             ports.reloaded_remote_range_start,
@@ -1234,20 +652,6 @@ def run_hot_reload_scenario(
     }
 
 
-def expect_no_connected_udp_response(sock: socket.socket, payload: bytes, timeout_seconds: float) -> None:
-    sock.settimeout(timeout_seconds)
-    sent = sock.send(payload)
-    if sent != len(payload):
-        raise RuntimeError(f"short udp send while expecting no response: {sent}/{len(payload)}")
-
-    try:
-        response = sock.recv(65535)
-    except (socket.timeout, OSError):
-        return
-
-    raise RuntimeError(f"udp range hot_reload unexpectedly received stale response: {response!r}")
-
-
 def assert_udp_received_count_stable(
     handle: RecordedUDPServerHandle,
     expected_count: int,
@@ -1264,244 +668,6 @@ def assert_udp_received_count_stable(
                 f"got {len(received_payloads)} want {expected_count}"
             )
         time.sleep(0.05)
-
-
-def terminate_process(process: ManagedProcess) -> None:
-    try:
-        if process.popen.poll() is None and os.name == "nt":
-            try:
-                process.popen.send_signal(signal.CTRL_BREAK_EVENT)
-                process.popen.wait(timeout=3.0)
-            except (OSError, ValueError, subprocess.TimeoutExpired):
-                pass
-
-        if process.popen.poll() is None:
-            process.popen.terminate()
-            process.popen.wait(timeout=5.0)
-    except subprocess.TimeoutExpired:
-        process.popen.kill()
-        try:
-            process.popen.wait(timeout=5.0)
-        except subprocess.TimeoutExpired:
-            pass
-    finally:
-        process.log_handle.close()
-
-
-def dump_process_logs(processes: list[ManagedProcess]) -> None:
-    for process in processes:
-        print(f"===== {process.name} log: {process.log_path} =====", file=sys.stderr)
-        try:
-            content = process.log_path.read_text(encoding="utf-8", errors="replace")
-        except OSError as exc:
-            print(f"<unable to read log: {exc}>", file=sys.stderr)
-            continue
-
-        if content:
-            print(content, file=sys.stderr, end="" if content.endswith("\n") else "\n")
-        else:
-            print("<empty>", file=sys.stderr)
-
-
-def read_log_text(log_path: Path) -> str:
-    try:
-        return log_path.read_text(encoding="utf-8", errors="replace")
-    except OSError:
-        return ""
-
-
-def count_log_occurrences(log_path: Path, needle: str) -> int:
-    return read_log_text(log_path).count(needle)
-
-
-def login_management_session(base_url: str, secret: str) -> urllib.request.OpenerDirector:
-    cookie_jar = http.cookiejar.CookieJar()
-    opener = urllib.request.build_opener(urllib.request.HTTPCookieProcessor(cookie_jar))
-    key_hash = sha256_hex(secret)
-
-    init_result = request_json(
-        opener,
-        "POST",
-        f"{base_url}/api/v1/auth/init",
-        payload={"key_hash": key_hash},
-        expected_status=201,
-    )
-    if init_result.get("initialized") is not True:
-        raise RuntimeError(f"management auth init returned unexpected payload: {init_result!r}")
-
-    challenge = request_json(opener, "POST", f"{base_url}/api/v1/auth/challenge", expected_status=200)
-    challenge_id = str(challenge.get("challenge_id") or "").strip()
-    salt = str(challenge.get("salt") or "").strip()
-    if not challenge_id or not salt:
-        raise RuntimeError(f"invalid management auth challenge payload: {challenge!r}")
-
-    login_result = request_json(
-        opener,
-        "POST",
-        f"{base_url}/api/v1/auth/login",
-        payload={
-            "challenge_id": challenge_id,
-            "proof": build_management_proof(key_hash, salt),
-        },
-        expected_status=200,
-    )
-    if login_result.get("authenticated") is not True:
-        raise RuntimeError(f"management auth login returned unexpected payload: {login_result!r}")
-    if not list(cookie_jar):
-        raise RuntimeError("management auth login did not produce a session cookie")
-
-    return opener
-
-
-def patch_range_tunnel_via_management(
-    opener: urllib.request.OpenerDirector,
-    base_url: str,
-    tunnel_id: int,
-    group_id: int,
-    tunnel_name: str,
-    protocol_name: str,
-    remote_start: int,
-    remote_end: int,
-    local_start: int,
-    local_end: int,
-) -> None:
-    request_json(
-        opener,
-        "PATCH",
-        f"{base_url}/api/v1/tunnels/{tunnel_id}",
-        payload={
-            "group_id": group_id,
-            "name": tunnel_name,
-            "protocol": protocol_name,
-            "remote_type": "range",
-            "remote_start": remote_start,
-            "remote_end": remote_end,
-            "local_host": "127.0.0.1",
-            "local_start": local_start,
-            "local_end": local_end,
-            "enabled": True,
-        },
-        expected_status=200,
-    )
-
-
-def load_tunnel_record(db_path: Path, tunnel_name: str) -> tuple[int, int]:
-    with sqlite3.connect(db_path, timeout=5.0) as conn:
-        row = conn.execute(
-            "SELECT id, group_id FROM tunnels WHERE name = ? ORDER BY id DESC LIMIT 1",
-            (tunnel_name,),
-        ).fetchone()
-    if row is None:
-        raise RuntimeError(f"tunnel row not found for {tunnel_name!r}")
-    return (int(row[0]), int(row[1]))
-
-
-def assert_range_tunnel_mapping(
-    db_path: Path,
-    tunnel_name: str,
-    expected_remote_start: int,
-    expected_remote_end: int,
-    expected_local_start: int,
-    expected_local_end: int,
-) -> None:
-    with sqlite3.connect(db_path, timeout=5.0) as conn:
-        row = conn.execute(
-            """
-            SELECT remote_start, remote_end, local_start, local_end
-            FROM tunnels
-            WHERE name = ?
-            ORDER BY id DESC
-            LIMIT 1
-            """,
-            (tunnel_name,),
-        ).fetchone()
-    if row is None:
-        raise RuntimeError(f"tunnel row not found for {tunnel_name!r}")
-
-    actual = tuple(int(value) for value in row)
-    expected = (
-        expected_remote_start,
-        expected_remote_end,
-        expected_local_start,
-        expected_local_end,
-    )
-    if actual != expected:
-        raise RuntimeError(f"{tunnel_name} mapping mismatch: got {actual!r} want {expected!r}")
-
-
-def request_json(
-    opener: urllib.request.OpenerDirector,
-    method: str,
-    url: str,
-    payload: dict[str, object] | None = None,
-    expected_status: int = 200,
-) -> dict[str, object]:
-    result = perform_request(opener, method, url, payload, expected_status)
-    if not result.body:
-        return {}
-
-    decoded = json.loads(result.body.decode("utf-8"))
-    if not isinstance(decoded, dict):
-        raise RuntimeError(f"expected JSON object from {method} {url}, got {type(decoded).__name__}")
-    return decoded
-
-
-def perform_request(
-    opener: urllib.request.OpenerDirector,
-    method: str,
-    url: str,
-    payload: dict[str, object] | None,
-    expected_status: int,
-) -> HTTPResult:
-    headers: dict[str, str] = {}
-    data: bytes | None = None
-    if payload is not None:
-        data = json.dumps(payload).encode("utf-8")
-        headers["Content-Type"] = "application/json"
-
-    request = urllib.request.Request(url, data=data, method=method, headers=headers)
-    try:
-        response = opener.open(request, timeout=5.0)
-        with response:
-            body = response.read()
-            status = response.status
-            response_headers = {key.lower(): value for key, value in response.headers.items()}
-    except urllib.error.HTTPError as exc:
-        with exc:
-            body = exc.read()
-            status = exc.code
-            response_headers = {key.lower(): value for key, value in exc.headers.items()}
-
-    if status != expected_status:
-        raise RuntimeError(
-            f"unexpected status for {method} {url}: got {status} want {expected_status} "
-            f"body={body.decode('utf-8', errors='replace')}"
-        )
-
-    return HTTPResult(status=status, body=body, headers=response_headers)
-
-
-def sha256_hex(value: str) -> str:
-    return hashlib.sha256(value.encode("utf-8")).hexdigest()
-
-
-def build_management_proof(key_hash: str, salt: str) -> str:
-    return hashlib.sha256((key_hash + salt).encode("utf-8")).hexdigest()
-
-
-def format_ports(ports: Ports) -> str:
-    return (
-        f"control_port={ports.control} "
-        f"management_port={ports.management} "
-        f"remote_single_port={ports.remote_single} "
-        f"remote_range={ports.remote_range_start}-{ports.remote_range_end} "
-        f"local_single_port={ports.local_single} "
-        f"local_range={ports.local_range_start}-{ports.local_range_end}"
-    )
-
-
-def timestamp_now() -> str:
-    return datetime.datetime.now(datetime.timezone.utc).strftime("%Y-%m-%d %H:%M:%S.%f")
 
 
 if __name__ == "__main__":

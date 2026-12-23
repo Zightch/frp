@@ -79,13 +79,6 @@ func (s *ConcreteSessionState) SyncControlState(state controlsession.SessionStat
 	s.syncControlStateLocked(state)
 }
 
-func (s *ConcreteSessionState) ApplyControlEvent(event controlsession.Event) controlsession.SessionState {
-	state := s.ControlState()
-	next := controlsession.Advance(state, event)
-	s.SyncControlState(next)
-	return controlsession.Clone(next)
-}
-
 func (s *ConcreteSessionState) DesiredGroupRuntime() GroupRuntime {
 	if s == nil {
 		return GroupRuntime{}

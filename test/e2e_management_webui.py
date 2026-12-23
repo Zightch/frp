@@ -5,20 +5,35 @@ import argparse
 import datetime
 import hashlib
 import json
-import os
 import posixpath
 import shutil
-import signal
+import socket
 import sqlite3
-import subprocess
 import sys
 import time
-import urllib.error
 import urllib.request
+from contextlib import closing
 from dataclasses import dataclass
 from http.cookiejar import CookieJar
 from pathlib import Path
-from typing import IO
+
+from e2e_common import (
+    ManagedProcess,
+    dump_process_logs,
+    reserve_port_numbers,
+    start_process,
+    terminate_process,
+    wait_http_ready,
+    wait_sqlite_schema,
+)
+from e2e_management import build_management_proof, perform_request, request_json, sha256_hex
+from e2e_workspace import (
+    build_or_copy_binary,
+    executable_name,
+    prepare_output_dirs,
+    resolve_webui_dist,
+    write_config_file,
+)
 
 
 DEFAULT_TIMEOUT_SECONDS = 30.0
@@ -40,23 +55,6 @@ class RuntimePaths:
     result_json_path: Path
 
 
-@dataclass
-class ManagedProcess:
-    name: str
-    command: list[str]
-    cwd: Path
-    log_path: Path
-    log_handle: IO[str]
-    popen: subprocess.Popen[str]
-
-
-@dataclass(frozen=True)
-class HTTPResult:
-    status: int
-    body: bytes
-    headers: dict[str, str]
-
-
 def parse_args() -> argparse.Namespace:
     parser = argparse.ArgumentParser(
         description=(
@@ -74,7 +72,7 @@ def parse_args() -> argparse.Namespace:
     )
     parser.add_argument(
         "--output-dir",
-        help="Directory used for the isolated workspace, logs, sqlite database, and result.json.",
+        help="New or empty directory used for the isolated workspace, logs, sqlite database, and result.json.",
     )
     parser.add_argument(
         "--timeout",
@@ -114,21 +112,21 @@ def main() -> int:
 
     try:
         print(f"[stage] {stage}")
-        prepare_output_dirs(paths)
+        prepare_output_dirs(paths.output_dir)
 
         stage = "build or resolve frps binary"
         print(f"[stage] {stage}")
-        build_or_copy_frps_binary(args, repo_root, paths)
+        build_or_copy_binary(args.frps_bin, repo_root / "frps", "frps", paths.frps_bin_path)
 
         stage = "build or resolve webui dist"
         print(f"[stage] {stage}")
-        source_dist = build_or_resolve_webui_dist(args, repo_root)
-        copy_webui_dist(source_dist, paths.webui_dist_dir)
+        source_dist = resolve_webui_dist(args, repo_root)
+        shutil.copytree(source_dist, paths.webui_dist_dir)
 
         stage = "write fixed data/config.json"
         print(f"[stage] {stage}")
-        control_port, management_port, tunnel_ports = allocate_test_ports(count=6)
-        write_config_file(paths.config_path, control_port, management_port, webui_prefix)
+        control_port, management_port, *tunnel_ports = reserve_port_numbers(socket.SOCK_STREAM, 6)
+        write_config_file(paths.config_path, control_port, management_port, "info", webui_prefix)
 
         stage = "start frps from isolated workspace"
         print(f"[stage] {stage}")
@@ -145,7 +143,7 @@ def main() -> int:
 
         stage = "wait for management api and sqlite schema"
         print(f"[stage] {stage}")
-        wait_http_ready(f"{webui_base_url}/readyz", args.timeout, process)
+        wait_http_ready(f"{webui_base_url}/readyz", args.timeout, [process])
         wait_sqlite_schema(paths.db_path, min(args.timeout, 15.0))
 
         cookie_jar = CookieJar()
@@ -505,7 +503,7 @@ def main() -> int:
         print(f"[FAIL] output_dir={paths.output_dir}", file=sys.stderr)
         print(f"[FAIL] frps_log={paths.frps_log_path}", file=sys.stderr)
         if process is not None:
-            dump_process_log(process)
+            dump_process_logs([process])
         return 1
     finally:
         if process is not None:
@@ -546,209 +544,6 @@ def build_runtime_paths(output_dir: Path) -> RuntimePaths:
     )
 
 
-def executable_name(base: str) -> str:
-    return f"{base}.exe" if os.name == "nt" else base
-
-
-def prepare_output_dirs(paths: RuntimePaths) -> None:
-    if paths.output_dir.exists():
-        shutil.rmtree(paths.output_dir)
-    paths.data_dir.mkdir(parents=True, exist_ok=True)
-    paths.webui_dir.mkdir(parents=True, exist_ok=True)
-
-
-def build_or_copy_frps_binary(args: argparse.Namespace, repo_root: Path, paths: RuntimePaths) -> None:
-    if args.frps_bin:
-        source = Path(args.frps_bin).resolve()
-        if not source.is_file():
-            raise RuntimeError(f"frps binary does not exist: {source}")
-        shutil.copy2(source, paths.frps_bin_path)
-        return
-
-    if shutil.which("go") is None:
-        raise RuntimeError("go executable not found in PATH; pass --frps-bin to skip building")
-
-    result = subprocess.run(
-        ["go", "build", "-o", str(paths.frps_bin_path), "./cmd/frps"],
-        cwd=str(repo_root / "frps"),
-        capture_output=True,
-        text=True,
-        encoding="utf-8",
-        errors="replace",
-        check=False,
-    )
-    if result.returncode != 0:
-        raise RuntimeError(
-            "go build failed for frps\n"
-            f"stdout:\n{result.stdout}\n"
-            f"stderr:\n{result.stderr}"
-        )
-
-
-def build_or_resolve_webui_dist(args: argparse.Namespace, repo_root: Path) -> Path:
-    if args.webui_dist:
-        source = Path(args.webui_dist).resolve()
-        if not source.is_dir():
-            raise RuntimeError(f"webui dist directory does not exist: {source}")
-        return source
-
-    existing_dist = (repo_root / "frps" / "webui" / "dist").resolve()
-    if existing_dist.is_dir():
-        return existing_dist
-
-    npm_executable = resolve_npm_executable()
-    if npm_executable is None:
-        raise RuntimeError("npm executable not found in PATH; pass --webui-dist to skip building")
-
-    result = subprocess.run(
-        [npm_executable, "run", "build"],
-        cwd=str(repo_root / "frps" / "webui"),
-        capture_output=True,
-        text=True,
-        encoding="utf-8",
-        errors="replace",
-        check=False,
-    )
-    if result.returncode != 0:
-        raise RuntimeError(
-            "npm run build failed for frps/webui\n"
-            f"stdout:\n{result.stdout}\n"
-            f"stderr:\n{result.stderr}"
-        )
-
-    dist_dir = (repo_root / "frps" / "webui" / "dist").resolve()
-    if not dist_dir.is_dir():
-        raise RuntimeError(f"webui dist directory was not produced: {dist_dir}")
-    return dist_dir
-
-
-def resolve_npm_executable() -> str | None:
-    candidates = ("npm.cmd", "npm") if os.name == "nt" else ("npm",)
-    for candidate in candidates:
-        resolved = shutil.which(candidate)
-        if resolved:
-            return resolved
-    return None
-
-
-def copy_webui_dist(source_dist: Path, target_dist: Path) -> None:
-    if target_dist.exists():
-        shutil.rmtree(target_dist)
-    shutil.copytree(source_dist, target_dist)
-
-
-def allocate_test_ports(count: int) -> tuple[int, int, list[int]]:
-    import socket
-
-    reserved: list[socket.socket] = []
-    ports: list[int] = []
-    try:
-        for _ in range(count):
-            probe = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
-            probe.bind(("127.0.0.1", 0))
-            probe.listen(1)
-            reserved.append(probe)
-            ports.append(probe.getsockname()[1])
-    finally:
-        for probe in reserved:
-            probe.close()
-
-    return ports[0], ports[1], ports[2:]
-
-
-def write_config_file(config_path: Path, control_port: int, management_port: int, webui_prefix: str) -> None:
-    config = {
-        "control_listen_addr": f"127.0.0.1:{control_port}",
-        "management_listen_addr": f"127.0.0.1:{management_port}",
-        "database": {
-            "type": "sqlite",
-            "path": "./frps.db",
-        },
-        "webui": {
-            "dist_dir": "../webui/dist",
-            "path_prefix": webui_prefix,
-        },
-        "log": {
-            "level": "info",
-            "format": "text",
-        },
-    }
-    config_path.write_text(json.dumps(config, indent=2), encoding="utf-8")
-
-
-def start_process(name: str, command: list[str], cwd: Path, log_path: Path) -> ManagedProcess:
-    log_path.parent.mkdir(parents=True, exist_ok=True)
-    log_handle = log_path.open("w", encoding="utf-8", buffering=1)
-    creationflags = getattr(subprocess, "CREATE_NEW_PROCESS_GROUP", 0) if os.name == "nt" else 0
-    try:
-        popen = subprocess.Popen(
-            command,
-            cwd=str(cwd),
-            stdout=log_handle,
-            stderr=subprocess.STDOUT,
-            text=True,
-            creationflags=creationflags,
-        )
-    except Exception:
-        log_handle.close()
-        raise
-
-    return ManagedProcess(
-        name=name,
-        command=command,
-        cwd=cwd,
-        log_path=log_path,
-        log_handle=log_handle,
-        popen=popen,
-    )
-
-
-def wait_http_ready(url: str, timeout_seconds: float, process: ManagedProcess) -> None:
-    deadline = time.time() + timeout_seconds
-    opener = urllib.request.build_opener()
-    while time.time() < deadline:
-        ensure_process_alive(process)
-        try:
-            response = opener.open(url, timeout=1.0)
-        except (OSError, urllib.error.URLError):
-            time.sleep(0.25)
-            continue
-
-        with response:
-            if response.status == 200:
-                return
-        time.sleep(0.25)
-
-    raise TimeoutError(f"http readiness check timed out: {url}")
-
-
-def wait_sqlite_schema(db_path: Path, timeout_seconds: float) -> None:
-    deadline = time.time() + timeout_seconds
-    required_tables = {
-        "proxy_groups",
-        "tunnels",
-    }
-    while time.time() < deadline:
-        if not db_path.exists():
-            time.sleep(0.25)
-            continue
-        try:
-            with sqlite3.connect(db_path, timeout=1.0) as conn:
-                rows = conn.execute(
-                    "SELECT name FROM sqlite_master WHERE type = 'table'",
-                ).fetchall()
-        except sqlite3.Error:
-            time.sleep(0.25)
-            continue
-
-        existing = {str(row[0]) for row in rows}
-        if required_tables.issubset(existing):
-            return
-        time.sleep(0.25)
-
-    raise TimeoutError(f"sqlite schema was not bootstrapped in time: {db_path}")
-
-
 def wait_for_auth_reset(
     opener: urllib.request.OpenerDirector,
     api_base_url: str,
@@ -773,62 +568,6 @@ def request_text(
 ) -> str:
     result = perform_request(opener, method, url, payload, expected_status)
     return result.body.decode("utf-8", errors="replace")
-
-
-def request_json(
-    opener: urllib.request.OpenerDirector,
-    method: str,
-    url: str,
-    payload: dict[str, object] | None = None,
-    expected_status: int = 200,
-) -> dict[str, object]:
-    result = perform_request(opener, method, url, payload, expected_status)
-    if not result.body:
-        return {}
-    decoded = json.loads(result.body.decode("utf-8"))
-    if not isinstance(decoded, dict):
-        raise RuntimeError(f"expected JSON object from {method} {url}, got {type(decoded).__name__}")
-    return decoded
-
-
-def perform_request(
-    opener: urllib.request.OpenerDirector,
-    method: str,
-    url: str,
-    payload: dict[str, object] | None,
-    expected_status: int,
-) -> HTTPResult:
-    headers = {}
-    data = None
-    if payload is not None:
-        data = json.dumps(payload).encode("utf-8")
-        headers["Content-Type"] = "application/json"
-
-    request = urllib.request.Request(url, data=data, method=method, headers=headers)
-    try:
-        response = opener.open(request, timeout=5.0)
-        with response:
-            body = response.read()
-            status = response.status
-            response_headers = {key.lower(): value for key, value in response.headers.items()}
-    except urllib.error.HTTPError as exc:
-        with exc:
-            body = exc.read()
-            status = exc.code
-            response_headers = {key.lower(): value for key, value in exc.headers.items()}
-    if status != expected_status:
-        raise RuntimeError(
-            f"unexpected status for {method} {url}: got {status} want {expected_status} body={body.decode('utf-8', errors='replace')}"
-        )
-    return HTTPResult(status=status, body=body, headers=response_headers)
-
-
-def sha256_hex(value: str) -> str:
-    return hashlib.sha256(value.encode("utf-8")).hexdigest()
-
-
-def build_management_proof(key_hash: str, salt: str) -> str:
-    return hashlib.sha256((key_hash + salt).encode("utf-8")).hexdigest()
 
 
 def require_mapping(payload: dict[str, object], key: str) -> dict[str, object]:
@@ -859,7 +598,7 @@ def assert_equal(actual: object, expected: object, label: str) -> None:
 
 def assert_key_matches_db(db_path: Path, group_id: int, key_value: str) -> None:
     client_id, client_secret_hash = decode_key_material(key_value)
-    with sqlite3.connect(db_path, timeout=5.0) as conn:
+    with closing(sqlite3.connect(db_path, timeout=5.0)) as conn:
         row = conn.execute(
             "SELECT client_id, client_secret_hash FROM proxy_groups WHERE id = ?",
             (group_id,),
@@ -887,17 +626,11 @@ def decode_key_material(key_value: str) -> tuple[str, str]:
 
 
 def count_rows(db_path: Path, table: str) -> int:
-    with sqlite3.connect(db_path, timeout=5.0) as conn:
+    with closing(sqlite3.connect(db_path, timeout=5.0)) as conn:
         row = conn.execute(f"SELECT COUNT(*) FROM {table}").fetchone()
     if row is None:
         raise RuntimeError(f"failed to count rows for table {table}")
     return int(row[0])
-
-
-def ensure_process_alive(process: ManagedProcess) -> None:
-    return_code = process.popen.poll()
-    if return_code is not None:
-        raise RuntimeError(f"{process.name} exited unexpectedly with code {return_code}")
 
 
 def normalize_webui_prefix(value: str) -> str:
@@ -924,40 +657,6 @@ def normalize_webui_prefix(value: str) -> str:
 
 def join_webui_base_url(base_url: str, webui_prefix: str) -> str:
     return f"{base_url}{webui_prefix}" if webui_prefix else base_url
-
-
-def terminate_process(process: ManagedProcess) -> None:
-    try:
-        if process.popen.poll() is None and os.name == "nt":
-            try:
-                process.popen.send_signal(signal.CTRL_BREAK_EVENT)
-                process.popen.wait(timeout=3.0)
-            except (OSError, ValueError, subprocess.TimeoutExpired):
-                pass
-        if process.popen.poll() is None:
-            process.popen.terminate()
-            process.popen.wait(timeout=5.0)
-    except subprocess.TimeoutExpired:
-        process.popen.kill()
-        try:
-            process.popen.wait(timeout=5.0)
-        except subprocess.TimeoutExpired:
-            pass
-    finally:
-        process.log_handle.close()
-
-
-def dump_process_log(process: ManagedProcess) -> None:
-    print(f"===== {process.name} log: {process.log_path} =====", file=sys.stderr)
-    try:
-        content = process.log_path.read_text(encoding="utf-8", errors="replace")
-    except OSError as exc:
-        print(f"<unable to read log: {exc}>", file=sys.stderr)
-        return
-    if content:
-        print(content, file=sys.stderr, end="" if content.endswith("\n") else "\n")
-    else:
-        print("<empty>", file=sys.stderr)
 
 
 if __name__ == "__main__":

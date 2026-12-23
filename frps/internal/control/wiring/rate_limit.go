@@ -56,6 +56,13 @@ func (s *sessionState) BindPublicUDPSession(udpSession *publicUDPSession, config
 		return nil, false
 	}
 
+	if s.udpAdmission != nil {
+		return s.udpAdmission.admit(s, udpSession, configVersion)
+	}
+	return s.bindUDP(udpSession, configVersion)
+}
+
+func (s *sessionState) bindUDP(udpSession *publicUDPSession, configVersion uint64) (*publicUDPSession, bool) {
 	bound, created := s.ConcreteSessionState.BindPublicUDPSession(udpSession, configVersion)
 	if bound == nil || !created {
 		return bound, created
@@ -79,6 +86,9 @@ func (s *sessionState) ClosePublicUDPSession(sessionID uint32) bool {
 	if s == nil || s.ConcreteSessionState == nil {
 		return false
 	}
+	if s.udpAdmission != nil {
+		return s.udpAdmission.close(s, sessionID)
+	}
 	s.cancelRateLimit(sessionID)
 	return s.ConcreteSessionState.ClosePublicUDPSession(sessionID)
 }
@@ -88,6 +98,9 @@ func (s *sessionState) FreezeTunnelRuntime() ([]net.Listener, []controlbind.UDPL
 		return nil, nil, nil, nil
 	}
 	listeners, udpListeners, streams, udpSessions := s.ConcreteSessionState.FreezeTunnelRuntime()
+	if s.udpAdmission != nil {
+		s.udpAdmission.forget(udpSessions)
+	}
 	s.CloseBusyTCPWorkConns()
 	s.resetRateLimitRuntime()
 	return listeners, udpListeners, streams, udpSessions
@@ -98,7 +111,12 @@ func (s *sessionState) TakeIdlePublicUDPSessions(now time.Time) []*publicUDPSess
 		return nil
 	}
 
-	sessions := s.ConcreteSessionState.TakeIdlePublicUDPSessions(now)
+	var sessions []*publicUDPSession
+	if s.udpAdmission != nil {
+		sessions = s.udpAdmission.takeIdle(s, now)
+	} else {
+		sessions = s.ConcreteSessionState.TakeIdlePublicUDPSessions(now)
+	}
 	for _, session := range sessions {
 		s.cancelRateLimit(session.SessionID)
 	}

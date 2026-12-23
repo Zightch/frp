@@ -14,6 +14,7 @@ import (
 	"github.com/zightch/frp/frps/internal/diagnostics"
 	"github.com/zightch/frp/frps/internal/settings/entrycerts"
 	"github.com/zightch/frp/frps/internal/settings/timeouts"
+	"github.com/zightch/frp/frps/internal/settings/udplimits"
 	"github.com/zightch/frp/frps/internal/storage"
 	"github.com/zightch/frp/frps/internal/system/network"
 )
@@ -33,8 +34,6 @@ type App struct {
 	timeouts       *timeouts.Provider
 	certificates   certificateRevalidator
 }
-
-var newControlServer = wiring.NewServer
 
 func New(cfg config.Config, logger *slog.Logger, version string) *App {
 	return &App{
@@ -61,6 +60,12 @@ func (a *App) Run(parent context.Context) error {
 		a.closeAuth()
 		return err
 	}
+	udpLimits, err := udplimits.New(ctx, a.store)
+	if err != nil {
+		a.closeDatabase()
+		a.closeAuth()
+		return fmt.Errorf("init UDP session limits: %w", err)
+	}
 	if err := a.initCertificateAssets(ctx); err != nil {
 		a.closeDatabase()
 		a.closeAuth()
@@ -73,12 +78,13 @@ func (a *App) Run(parent context.Context) error {
 		return err
 	}
 
-	a.control = newControlServer(
+	a.control = wiring.NewServer(
 		wiring.Options{
-			Addr:     a.config.ControlListenAddr,
-			Store:    a.store,
-			Network:  a.network,
-			Timeouts: a.timeouts,
+			UDPLimits: udpLimits,
+			Addr:      a.config.ControlListenAddr,
+			Store:     a.store,
+			Network:   a.network,
+			Timeouts:  a.timeouts,
 		},
 		a.logger.With("subsystem", "control"),
 		a.version,
@@ -91,6 +97,7 @@ func (a *App) Run(parent context.Context) error {
 	})
 	apiServer, err := api.NewServer(
 		api.Options{
+			UDPLimits:         udpLimits,
 			Addr:              a.config.ManagementListenAddr,
 			Timeouts:          a.timeouts,
 			Store:             a.store,

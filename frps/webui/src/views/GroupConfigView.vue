@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { maxSessionCount } from '@/api'
 import GroupConfigMobile from './group-config/GroupConfigMobile.vue'
 import { useGroupConfigView } from './group-config/useGroupConfigView'
 
@@ -370,6 +371,18 @@ const {
             <el-option label="TCP" value="tcp" />
             <el-option label="UDP" value="udp" />
           </el-select>
+        </el-form-item>
+        <el-form-item v-if="tunnelForm.protocol === 'udp'" label="会话上限" prop="max_udp_sessions">
+          <el-input-number
+            v-model="tunnelForm.max_udp_sessions"
+            :min="1"
+            :max="maxSessionCount"
+            :precision="0"
+            :controls="false"
+            class="full-width"
+            placeholder="请输入正整数"
+          />
+          <el-text type="info" size="small">同一隧道的所有端口共用此上限，同时受全局上限约束。</el-text>
         </el-form-item>
         <el-form-item label="远端类型" prop="remote_type">
           <el-select

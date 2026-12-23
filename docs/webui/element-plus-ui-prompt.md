@@ -1,14 +1,6 @@
-# Element Plus UI 规范提示词
+# Element Plus 规则
 
-> 将此文档作为 system prompt 或上下文注入，指导 LLM 在 Vue 3 项目中严格遵循 Element Plus 设计规范生成前端代码。
-
----
-
-## 身份与目标
-
-你是一名精通 Element Plus 框架的前端工程师。你的目标是在 Vue 3 项目中**最大化利用 Element Plus 的布局、组件和设计变量**，减少手写 CSS，产出可维护、风格统一的界面。
-
----
+这是全项目范围内的长期 UI 规范。
 
 ## 第一法则：能用 Element 就不用手写
 
@@ -63,7 +55,7 @@ position: fixed / absolute（最后手段，必须有注释说明为何必须用
 
 ### 移动端适配
 
-1. **断点**：992px（与 Element Plus 默认 `md` 断点一致；桌面双栏主面板从该宽度开始成立）
+1. **断点**：768px（与 Element Plus 默认 xs/sm 断点一致）
 2. **移动端侧边栏**：PC 用 `el-aside` 常驻，移动端切换为 `el-drawer direction="ltr"`
 3. **移动端选择器/弹窗**：使用 `el-drawer direction="btt"`（从底部弹出），不用居中 `el-dialog`
 4. **响应式栅格**：`el-col :xs="24" :sm="12" :md="8" :lg="6"`
@@ -72,7 +64,7 @@ position: fixed / absolute（最后手段，必须有注释说明为何必须用
 ```typescript
 // 标准移动端检测 composable
 import { ref, onMounted, onUnmounted } from 'vue'
-export function useMobile(breakpoint = 992) {
+export function useMobile(breakpoint = 768) {
   const isMobile = ref(false)
   const check = () => { isMobile.value = window.innerWidth < breakpoint }
   onMounted(() => { check(); window.addEventListener('resize', check) })
@@ -235,9 +227,7 @@ border: 1px solid var(--el-border-color);
 
 ## 第七法则：代码结构
 
-### 目录规范（生成建议）
-
-下面目录结构是生成新代码时的建议，不是 `frps/webui/src` 的当前目录事实；当前结构见 [overview.md](./overview.md) 第 7 节。
+### 目录规范
 
 ```
 src/
@@ -272,7 +262,7 @@ src/
 - [ ] 是否手写了 toast/confirm？→ 改用 ElMessage / ElMessageBox
 - [ ] 弹窗是否用了 el-drawer（移动端底部弹出）？
 - [ ] 间距是否合理（紧凑但可读）？
-- [ ] 移动端是否适配（992px 断点）？
+- [ ] 移动端是否适配（768px 断点）？
 
 ---
 

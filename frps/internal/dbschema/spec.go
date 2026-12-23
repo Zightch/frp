@@ -140,6 +140,14 @@ var logicalTables = []logicalTableSpec{
 		},
 	},
 	{
+		name: "udp_session_limits",
+		columns: []logicalColumnSpec{
+			// id 0 stores the global limit. Positive IDs match tunnels.id.
+			{name: "id", sqliteType: "integer", mysqlType: "bigint", primaryKey: true},
+			{name: "max_sessions", sqliteType: "integer", mysqlType: "bigint"},
+		},
+	},
+	{
 		name: "rate_policies",
 		columns: []logicalColumnSpec{
 			{name: "id", sqliteType: "integer", mysqlType: "bigint", primaryKey: true, mysqlAutoIncrement: true},

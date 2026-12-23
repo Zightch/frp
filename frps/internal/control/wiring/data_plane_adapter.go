@@ -7,7 +7,6 @@ import (
 	"time"
 
 	controlbind "github.com/zightch/frp/frps/internal/control/bind"
-	controltcp "github.com/zightch/frp/frps/internal/control/runtime/serve/tcp"
 	controludp "github.com/zightch/frp/frps/internal/control/runtime/serve/udp"
 	controlruntimestate "github.com/zightch/frp/frps/internal/control/runtime/state"
 	"github.com/zightch/frp/frps/pkg/protocol"
@@ -23,13 +22,6 @@ type sessionRuntimeIOWriter struct {
 	conn          net.Conn
 	session       *sessionState
 	configVersion uint64
-}
-
-type sessionStreamOpenOperation struct {
-	blocked   bool
-	streamID  uint32
-	stream    *publicStream
-	openFrame protocol.Frame
 }
 
 type sessionUDPDatagramForwardOperation struct {
@@ -82,19 +74,6 @@ func (w sessionRuntimeIOWriter) WriteFrames(frames ...protocol.Frame) error {
 	return w.writeFrames(frames...)
 }
 
-func (s *sessionState) preparePublicStreamOpen(configVersion uint64, tunnel protocol.TunnelEntry, remotePort uint16, publicConn net.Conn, now time.Time) (sessionStreamOpenOperation, error) {
-	op, err := controltcp.PreparePublicStreamOpen(s, configVersion, tunnel, remotePort, publicConn, now)
-	if err != nil {
-		return sessionStreamOpenOperation{}, err
-	}
-	return sessionStreamOpenOperation{
-		blocked:   op.Blocked,
-		streamID:  op.StreamID,
-		stream:    op.Stream,
-		openFrame: op.OpenFrame,
-	}, nil
-}
-
 func (s *sessionState) preparePublicUDPDatagramForward(idleTimeout time.Duration, configVersion uint64, tunnel protocol.TunnelEntry, remotePort uint16, listener controlbind.UDPListener, clientAddr *net.UDPAddr, payload []byte, now time.Time) (sessionUDPDatagramForwardOperation, error) {
 	op, err := controludp.PrepareDatagramForward(s, idleTimeout, configVersion, tunnel, remotePort, listener, clientAddr, payload, now)
 	if err != nil {
@@ -106,16 +85,6 @@ func (s *sessionState) preparePublicUDPDatagramForward(idleTimeout time.Duration
 		udpSession: op.UDPSession,
 		frames:     op.Frames,
 	}, nil
-}
-
-func (s *Server) handleStreamOpened(conn net.Conn, session *sessionState, frame protocol.Frame) error {
-	return s.tcpHandler().HandleStreamOpened(s.sessionFrameWriter(conn, session), session, frame)
-}
-
-func (s *Server) tcpHandler() controltcp.Handler {
-	return controltcp.Handler{
-		Clock: s.clock,
-	}
 }
 
 func (s *Server) udpHandler() controludp.Handler {

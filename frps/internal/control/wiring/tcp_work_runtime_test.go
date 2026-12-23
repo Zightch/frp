@@ -7,12 +7,15 @@ import (
 	"net"
 	"sync"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	controlrepo "github.com/zightch/frp/frps/internal/control/repo"
+	controltcp "github.com/zightch/frp/frps/internal/control/runtime/serve/tcp"
 	"github.com/zightch/frp/frps/pkg/framebuf"
 	"github.com/zightch/frp/frps/pkg/protocol"
 	"github.com/zightch/frp/frps/pkg/ratepolicy"
+	"github.com/zightch/frp/frps/pkg/streamflow"
 	"github.com/zightch/frp/frps/pkg/tap"
 	"github.com/zightch/frp/frps/pkg/transport"
 )
@@ -78,7 +81,7 @@ func TestRelayPublicToMuxStopsWhilePaused(t *testing.T) {
 		time.Sleep(5 * time.Millisecond)
 	}
 
-	stream.gate.Pause()
+	stream.Gate.Pause()
 	readsBefore := src.readCount()
 	src.push([]byte("second"))
 
@@ -88,7 +91,7 @@ func TestRelayPublicToMuxStopsWhilePaused(t *testing.T) {
 		t.Fatalf("paused stream started %d new reads", got-readsBefore)
 	}
 
-	stream.gate.Resume()
+	stream.Gate.Resume()
 	deadline = time.Now().Add(time.Second)
 	for src.readCount() == readsBefore {
 		if time.Now().After(deadline) {
@@ -119,10 +122,10 @@ func TestRelayMuxToPublicWritesPayloadAndHalfCloses(t *testing.T) {
 	sink := &recordingTapSink{}
 	publicStream.Captures.Attach(sink)
 
-	stream.inbound.Append([]byte("payload"))
-	stream.peerClose(nil)
+	stream.Inbound.Append([]byte("payload"))
+	stream.Inbound.CloseWithError(nil)
 
-	if err := relayMuxToPublic(nil, stream, publicStream, context.Background(), nil); err != nil {
+	if err := relayMuxToPublic(stream, publicStream, context.Background(), nil); err != nil {
 		t.Fatalf("relay mux to public: %v", err)
 	}
 
@@ -141,11 +144,24 @@ func TestRelayMuxToPublicWritesPayloadAndHalfCloses(t *testing.T) {
 	}
 }
 
+func startMuxControlForTest(t *testing.T, mux *workConnMux) {
+	t.Helper()
+	done := make(chan struct{})
+	ctx := t.Context()
+	go func() {
+		defer close(done)
+		mux.Run(func() ([]byte, func(), error) {
+			<-ctx.Done()
+			return nil, nil, ctx.Err()
+		})
+	}()
+	t.Cleanup(func() { <-done })
+}
+
 func TestMuxPausesWhenInboundReachesWatermark(t *testing.T) {
 	recorder := &frameRecorder{}
 	mux := newWorkConnMux(nil, recorder.write)
-	go mux.controlLoop()
-	t.Cleanup(func() { mux.closeWithError(nil) })
+	startMuxControlForTest(t, mux)
 
 	stream, err := mux.register(7, 1)
 	if err != nil {
@@ -154,20 +170,20 @@ func TestMuxPausesWhenInboundReachesWatermark(t *testing.T) {
 
 	chunk := make([]byte, protocol.MaxDataBodyLen)
 	for total := 0; total < protocol.FlowHighWatermark; total += len(chunk) {
-		stream.inbound.Append(chunk)
+		stream.Inbound.Append(chunk)
 	}
 
-	if !stream.inbound.Paused() {
+	if !stream.Inbound.Paused() {
 		t.Fatal("expected inbound buffer to pause at high watermark")
 	}
 	waitForFrameType(t, recorder, protocol.TypeStreamPause)
 
 	for i := 0; i < protocol.FlowHighWatermark/len(chunk); i++ {
-		if _, err := stream.inbound.Read(); err != nil {
+		if _, err := stream.Inbound.Read(); err != nil {
 			t.Fatalf("drain inbound: %v", err)
 		}
 	}
-	if stream.inbound.Paused() {
+	if stream.Inbound.Paused() {
 		t.Fatal("expected inbound buffer to resume below low watermark")
 	}
 	waitForFrameType(t, recorder, protocol.TypeStreamResume)
@@ -184,7 +200,7 @@ func TestMuxIgnoresFramesForClosedStream(t *testing.T) {
 		protocol.TypeStreamPause,
 		protocol.TypeStreamResume,
 	} {
-		owned, err := mux.dispatch(protocol.Frame{Type: frameType, StreamID: 9, Body: []byte("x")}, release)
+		owned, err := mux.Dispatch(protocol.Frame{Type: frameType, StreamID: 9, Body: []byte("x")}, release)
 		if err != nil {
 			t.Fatalf("%s for unknown stream should be ignored, got %v", frameType, err)
 		}
@@ -199,7 +215,7 @@ func TestMuxRejectsEmptyDataBody(t *testing.T) {
 	if _, err := mux.register(7, 1); err != nil {
 		t.Fatalf("register stream: %v", err)
 	}
-	if _, err := mux.dispatch(protocol.Frame{Type: protocol.TypeStreamData, StreamID: 7}, func() {}); err == nil {
+	if _, err := mux.Dispatch(protocol.Frame{Type: protocol.TypeStreamData, StreamID: 7}, func() {}); err == nil {
 		t.Fatal("expected error for empty stream.data body")
 	}
 }
@@ -210,13 +226,13 @@ func TestMuxStreamDataKeepsFrameSizedBuffer(t *testing.T) {
 	defer peer.Close()
 
 	mux := newWorkConnMux(nil, func(protocol.Frame) error { return nil })
-	t.Cleanup(func() { mux.closeWithError(nil) })
+	t.Cleanup(func() { mux.Close(nil) })
 
 	stream, err := mux.register(7, 1)
 	if err != nil {
 		t.Fatalf("register stream: %v", err)
 	}
-	go mux.start(func() ([]byte, func(), error) {
+	go mux.Run(func() ([]byte, func(), error) {
 		return framebuf.ReadFrameOwned(server, 0)
 	})
 
@@ -227,7 +243,7 @@ func TestMuxStreamDataKeepsFrameSizedBuffer(t *testing.T) {
 	}
 	go func() { _ = transport.WriteFrame(peer, wire, time.Second) }()
 
-	chunk, release, err := stream.inbound.ReadOwned()
+	chunk, release, err := stream.Inbound.ReadOwned()
 	if err != nil {
 		t.Fatalf("read inbound: %v", err)
 	}
@@ -533,9 +549,8 @@ func mustMarshalClose(t *testing.T, reason uint16) []byte {
 func TestMuxAbortsStreamWhenPauseExpires(t *testing.T) {
 	recorder := &frameRecorder{}
 	mux := newWorkConnMux(nil, recorder.write)
-	mux.pauseTimeout = 30 * time.Millisecond
-	go mux.controlLoop()
-	t.Cleanup(func() { mux.closeWithError(nil) })
+	mux.PauseTimeout = 30 * time.Millisecond
+	startMuxControlForTest(t, mux)
 
 	stream, err := mux.register(7, 1)
 	if err != nil {
@@ -544,15 +559,15 @@ func TestMuxAbortsStreamWhenPauseExpires(t *testing.T) {
 
 	chunk := make([]byte, protocol.MaxDataBodyLen)
 	for total := 0; total < protocol.FlowHighWatermark; total += len(chunk) {
-		stream.inbound.Append(chunk)
+		stream.Inbound.Append(chunk)
 	}
-	if !stream.inbound.Paused() {
+	if !stream.Inbound.Paused() {
 		t.Fatal("expected buffer to pause at high watermark")
 	}
 
 	deadline := time.Now().Add(2 * time.Second)
 	for {
-		if _, err := mux.stream(7); err != nil {
+		if mux.Lookup(7) == nil {
 			break
 		}
 		if time.Now().After(deadline) {
@@ -582,9 +597,8 @@ func TestMuxAbortsStreamWhenPauseExpires(t *testing.T) {
 func TestMuxResumeCancelsPauseTimeout(t *testing.T) {
 	recorder := &frameRecorder{}
 	mux := newWorkConnMux(nil, recorder.write)
-	mux.pauseTimeout = 50 * time.Millisecond
-	go mux.controlLoop()
-	t.Cleanup(func() { mux.closeWithError(nil) })
+	mux.PauseTimeout = 50 * time.Millisecond
+	startMuxControlForTest(t, mux)
 
 	stream, err := mux.register(7, 1)
 	if err != nil {
@@ -593,16 +607,16 @@ func TestMuxResumeCancelsPauseTimeout(t *testing.T) {
 
 	chunk := make([]byte, protocol.MaxDataBodyLen)
 	for total := 0; total < protocol.FlowHighWatermark; total += len(chunk) {
-		stream.inbound.Append(chunk)
+		stream.Inbound.Append(chunk)
 	}
 	for i := 0; i < protocol.FlowHighWatermark/len(chunk); i++ {
-		if _, err := stream.inbound.Read(); err != nil {
+		if _, err := stream.Inbound.Read(); err != nil {
 			t.Fatalf("drain: %v", err)
 		}
 	}
 
 	time.Sleep(120 * time.Millisecond)
-	if _, err := mux.stream(7); err != nil {
+	if mux.Lookup(7) == nil {
 		t.Fatal("resumed stream should not be aborted by pause timeout")
 	}
 }
@@ -671,13 +685,13 @@ func TestRelayPublicTCPOverMuxStreamKeepsLimiterDirections(t *testing.T) {
 	publicStream := &publicStream{Conn: publicConn}
 
 	// 后端 -> 公网方向的数据先放进流缓冲，并在读完后让写协程退出。
-	stream.inbound.Append([]byte(download))
-	stream.peerClose(nil)
+	stream.Inbound.Append([]byte(download))
+	stream.Inbound.CloseWithError(nil)
 
 	server := &Server{}
-	server.relayPublicTCPOverMuxStream(session, sessionStreamOpenOperation{
-		streamID: 7,
-		stream:   publicStream,
+	server.relayPublicTCPOverMuxStream(session, controltcp.StreamOpenOperation{
+		StreamID: 7,
+		Stream:   publicStream,
 	}, stream, handle)
 
 	if got, want := downlink.waited(), len(upload); got != want {
@@ -728,4 +742,246 @@ func (l *fakeRelayLimiter) waited() int {
 		total += bytes
 	}
 	return total
+}
+
+func TestMuxRelayIsolatesAbort(t *testing.T) {
+	for _, source := range []string{"peer", "local"} {
+		t.Run(source, func(t *testing.T) {
+			frames := make(chan protocol.Frame, 8)
+			write := func(f protocol.Frame) error {
+				f.Body = append([]byte(nil), f.Body...)
+				frames <- f
+				return nil
+			}
+			session := newSessionState(1, controlrepo.GroupRuntime{}, controlrepo.ConfigSnapshot{}, time.Second)
+			mux := newWorkConnMux(session, write)
+			handle, err := newTCPWorkConnHandle(&fakeRelayConn{}, mux)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if err := session.RegisterTCPWorkConn(handle); err != nil {
+				t.Fatal(err)
+			}
+			defer mux.Close(nil)
+			start := func(id uint32) (net.Conn, net.Conn, chan struct{}) {
+				stream, err := mux.register(id, id)
+				if err != nil {
+					t.Fatal(err)
+				}
+				conn, peer := net.Pipe()
+				t.Cleanup(func() { _ = peer.Close() })
+				if err := peer.SetDeadline(time.Now().Add(3 * time.Second)); err != nil {
+					t.Fatal(err)
+				}
+				done := make(chan struct{})
+				public := &publicStream{Conn: conn}
+				session.Runtime.Streams[id] = public
+				if _, ok := session.AcquireTCPWorkConn(); !ok {
+					t.Fatal("no work connection")
+				}
+				go func() {
+					defer close(done)
+					(&Server{}).relayPublicTCPOverMuxStream(session, controltcp.StreamOpenOperation{StreamID: id, Stream: public}, stream, handle)
+				}()
+				return conn, peer, done
+			}
+			wait := func(done chan struct{}) {
+				t.Helper()
+				select {
+				case <-done:
+				case <-time.After(2 * time.Second):
+					t.Fatal("relay did not exit")
+				}
+			}
+			next := func() protocol.Frame {
+				t.Helper()
+				select {
+				case f := <-frames:
+					return f
+				case <-time.After(2 * time.Second):
+					t.Fatal("no work frame")
+				}
+				return protocol.Frame{}
+			}
+			bad, _, stopped := start(7)
+			_, peer, active := start(8)
+			if source == "peer" {
+				if _, err := mux.Dispatch(streamflow.CloseFrame(7, protocol.CloseReasonReadError), nil); err != nil {
+					t.Fatal(err)
+				}
+			} else {
+				_ = bad.Close()
+				f := next()
+				if f.Type != protocol.TypeStreamClose || f.StreamID != 7 || f.Flags != 0 {
+					t.Fatalf("unexpected abort: %#v", f)
+				}
+			}
+			wait(stopped)
+			if len(frames) != 0 {
+				t.Fatal("duplicate or echoed close")
+			}
+			if handle.ActiveStreams() != 1 {
+				t.Fatalf("slots=%d", handle.ActiveStreams())
+			}
+			if got, ok := session.AcquireTCPWorkConn(); !ok || got != handle {
+				t.Fatal("work connection unavailable")
+			}
+			session.ReleaseTCPWorkConn(handle)
+			if _, err := peer.Write([]byte("out")); err != nil {
+				t.Fatal(err)
+			}
+			if f := next(); f.Type != protocol.TypeStreamData || f.StreamID != 8 || string(f.Body) != "out" {
+				t.Fatalf("bad outbound data: %#v", f)
+			}
+			if _, err := mux.Dispatch(protocol.Frame{Type: protocol.TypeStreamData, StreamID: 8, Body: []byte("in")}, nil); err != nil {
+				t.Fatal(err)
+			}
+			data := make([]byte, 2)
+			if _, err := io.ReadFull(peer, data); err != nil || string(data) != "in" {
+				t.Fatalf("bad inbound data: %q %v", data, err)
+			}
+			mux.Close(io.ErrUnexpectedEOF)
+			wait(active)
+			if handle.ActiveStreams() != 0 || len(session.Runtime.Streams) != 0 {
+				t.Fatal("connection failure left live streams")
+			}
+			if idle, busy := session.tcpWork.Counts(); idle+busy != 0 {
+				t.Fatal("failed work connection stayed in pool")
+			}
+		})
+	}
+}
+
+func TestMuxDeliversOpenResultToMatchingStream(t *testing.T) {
+	mux := newWorkConnMux(nil, func(protocol.Frame) error { return nil })
+	defer mux.Close(nil)
+	for _, opened := range []protocol.StreamOpened{
+		{Status: protocol.StatusOK},
+		{Status: protocol.StatusError, ErrorCode: protocol.ErrorCodeStreamLocalDialFailed, Message: "dial failed"},
+	} {
+		stream, err := mux.register(12, 77)
+		if err != nil {
+			t.Fatal(err)
+		}
+		body, err := protocol.MarshalStreamOpened(opened)
+		if err != nil {
+			t.Fatal(err)
+		}
+		frame := protocol.Frame{Type: protocol.TypeStreamOpened, StreamID: 12, RequestID: 78, Body: body}
+		if _, err := mux.Dispatch(frame, nil); err == nil {
+			t.Fatal("accepted mismatched request id")
+		}
+		if len(stream.State) != 0 {
+			t.Fatal("wrong request woke opener")
+		}
+		frame.RequestID = 77
+		if _, err := mux.Dispatch(frame, nil); err != nil {
+			t.Fatal(err)
+		}
+		select {
+		case got := <-stream.State:
+			if opened.Status == protocol.StatusOK && got != nil || opened.Status == protocol.StatusError && (got == nil || got.Error() != opened.Message) {
+				t.Fatalf("unexpected open result for %#v: %v", opened, got)
+			}
+		default:
+			t.Fatal("opener was not notified")
+		}
+		mux.Unregister(stream)
+	}
+}
+
+func TestMuxOpenTimeoutIgnoresLateReply(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		recorder := &frameRecorder{}
+		mux := newWorkConnMux(nil, recorder.write)
+		handle, err := newTCPWorkConnHandle(&fakeRelayConn{}, mux)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer mux.Close(nil)
+		if _, err := mux.register(8, 2); err != nil {
+			t.Fatal(err)
+		}
+		_, err = (&Server{}).openMuxStream(handle, controltcp.StreamOpenOperation{StreamID: 7, OpenFrame: protocol.Frame{Type: protocol.TypeStreamOpen, StreamID: 7, RequestID: 1}})
+		if err == nil {
+			t.Fatal("missing open timeout")
+		}
+		frames := recorder.frames()
+		if len(frames) != 2 || frames[1].Type != protocol.TypeStreamClose || frames[1].Flags != 0 {
+			t.Fatalf("unexpected frames: %#v", frames)
+		}
+		body, err := protocol.MarshalStreamOpened(protocol.StreamOpened{Status: protocol.StatusOK})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err := mux.Dispatch(protocol.Frame{Type: protocol.TypeStreamOpened, StreamID: 7, RequestID: 1, Body: body}, nil); err != nil {
+			t.Fatal(err)
+		}
+		if mux.Lookup(8) == nil {
+			t.Fatal("late reply removed the other stream")
+		}
+	})
+}
+
+func TestMuxMalformedCloseRetiresConnectionAndWakesOpeners(t *testing.T) {
+	for _, flags := range []uint16{0, protocol.StreamCloseFlagHalf} {
+		mux := newWorkConnMux(nil, func(protocol.Frame) error { return nil })
+		stream, err := mux.register(7, 1)
+		if err != nil {
+			t.Fatal(err)
+		}
+		other, err := mux.register(8, 2)
+		if err != nil {
+			t.Fatal(err)
+		}
+		wire, err := (protocol.Frame{Type: protocol.TypeStreamClose, StreamID: 7, Flags: flags, Body: []byte{1}}).MarshalBinary()
+		if err != nil {
+			t.Fatal(err)
+		}
+		released := 0
+		mux.Run(func() ([]byte, func(), error) {
+			if released != 0 {
+				t.Fatal("malformed close was accepted")
+			}
+			return wire, func() { released++ }, nil
+		})
+		if released != 1 {
+			t.Fatalf("release count %d", released)
+		}
+		for _, s := range []*muxStream{stream, other} {
+			select {
+			case err := <-s.State:
+				if err == nil {
+					t.Fatal("reported success after protocol error")
+				}
+			default:
+				t.Fatal("stream.open still waiting after protocol error")
+			}
+		}
+	}
+}
+
+func TestPoolOldHandleCannotRemoveReplacement(t *testing.T) {
+	pool := newTCPWorkConnPool()
+	register := func() *tcpWorkConnHandle {
+		h, err := newTCPWorkConnHandle(&fakeRelayConn{}, newWorkConnMux(nil, nil))
+		if err != nil {
+			t.Fatal(err)
+		}
+		h.id = "same"
+		if err := pool.Register(h); err != nil {
+			t.Fatal(err)
+		}
+		return h
+	}
+	old := register()
+	old.Mux().Close(io.EOF)
+	replacement := register()
+	defer pool.CloseAll()
+	if pool.Remove(old) {
+		t.Fatal("removed replacement with stale handle")
+	}
+	if h, ok := pool.Acquire(); !ok || h != replacement {
+		t.Fatal("lost replacement connection")
+	}
 }

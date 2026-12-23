@@ -128,7 +128,6 @@ func (s *ConcreteSessionState) ClosePublicStream(streamID uint32) bool {
 		return false
 	}
 
-	stream.SignalReady(net.ErrClosed)
 	stream.Close()
 	return true
 }
@@ -231,7 +230,7 @@ func (s *ConcreteSessionState) TakeIdlePublicUDPSessions(now time.Time) []*UDPSe
 			continue
 		}
 		lastActive := time.UnixMilli(lastActiveUnixMs).UTC()
-		if now.Before(lastActive) || now.Sub(lastActive) < udpSession.IdleTimeout {
+		if now.Before(lastActive) || now.Sub(lastActive) < udpSession.IdleTimeout || !udpSession.TryMarkEvicted() {
 			continue
 		}
 		delete(s.Runtime.UDP.Sessions, sessionID)

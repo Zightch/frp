@@ -244,15 +244,18 @@ challenge token 是自包含的不透明字节串，布局固定为：
 - 成功建链后，两个方向用 `stream.data` / `stream.close` 转发。
 - 接收缓冲跨过水位时，接收方发 `stream.pause` / `stream.resume`，发送方停读该流的源连接，拥塞控制交还 TCP。
 - 限速只在 `frps` 数据面执行，按 `streamId` 归属。
-- 两个方向都半关闭后，释放这条流占用的并发槽位，连接继续服务其他流。
-- 读写失败、reload、重连或 shutdown 时，关闭该 work conn，其上的所有流一起失败。
+- 两个方向都正常半关闭后，释放这条流占用的并发槽位。
+- 单流打开超时、中止、暂停超时或本地读写失败时，只关闭并释放当前流。共享 work 连接继续服务其他流。
+- work 连接读写失败、连接级协议错误、reload、重连或 shutdown 时，摘除受影响的 work 连接并关闭其上的所有流。
 
 ## UDP 数据面
 
 - 第一次看到某个公网会话时，`frps` 发送 `udp.open`；首包和后续包都通过 `udp.data` 转发。
 - `sessionId` 由 `frps` 分配；会话按 `tunnelId + remotePort + public client addr` 识别。
 - `frps` 按 `udp_idle_ms` 判断空闲、按 `udp_idle_sweep_ms` 周期 sweep，超时后删除会话并发送 `udp.close`。
-- 限速只在 `frps` 数据面执行，保持整包等待、不拆 datagram。
+- 每个 frps 进程用两级 LRU 分别跟踪全局及各隧道的活动顺序。范围隧道的所有端口共用一个会话上限。满载时先在达到上限的隧道中淘汰，再按需在全局淘汰。跳过传输中的会话，无法腾出位置时丢弃新来源的数据报。
+- 回收时解除限速绑定，释放准入锁后经原控制连接通知 frpc 关闭本地会话。会话上限只在 frps 执行，不写入 `config.push`。
+- 限速只在 `frps` 数据面执行，保持整包等待、不拆 datagram。数据体容量保持 64 KiB。
 - 会话生命周期语义见 [协议文档 §10](../../protocol.md#10-udp-会话协议)。
 
 ## 连接计量

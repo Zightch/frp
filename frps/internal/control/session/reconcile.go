@@ -1,8 +1,6 @@
 package session
 
-func Reconcile(state SessionState) (SessionState, []Action) {
-	next := cloneState(state)
-
+func reconcile(next SessionState) (SessionState, []Action) {
 	if next.Phase == SessionPhaseClosed || !next.Conn.Attached {
 		return next, nil
 	}
@@ -26,26 +24,23 @@ func Reconcile(state SessionState) (SessionState, []Action) {
 		requestID := nextRequestID(&next)
 		next.Pending = &PendingConfigPush{
 			RequestID: requestID,
-			Snapshot:  desired,
+			Snapshot:  desired.clone(),
 		}
 		next.Phase = SessionPhaseSyncingConfig
 		actions = append(actions, ActionPushConfig{
 			RequestID: requestID,
-			Snapshot:  desired,
+			Snapshot:  desired.clone(),
 		})
 		return next, actions
 	}
 
 	if !desiredHasEnabledTunnels(next.Applied.Snapshot) {
-		if len(next.Bindings) == 0 {
-			next.RuntimePhase = RuntimePhaseEmpty
-			next.BlockReason = BlockReasonNone
-			next.Phase = SessionPhaseOnline
-			return next, nil
-		}
 		next.RuntimePhase = RuntimePhaseEmpty
 		next.BlockReason = BlockReasonNone
 		next.Phase = SessionPhaseOnline
+		if len(next.Bindings) == 0 {
+			return next, nil
+		}
 		return next, []Action{
 			ActionStopBindings{Keys: bindingKeys(next.Bindings), Epoch: next.Epoch},
 			ActionDrainStreams{Reason: "empty runtime"},

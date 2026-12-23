@@ -55,34 +55,41 @@ func DescribePreparedAssets(prepared []PreparedAsset) []DescribedAsset {
 }
 
 func DescribeAssetsBestEffort(assets []Asset) []DescribedAsset {
+	return describeAssets(assets, PrepareOptions{})
+}
+
+func describeAssets(assets []Asset, options PrepareOptions) []DescribedAsset {
 	if len(assets) == 0 {
 		return nil
 	}
 
-	issuerNames := make(map[int64]string, len(assets))
-	for _, item := range assets {
-		issuerNames[item.ID] = item.Name
-	}
-
-	now := time.Now().UTC()
-	prepared, systemCAPool := PrepareAssetsBestEffort(assets, PrepareOptions{
-		Now:                    now,
-		IgnoreTimeValidity:     true,
-		IgnoreSemanticValidity: true,
-	})
-	preparedByID := make(map[int64]PreparedAsset, len(prepared))
-	for _, item := range prepared {
-		preparedByID[item.Asset.ID] = item
-	}
-
+	index := prepareDescriptions(assets, options)
 	items := make([]DescribedAsset, 0, len(assets))
 	for _, item := range assets {
-		items = append(items, describeAssetBestEffort(item, issuerNames, preparedByID, systemCAPool, now))
+		items = append(items, index.describe(item))
 	}
 	sort.Slice(items, func(left, right int) bool {
 		return items[left].ID < items[right].ID
 	})
 	return items
+}
+
+// Validate the chain only for items being returned, using a single transaction snapshot.
+type descriptionIndex struct {
+	names    map[int64]string
+	prepared map[int64]PreparedAsset
+	pool     *x509.CertPool
+	now      time.Time
+}
+
+func prepareDescriptions(assets []Asset, options PrepareOptions) descriptionIndex {
+	options.Now = options.now()
+	names := make(map[int64]string, len(assets))
+	for _, asset := range assets {
+		names[asset.ID] = asset.Name
+	}
+	prepared, pool := PrepareAssetsBestEffort(assets, options)
+	return descriptionIndex{names: names, prepared: indexPrepared(prepared), pool: pool, now: options.Now}
 }
 
 func describePreparedAsset(item PreparedAsset, issuerNames map[int64]string) DescribedAsset {
@@ -113,7 +120,7 @@ func describePreparedAsset(item PreparedAsset, issuerNames map[int64]string) Des
 	return described
 }
 
-func describeAssetBestEffort(asset Asset, issuerNames map[int64]string, preparedByID map[int64]PreparedAsset, systemCAPool *x509.CertPool, now time.Time) DescribedAsset {
+func (d descriptionIndex) describe(asset Asset) DescribedAsset {
 	described := DescribedAsset{
 		Asset:        asset,
 		KeyPresent:   asset.HasKey(),
@@ -123,13 +130,13 @@ func describeAssetBestEffort(asset Asset, issuerNames map[int64]string, prepared
 		Status:       AssetStatusBroken,
 	}
 	if asset.HasIssuer() {
-		described.IssuerName = issuerNames[*asset.IssuerAssetID]
+		described.IssuerName = d.names[*asset.IssuerAssetID]
 	}
 
-	prepared, ok := preparedByID[asset.ID]
+	prepared, ok := d.prepared[asset.ID]
 	if !ok {
-		broken, err := parseAsset(asset, now, PrepareOptions{
-			Now:                    now,
+		broken, err := parseAsset(asset, d.now, PrepareOptions{
+			Now:                    d.now,
 			IgnoreTimeValidity:     true,
 			IgnoreSemanticValidity: true,
 		})
@@ -141,15 +148,15 @@ func describeAssetBestEffort(asset Asset, issuerNames map[int64]string, prepared
 		}
 	}
 
-	described = describePreparedAsset(prepared, issuerNames)
+	described = describePreparedAsset(prepared, d.names)
 	described.Status = AssetStatusNormal
 
-	if err := validateCertificateTimes(prepared.Certificates, now); err != nil {
+	if err := validateCertificateTimes(prepared.Certificates, d.now); err != nil {
 		described.Status = AssetStatusWarning
 		described.StatusReason = err.Error()
 		return described
 	}
-	if err := validateAssetChain(prepared, preparedByID, systemCAPool, now, false); err != nil {
+	if err := validateAssetChain(prepared, d.prepared, d.pool, d.now, false); err != nil {
 		described.Status = AssetStatusWarning
 		described.StatusReason = err.Error()
 		return described
@@ -178,4 +185,18 @@ func FindPreparedAssetByID(prepared []PreparedAsset, id int64) (PreparedAsset, b
 		}
 	}
 	return PreparedAsset{}, false
+}
+
+// DescribeAssetsBestEffort 按 ID 排序，子节点沿用这个顺序。
+func indexDescriptions(assets []Asset, options PrepareOptions) (map[int64]DescribedAsset, map[int64][]int64) {
+	byID := make(map[int64]DescribedAsset, len(assets))
+	children := make(map[int64][]int64)
+	for _, item := range describeAssets(assets, options) {
+		byID[item.ID] = item
+		if item.HasIssuer() {
+			parent := *item.IssuerAssetID
+			children[parent] = append(children[parent], item.ID)
+		}
+	}
+	return byID, children
 }

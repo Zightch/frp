@@ -63,14 +63,20 @@ func updateCaptureFileName(ctx context.Context, store *storage.SQL, id int64, fi
 }
 
 func updateCaptureResult(ctx context.Context, store *storage.SQL, record CaptureRecord) error {
+	// The sink is already detached. Bound the final database write independently
+	// of the HTTP client so cancellation cannot leave an active record behind.
+	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
+	defer cancel()
+
 	if _, err := store.ExecContext(
 		ctx,
 		`
 UPDATE capture_records
-SET status = ?, packet_count = ?, byte_count = ?, error = ?, stopped_at = ?
+SET status = ?, file_name = ?, packet_count = ?, byte_count = ?, error = ?, stopped_at = ?
 WHERE id = ?
 `,
 		record.Status,
+		record.FileName,
 		record.PacketCount,
 		record.ByteCount,
 		record.Error,

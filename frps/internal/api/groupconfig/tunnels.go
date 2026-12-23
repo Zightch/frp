@@ -8,6 +8,7 @@ import (
 	"strings"
 
 	"github.com/zightch/frp/frps/internal/api/httpx"
+	"github.com/zightch/frp/frps/internal/settings/udplimits"
 	"github.com/zightch/frp/frps/internal/storage"
 	"github.com/zightch/frp/frps/pkg/protocol"
 )
@@ -69,7 +70,7 @@ INSERT INTO tunnels (
 		}
 
 		createdID = result.LastInsertID
-		return nil
+		return udplimits.SaveTunnel(ctx, tx, createdID, normalized.Protocol == "udp", payload.MaxUDPSessions)
 	})
 	if err != nil {
 		return TunnelView{}, err
@@ -151,7 +152,7 @@ WHERE id = ?
 		if result.RowsAffected == 0 {
 			return &httpx.Error{Status: 404, Message: "tunnel not found"}
 		}
-		return nil
+		return udplimits.SaveTunnel(ctx, tx, id, normalized.Protocol == "udp", payload.MaxUDPSessions)
 	})
 	if err != nil {
 		return TunnelView{}, err
@@ -188,6 +189,9 @@ func (s *Service) DeleteTunnel(ctx context.Context, id int64) error {
 			return fmt.Errorf("delete tunnel rate policy bindings: %w", err)
 		}
 
+		if err := udplimits.SaveTunnel(ctx, tx, id, false, nil); err != nil {
+			return err
+		}
 		result, err := tx.ExecContext(ctx, "DELETE FROM tunnels WHERE id = ?", id)
 		if err != nil {
 			return fmt.Errorf("delete tunnel: %w", err)
@@ -231,6 +235,7 @@ SELECT
 	COALESCE(g.enabled, 0) AS group_enabled,
 	t.name,
 	t.protocol,
+	ul.max_sessions,
 	t.remote_type,
 	t.remote_start,
 	t.remote_end,
@@ -241,6 +246,7 @@ SELECT
 	t.created_at,
 	t.updated_at
 FROM tunnels AS t
+LEFT JOIN udp_session_limits AS ul ON ul.id = t.id
 LEFT JOIN proxy_groups AS g ON g.id = t.group_id
 ORDER BY t.id
 `,
@@ -286,6 +292,14 @@ func normalizeTunnel(payload TunnelRequest) (normalizedTunnel, error) {
 	case "tcp", "udp":
 	default:
 		return normalizedTunnel{}, &httpx.Error{Status: 400, Message: "protocol must be tcp or udp"}
+	}
+	if payload.MaxUDPSessions != nil {
+		if item.Protocol != "udp" {
+			return normalizedTunnel{}, &httpx.Error{Status: 400, Message: "max_udp_sessions only applies to UDP tunnels"}
+		}
+		if *payload.MaxUDPSessions == 0 {
+			return normalizedTunnel{}, &httpx.Error{Status: 400, Message: udplimits.ErrInvalid.Error()}
+		}
 	}
 	switch item.RemoteType {
 	case "single", "range":

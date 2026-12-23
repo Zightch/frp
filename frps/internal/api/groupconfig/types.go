@@ -66,22 +66,23 @@ type ProxyGroupView struct {
 }
 
 type TunnelView struct {
-	ID           int64  `json:"id"`
-	GroupID      int64  `json:"group_id"`
-	GroupName    string `json:"group_name"`
-	Name         string `json:"name"`
-	Protocol     string `json:"protocol"`
-	RemoteType   string `json:"remote_type"`
-	RemoteStart  int64  `json:"remote_start"`
-	RemoteEnd    int64  `json:"remote_end"`
-	LocalHost    string `json:"local_host"`
-	LocalStart   int64  `json:"local_start"`
-	LocalEnd     int64  `json:"local_end"`
-	Enabled      bool   `json:"enabled"`
-	Status       string `json:"status"`
-	StatusReason string `json:"status_reason,omitempty"`
-	CreatedAt    string `json:"created_at"`
-	UpdatedAt    string `json:"updated_at"`
+	MaxUDPSessions uint32 `json:"max_udp_sessions,omitempty"`
+	ID             int64  `json:"id"`
+	GroupID        int64  `json:"group_id"`
+	GroupName      string `json:"group_name"`
+	Name           string `json:"name"`
+	Protocol       string `json:"protocol"`
+	RemoteType     string `json:"remote_type"`
+	RemoteStart    int64  `json:"remote_start"`
+	RemoteEnd      int64  `json:"remote_end"`
+	LocalHost      string `json:"local_host"`
+	LocalStart     int64  `json:"local_start"`
+	LocalEnd       int64  `json:"local_end"`
+	Enabled        bool   `json:"enabled"`
+	Status         string `json:"status"`
+	StatusReason   string `json:"status_reason,omitempty"`
+	CreatedAt      string `json:"created_at"`
+	UpdatedAt      string `json:"updated_at"`
 
 	GroupEffectiveIP string `json:"-"`
 	GroupEnabled     bool   `json:"-"`
@@ -100,16 +101,17 @@ type ProxyGroupPatchRequest struct {
 }
 
 type TunnelRequest struct {
-	GroupID     int64  `json:"group_id"`
-	Name        string `json:"name"`
-	Protocol    string `json:"protocol"`
-	RemoteType  string `json:"remote_type"`
-	RemoteStart int64  `json:"remote_start"`
-	RemoteEnd   int64  `json:"remote_end"`
-	LocalHost   string `json:"local_host"`
-	LocalStart  int64  `json:"local_start"`
-	LocalEnd    int64  `json:"local_end"`
-	Enabled     *bool  `json:"enabled"`
+	MaxUDPSessions *uint32 `json:"max_udp_sessions"`
+	GroupID        int64   `json:"group_id"`
+	Name           string  `json:"name"`
+	Protocol       string  `json:"protocol"`
+	RemoteType     string  `json:"remote_type"`
+	RemoteStart    int64   `json:"remote_start"`
+	RemoteEnd      int64   `json:"remote_end"`
+	LocalHost      string  `json:"local_host"`
+	LocalStart     int64   `json:"local_start"`
+	LocalEnd       int64   `json:"local_end"`
+	Enabled        *bool   `json:"enabled"`
 }
 
 type LocalIPView struct {

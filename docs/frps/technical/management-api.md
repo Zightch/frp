@@ -56,7 +56,9 @@
 - `PATCH /api/v1/tunnels/{id}`
 - `DELETE /api/v1/tunnels/{id}`
 
-隧道接口只处理端口映射和本地目标。请求字段：`group_id`、`name`、`protocol`、`remote_type`、`remote_start`、`remote_end`、`local_host`、`local_start`、`local_end`、`enabled`。
+隧道接口的通用请求字段为 `group_id`、`name`、`protocol`、`remote_type`、`remote_start`、`remote_end`、`local_host`、`local_start`、`local_end`、`enabled`。
+
+UDP 隧道额外支持 `max_udp_sessions`，取值为 1 到 4294967295 的整数。创建时省略使用 4096，更新时省略保留原值。UDP 隧道的 `TunnelView` 返回配置值。TCP 隧道不接受该字段。修改单隧道上限会触发分组配置刷新。
 
 当前返回：
 
@@ -189,6 +191,15 @@
 - 移除不存在的绑定返回 `404 certificate_usage_not_found`
 - 全部绑定都不可加载时，`frpc_tls` 控制端口退回明文，`webui_https` 退回 HTTP
 - 服务端按 `cert_validate_interval_ms` 周期重算两个使用点，集合变化才热替换，集合不变不触发 reload
+
+## UDP 会话设置接口
+
+在 WebUI 的「系统设置 → UDP 会话」修改全局上限。这两个接口均要求管理会话。
+
+- `GET /api/v1/settings/udp-sessions` 返回 `max_udp_sessions`、`default_global` 和 `default_tunnel`。
+- `PUT /api/v1/settings/udp-sessions` 接受 `{"max_udp_sessions":16384}`，范围与单隧道上限相同，成功后返回更新后的设置。
+
+全局和隧道上限同时生效。降低全局上限后，新会话准入和周期性空闲清理会按最近活动顺序回收超额会话。上限应按可用内存和套接字资源配置。
 
 ## 超时设置接口
 

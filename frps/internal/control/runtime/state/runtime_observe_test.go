@@ -179,7 +179,6 @@ func TestPublicStreamAndRuntimeIO(t *testing.T) {
 		ConfigVersion: 7,
 		Conn:          &recordingConn{},
 		Tunnel:        protocol.TunnelEntry{TunnelID: 10},
-		Ready:         make(chan error, 1),
 	}
 
 	if session.AddPublicStream(1, stream, 7) {
@@ -235,14 +234,6 @@ func TestPublicStreamAndRuntimeIO(t *testing.T) {
 	}
 	if !session.ClosePublicStream(1) {
 		t.Fatal("关闭存在的流应返回 true")
-	}
-	select {
-	case err := <-stream.Ready:
-		if err != net.ErrClosed {
-			t.Fatalf("关闭公共流应投递 net.ErrClosed，got %v", err)
-		}
-	default:
-		t.Fatal("关闭公共流后 Ready 应收到错误")
 	}
 	if session.PublicStream(1) != nil {
 		t.Fatal("关闭后流应从映射中移除")
@@ -392,7 +383,7 @@ func TestFreezeDrainsRuntimeAndFlags(t *testing.T) {
 		t.Fatal("期望监听器附着成功")
 	}
 
-	stream := &Stream{ConfigVersion: 7, Tunnel: protocol.TunnelEntry{TunnelID: 10}, Ready: make(chan error, 1)}
+	stream := &Stream{ConfigVersion: 7, Tunnel: protocol.TunnelEntry{TunnelID: 10}}
 	if !session.AddPublicStream(1, stream, 7) {
 		t.Fatal("期望公共流添加成功")
 	}

@@ -32,7 +32,6 @@ func TestConcreteSessionStateTracksRuntimeAndFreezeDrainsState(t *testing.T) {
 		RemotePort:    2000,
 		ClientAddr:    protocol.SockAddr{IP: net.ParseIP("198.51.100.10"), Port: 3000},
 		OpenedAtMs:    100,
-		Ready:         make(chan error, 1),
 	}
 	stream.Touch(time.UnixMilli(150))
 	if !session.AddPublicStream(1, stream, 7) {

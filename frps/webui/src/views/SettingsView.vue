@@ -11,6 +11,7 @@ const router = useRouter()
 
 const tabs = [
   { name: 'SettingsEntryCertificates', label: '入口证书' },
+  { name: 'SettingsUdpSessions', label: 'UDP 会话' },
   { name: 'SettingsTimeouts', label: '超时设置' }
 ]
 

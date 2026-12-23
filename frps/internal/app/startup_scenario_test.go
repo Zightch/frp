@@ -9,14 +9,12 @@ import (
 	"crypto/x509"
 	"crypto/x509/pkix"
 	"encoding/hex"
-	"encoding/json"
 	"encoding/pem"
 	"fmt"
 	"io"
 	"log/slog"
 	"math/big"
 	"net"
-	"net/http"
 	"path/filepath"
 	"strconv"
 	"testing"
@@ -24,15 +22,10 @@ import (
 
 	"github.com/zightch/frp/frps/internal/certassets"
 	"github.com/zightch/frp/frps/internal/config"
-	controlrepo "github.com/zightch/frp/frps/internal/control/repo"
-	"github.com/zightch/frp/frps/internal/control/wiring"
 	"github.com/zightch/frp/frps/internal/dbschema"
-	"github.com/zightch/frp/frps/internal/settings/timeouts"
 	"github.com/zightch/frp/frps/internal/storage"
-	"github.com/zightch/frp/frps/internal/system"
 	"github.com/zightch/frp/frps/internal/testhooks"
 	scenariotest "github.com/zightch/frp/frps/internal/testsupport"
-	"github.com/zightch/frp/frps/pkg/protocol"
 	sharedtestsupport "github.com/zightch/frp/frps/pkg/testsupport"
 )
 
@@ -51,14 +44,11 @@ func TestAppStartupScenarioPublishesControlBeforeManagementVisibility(t *testing
 	controller := testhooks.NewController()
 	controller.AddBarrier("startup.control_listener.before_open", 1)
 	controller.AddBarrier("startup.management_api.before_open", 1)
-	restoreHooks := testhooks.Install(controller)
-	defer restoreHooks()
+	t.Cleanup(testhooks.Install(controller))
 
-	application, controlAddr, managementAddr, cancel, done := startStartupScenarioApp(t)
-	defer func() {
-		cancel()
-		waitForAppRunExit(t, done)
-	}()
+	application := startStartupScenarioApp(t, nil)
+	controlAddr := application.config.ControlListenAddr
+	managementAddr := application.config.ManagementListenAddr
 
 	ctx, timeoutCancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer timeoutCancel()
@@ -86,7 +76,7 @@ func TestAppStartupScenarioPublishesControlBeforeManagementVisibility(t *testing
 					}
 					return nil
 				},
-				Observe: "post-scan-pre-open",
+				Observe: "before-open",
 				Assert: []scenariotest.InvariantFunc{
 					expectAppState(sharedtestsupport.AppObservedState{
 						ControlListenerOpen:  false,
@@ -158,43 +148,24 @@ func TestAppStartupScenarioPublishesControlBeforeManagementVisibility(t *testing
 }
 
 func TestAppStartupIgnoresUnreferencedExpiredCertificateAssets(t *testing.T) {
-	workdir := t.TempDir()
-	t.Chdir(workdir)
-
-	logger := slog.New(slog.NewTextHandler(io.Discard, nil))
-	controlPort := freeTCPPort(t)
-	managementPort := freeTCPPortExcept(t, controlPort)
-	dbPath := filepath.Join(workdir, "frps.sqlite")
-
-	seedStartupScenarioDatabase(t, dbPath, freeTCPPortExcept(t, controlPort, managementPort))
-	insertExpiredCertificateAsset(t, dbPath, "staticplant.top", false)
-
-	application := New(config.Config{
-		ControlListenAddr:    net.JoinHostPort("127.0.0.1", strconv.Itoa(controlPort)),
-		ManagementListenAddr: net.JoinHostPort("127.0.0.1", strconv.Itoa(managementPort)),
-		Database: config.DatabaseConfig{
-			Type: "sqlite",
-			Path: dbPath,
-		},
-		WebUI: config.WebUIConfig{
-			DistDir: filepath.Join(workdir, "missing-webui"),
-		},
-	}, logger, "test-server")
-
-	ctx, cancel := context.WithCancel(context.Background())
-	done := make(chan error, 1)
-	go func() {
-		done <- application.Run(ctx)
-	}()
-
-	waitForListeningPort(t, net.JoinHostPort("127.0.0.1", strconv.Itoa(controlPort)))
-	waitForListeningPort(t, net.JoinHostPort("127.0.0.1", strconv.Itoa(managementPort)))
-
-	cancel()
-	waitForAppRunExit(t, done)
+	application := startStartupScenarioApp(t, func(dbPath string) {
+		insertExpiredCertificateAsset(t, dbPath, "staticplant.top", false)
+	})
+	waitForListeningPort(t, application.config.ControlListenAddr)
+	waitForListeningPort(t, application.config.ManagementListenAddr)
 }
 
 func TestAppStartupAllowsExpiredCertificateAssetWhenEnabledForEntryUsage(t *testing.T) {
+	application := startStartupScenarioApp(t, func(dbPath string) {
+		expiredID := insertExpiredCertificateAsset(t, dbPath, "expired-entry.example.com", true)
+		bindGlobalEntryCertificateUsage(t, dbPath, "frpc_tls", expiredID)
+	})
+	waitForListeningPort(t, application.config.ControlListenAddr)
+	waitForListeningPort(t, application.config.ManagementListenAddr)
+}
+
+func startStartupScenarioApp(t *testing.T, prepare func(string)) *App {
+	t.Helper()
 	workdir := t.TempDir()
 	t.Chdir(workdir)
 
@@ -204,8 +175,9 @@ func TestAppStartupAllowsExpiredCertificateAssetWhenEnabledForEntryUsage(t *test
 	dbPath := filepath.Join(workdir, "frps.sqlite")
 
 	seedStartupScenarioDatabase(t, dbPath, freeTCPPortExcept(t, controlPort, managementPort))
-	expiredID := insertExpiredCertificateAsset(t, dbPath, "expired-entry.example.com", true)
-	bindGlobalEntryCertificateUsage(t, dbPath, "frpc_tls", expiredID)
+	if prepare != nil {
+		prepare(dbPath)
+	}
 
 	application := New(config.Config{
 		ControlListenAddr:    net.JoinHostPort("127.0.0.1", strconv.Itoa(controlPort)),
@@ -225,86 +197,11 @@ func TestAppStartupAllowsExpiredCertificateAssetWhenEnabledForEntryUsage(t *test
 		done <- application.Run(ctx)
 	}()
 
-	waitForListeningPort(t, net.JoinHostPort("127.0.0.1", strconv.Itoa(controlPort)))
-	waitForListeningPort(t, net.JoinHostPort("127.0.0.1", strconv.Itoa(managementPort)))
-
-	cancel()
-	waitForAppRunExit(t, done)
-}
-
-func startStartupScenarioApp(t *testing.T) (*App, string, string, context.CancelFunc, <-chan error) {
-	t.Helper()
-
-	logger := slog.New(slog.NewTextHandler(io.Discard, nil))
-
-	controlPort := freeTCPPort(t)
-	managementPort := freeTCPPortExcept(t, controlPort)
-	remotePort := freeTCPPortExcept(t, controlPort, managementPort)
-
-	host, err := protocol.ParseHost("127.0.0.1")
-	if err != nil {
-		t.Fatalf("parse host: %v", err)
-	}
-
-	tokenHash := sha256.Sum256([]byte("startup-scan-token"))
-	repo := &blockingControlRepository{
-		group: controlrepo.GroupRuntime{
-			ID:               1,
-			Name:             "group-a",
-			Enabled:          true,
-			EffectiveIP:      system.AnyIPv4,
-			ClientSecretHash: tokenHash,
-			Snapshot: controlrepo.ConfigSnapshot{
-				Version:       1,
-				GeneratedAtMs: 1,
-				Tunnels: []protocol.TunnelEntry{
-					{
-						TunnelID:    7,
-						Protocol:    protocol.ProtocolTCP,
-						TunnelFlags: protocol.TunnelFlagEnabled,
-						RemoteStart: uint16(remotePort),
-						RemoteEnd:   uint16(remotePort),
-						LocalHost:   host,
-						LocalStart:  22,
-						LocalEnd:    22,
-					},
-				},
-			},
-		},
-	}
-
-	originalNewControlServer := newControlServer
-	newControlServer = func(options wiring.Options, logger *slog.Logger, version string) *wiring.Server {
-		options.Repository = repo
-		options.Store = nil
-		values := options.Timeouts.Current()
-		values.RuntimeScanPoll = time.Hour
-		options.Timeouts = timeouts.NewProvider(values)
-		return wiring.NewServer(options, logger, version)
-	}
 	t.Cleanup(func() {
-		newControlServer = originalNewControlServer
+		cancel()
+		waitForAppRunExit(t, done)
 	})
-
-	application := New(config.Config{
-		ControlListenAddr:    net.JoinHostPort("127.0.0.1", strconv.Itoa(controlPort)),
-		ManagementListenAddr: net.JoinHostPort("127.0.0.1", strconv.Itoa(managementPort)),
-		Database: config.DatabaseConfig{
-			Type: "sqlite",
-			Path: filepath.Join(t.TempDir(), "frps.sqlite"),
-		},
-		WebUI: config.WebUIConfig{
-			DistDir: filepath.Join(t.TempDir(), "missing-webui"),
-		},
-	}, logger, "test-server")
-
-	ctx, cancel := context.WithCancel(context.Background())
-	done := make(chan error, 1)
-	go func() {
-		done <- application.Run(ctx)
-	}()
-
-	return application, net.JoinHostPort("127.0.0.1", strconv.Itoa(controlPort)), net.JoinHostPort("127.0.0.1", strconv.Itoa(managementPort)), cancel, done
+	return application
 }
 
 func expectAppState(expected sharedtestsupport.AppObservedState) scenariotest.InvariantFunc {
@@ -358,16 +255,6 @@ func expectTCPOpen(addr string) error {
 			return fmt.Errorf("expected %s to be open: %w", addr, err)
 		}
 		time.Sleep(10 * time.Millisecond)
-	}
-}
-
-func waitForHookHit(t *testing.T, controller *testhooks.Controller, point string, hitIndex int) {
-	t.Helper()
-
-	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
-	defer cancel()
-	if _, err := controller.WaitUntilHit(ctx, point, hitIndex); err != nil {
-		t.Fatalf("wait for hook %s[%d]: %v", point, hitIndex, err)
 	}
 }
 
@@ -524,67 +411,6 @@ func bindGlobalEntryCertificateUsage(t *testing.T, dbPath string, usageType stri
 		nowText,
 	); err != nil {
 		t.Fatalf("insert startup scenario certificate usage: %v", err)
-	}
-}
-
-func issueStartupManagementToken(t *testing.T, application *App, secret string) string {
-	t.Helper()
-
-	if application == nil || application.auth == nil {
-		t.Fatal("management auth is not initialized")
-	}
-
-	secretHash := sha256.Sum256([]byte(secret))
-	if err := application.auth.Initialize(hex.EncodeToString(secretHash[:])); err != nil {
-		t.Fatalf("initialize management auth: %v", err)
-	}
-	challenge, err := application.auth.IssueChallenge()
-	if err != nil {
-		t.Fatalf("issue management auth challenge: %v", err)
-	}
-	proof := sha256.Sum256([]byte(hex.EncodeToString(secretHash[:]) + challenge.Salt))
-	_, token, err := application.auth.Login(challenge.ID, hex.EncodeToString(proof[:]))
-	if err != nil {
-		t.Fatalf("login management auth: %v", err)
-	}
-	return token
-}
-
-func waitForAuthorizedJSON(t *testing.T, url string, token string) map[string]any {
-	t.Helper()
-
-	deadline := time.Now().Add(2 * time.Second)
-	client := &http.Client{Timeout: 200 * time.Millisecond}
-	for {
-		request, err := http.NewRequest(http.MethodGet, url, nil)
-		if err != nil {
-			t.Fatalf("new request %s: %v", url, err)
-		}
-		request.Header.Set("Authorization", "Bearer "+token)
-
-		response, err := client.Do(request)
-		if err == nil {
-			rawBody, readErr := io.ReadAll(response.Body)
-			_ = response.Body.Close()
-			if readErr != nil {
-				t.Fatalf("read response body for %s: %v", url, readErr)
-			}
-			if response.StatusCode == http.StatusOK {
-				payload := make(map[string]any)
-				if err := json.Unmarshal(rawBody, &payload); err != nil {
-					t.Fatalf("decode response body for %s: %v body=%s", url, err, string(rawBody))
-				}
-				return payload
-			}
-		}
-
-		if time.Now().After(deadline) {
-			if err != nil {
-				t.Fatalf("request %s: %v", url, err)
-			}
-			t.Fatalf("timed out waiting for %s to return 200", url)
-		}
-		time.Sleep(10 * time.Millisecond)
 	}
 }
 

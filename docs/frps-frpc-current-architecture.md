@@ -115,7 +115,7 @@ flowchart TB
 - `pkg/tap`：连接旁路 sink 和 pcap 序列化；链路类型 `101`，IPv4 / IPv6 与 TCP / UDP 头由连接两端地址合成。
 - `internal/storage`：包装已打开的 `*sql.DB` / `*sql.Tx`，提供统一查询、执行、事务接口。
 - `pkg/protocol`：定义业务帧、消息类型、错误码、隧道结构和编解码，并承接跨端共享纯规则 `ComputeAuthProof`（HMAC-SHA512）。
-- `pkg/streamflow`：提供单流单方向的接收缓冲和暂停控制，供两端 work connection mux 共用。
+- `pkg/streamflow` 中的 `Mux` 统一管理两端 TCP 工作连接的读循环、串行写入、控制帧队列、流注册与清理。`Stream` 管理每条流的接收缓冲、暂停和恢复。
 - `pkg/transport`：只负责帧定界，定义 4 字节长度前缀的读长度、读帧体、写帧、超时和最大帧限制；不认识业务头。
 - `pkg/framebuf`：按业务 body 档位池化读取业务帧（`64 B` 到 `64 KiB` 九档，实际缓冲为档位加 `protocol.HeaderLen`），供两端 work connection mux 共用；传输层与业务格式的分界在这一层。
 - `pkg/ratepolicy`：令牌桶实现，供 `frps` 数据面执行限速。
@@ -168,7 +168,7 @@ flowchart TB
 - `sessionState`：保存配置快照、活跃本地 TCP / UDP 运行态、心跳间隔、已确认配置版本、恢复模式和写锁。
 - `targets.go`：统一 tunnel 查找、本地 target 解析和 range 端口换算。
 - `work_conn.go` / `work_pool.go` / `tcp_work_pool.go`：承接 `tcp work connection` 的建连、注册和池化。
-- `work_conn_mux.go` / `stream_registry.go`：`work_conn_mux.go` 承接连接级读分发、`stream.open` 建链、按 `streamId` 的每流缓冲与 `stream.pause` / `stream.resume` 停走，以及 `closeTCPWrite`；`stream_registry.go` 承接本地 TCP stream 注册、本地拨号和整段写入。
+- `work_conn_mux.go` 处理 `stream.open`、拨号取消、结果回报和本地双向中继。`stream_registry.go` 负责本地 TCP 流注册、拨号和整段写入。
 - `udp_bridge.go`：承接 UDP session 的本地桥接逻辑。
 - `runtime_info.go`：提供主机名、OS、架构等登录期运行时信息。
 
@@ -251,8 +251,8 @@ sequenceDiagram
 - listener 绑定失败直接记录实际 bind 错误，隧道状态只保留 `启用 / 禁用 / 异常`；异常原因会带上占用端口的进程名和 PID，同 PID 标注“本进程”。
 - 巡检 `runtime_scan_poll` 到达时对未监听隧道重新绑定；`TunnelRetryTracker` 以 `runtime_scan_poll` 为基准做指数退避，上限 1 分钟；配置版本变化立即重置退避。
 - `frps` 当前不会再把 TCP 业务字节写回 `control connection`；`control connection` 上只剩 `config.push/config.ack`、heartbeat、UDP 和少量错误帧。
-- `frps` 为每个在线 session 维护 `tcp work connection` 连接集合；公网 TCP accept 先选一条活跃流最少的连接，拿不到就直接关闭该公网连接，不保留悬挂 stream。单连接并发流不设上限。
-- 每条流在两个方向各有一个接收缓冲，高 / 低水位触发 `stream.pause` / `stream.resume`，暂停超时后按中止语义关闭该流；语义见 protocol.md §9.8。
+- `frps` 为每个在线 session 维护 `tcp work connection` 连接集合；接收公网 TCP 连接后选取活跃流最少的工作连接。等待超时仍未取得工作连接时，关闭公网连接并移除该流。单连接并发流不设上限。
+- 每条流在两个方向各有一个接收缓冲，高 / 低水位触发 `stream.pause` / `stream.resume`，暂停超时只中止当前流并保留共享 work 连接；语义见 protocol.md §9.8。
 - 单端口 TCP / UDP 隧道在 `frps` 数据面执行限速策略，`frpc` 不执行限速，`config.push` 不下发限速字段。
 - `frps` 在中继路径上按方向累加连接字节数：TCP 两个方向各一个计数器，UDP 按数据报 payload 长度累加；计数只用于管理面展示，不参与转发判定。
 - 诊断面按 1 秒读取一次运行时连接快照，用相邻两次计数差计算每条连接、每条隧道和每个分组的吞吐。

@@ -12,11 +12,7 @@ import (
 func newControlTestStore(t *testing.T) *storage.SQL {
 	t.Helper()
 
-	store, dbType := testdb.NewStore(t, t.Name(), "control.sqlite")
-	testdb.ResetTables(t, store, dbType, testdb.FRPSTableNames...)
-	t.Cleanup(func() {
-		testdb.ResetTables(t, store, dbType, testdb.FRPSTableNames...)
-	})
+	store, dbType := testdb.NewIsolatedStore(t, t.Name(), "control.sqlite")
 	if err := dbschema.Ensure(context.Background(), store, dbType); err != nil {
 		t.Fatalf("bootstrap control test schema: %v", err)
 	}

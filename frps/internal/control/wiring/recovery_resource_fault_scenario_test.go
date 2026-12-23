@@ -4,7 +4,6 @@ package wiring
 
 import (
 	"context"
-	"crypto/sha256"
 	"io"
 	"log/slog"
 	"strings"
@@ -16,7 +15,6 @@ import (
 	"github.com/zightch/frp/frps/internal/control/bind/bindtest"
 	controlrepo "github.com/zightch/frp/frps/internal/control/repo"
 	controllistener "github.com/zightch/frp/frps/internal/control/runtime/listener"
-	networkinfo "github.com/zightch/frp/frps/internal/system/network"
 	"github.com/zightch/frp/frps/internal/testhooks"
 	"github.com/zightch/frp/frps/pkg/protocol"
 	sharedtestsupport "github.com/zightch/frp/frps/pkg/testsupport"
@@ -31,29 +29,7 @@ func TestServerScenarioKeepsSessionAliveWhenTCPRecoveryBindFailsWithPermissionDe
 	listenerFactory.SetExternallyOccupied(listenKey, true)
 
 	repo := &mutableRepository{
-		group: controlrepo.GroupRuntime{
-			ID:               1,
-			Name:             "group-a",
-			Enabled:          true,
-			EffectiveIP:      "127.0.0.1",
-			ClientSecretHash: tokenHash,
-			Snapshot: controlrepo.ConfigSnapshot{
-				Version:       1,
-				GeneratedAtMs: 100,
-				Tunnels: []protocol.TunnelEntry{
-					{
-						TunnelID:    7,
-						Protocol:    protocol.ProtocolTCP,
-						TunnelFlags: protocol.TunnelFlagEnabled,
-						RemoteStart: listenKey.Port,
-						RemoteEnd:   listenKey.Port,
-						LocalHost:   host,
-						LocalStart:  2200,
-						LocalEnd:    2200,
-					},
-				},
-			},
-		},
+		group: scenarioGroup(tokenHash, scenarioTCPSnapshot(host, 1, listenKey.Port)),
 	}
 
 	server := NewServer(
@@ -153,12 +129,7 @@ func TestServerScenarioKeepsSessionAliveWhenTCPRecoveryBindFailsWithPermissionDe
 	}
 	assertSingleListenerHandles(t, recoveredState, listenKey)
 
-	_ = clientConn.Close()
-	select {
-	case <-done:
-	case <-time.After(2 * time.Second):
-		t.Fatal("server connection did not exit")
-	}
+	closeControlAndWait(t, clientConn, done)
 }
 
 func TestServerScenarioClosesPartiallyStartedTCPListenersAcrossRepeatedEMFILERecoveryChurn(t *testing.T) {
@@ -186,17 +157,10 @@ func TestServerScenarioClosesPartiallyStartedTCPListenersAcrossRepeatedEMFILERec
 	}
 
 	repo := &mutableRepository{
-		group: controlrepo.GroupRuntime{
-			ID:               1,
-			Name:             "group-a",
-			Enabled:          true,
-			EffectiveIP:      "127.0.0.1",
-			ClientSecretHash: tokenHash,
-			Snapshot: controlrepo.ConfigSnapshot{
-				Version:       1,
-				GeneratedAtMs: 100,
-			},
-		},
+		group: scenarioGroup(tokenHash, controlrepo.ConfigSnapshot{
+			Version:       1,
+			GeneratedAtMs: 100,
+		}),
 	}
 
 	server := NewServer(
@@ -245,11 +209,7 @@ func TestServerScenarioClosesPartiallyStartedTCPListenersAcrossRepeatedEMFILERec
 		},
 	}
 
-	refreshDone := make(chan struct{})
-	go func() {
-		defer close(refreshDone)
-		server.RefreshGroup(repo.group.ID)
-	}()
+	refreshDone := refreshGroupAsync(server, repo.group.ID)
 
 	fullFrame := readMessage(t, clientConn)
 	if fullFrame.Type != protocol.TypeConfigPush {
@@ -327,12 +287,7 @@ func TestServerScenarioClosesPartiallyStartedTCPListenersAcrossRepeatedEMFILERec
 		t.Fatalf("expected emfile runtime issue to clear after final recovery, got %#v", issues)
 	}
 
-	_ = clientConn.Close()
-	select {
-	case <-done:
-	case <-time.After(2 * time.Second):
-		t.Fatal("server connection did not exit")
-	}
+	closeControlAndWait(t, clientConn, done)
 }
 
 func TestServerScenarioKeepsSessionAliveWhenUDPRecoveryBindFailsWithPermissionDenied(t *testing.T) {
@@ -466,12 +421,7 @@ func TestServerScenarioKeepsSessionAliveWhenUDPRecoveryBindFailsWithPermissionDe
 		t.Fatalf("expected udp permission runtime issue to clear after recovery, got %#v", issues)
 	}
 
-	_ = clientConn.Close()
-	select {
-	case <-done:
-	case <-time.After(2 * time.Second):
-		t.Fatal("server connection did not exit")
-	}
+	closeControlAndWait(t, clientConn, done)
 }
 
 func TestServerScenarioKeepsSessionAliveWhenUDPResolveFailsRightAfterStartupAck(t *testing.T) {
@@ -612,12 +562,7 @@ func TestServerScenarioKeepsSessionAliveWhenUDPResolveFailsRightAfterStartupAck(
 	}
 	assertSingleListenerHandles(t, recoveredState, listenKey)
 
-	_ = clientConn.Close()
-	select {
-	case <-done:
-	case <-time.After(2 * time.Second):
-		t.Fatal("server connection did not exit")
-	}
+	closeControlAndWait(t, clientConn, done)
 }
 
 func TestServerScenarioServesHeartbeatWhileEmptyAndFullRecoveryConfigsArePending(t *testing.T) {
@@ -630,36 +575,10 @@ func TestServerScenarioServesHeartbeatWhileEmptyAndFullRecoveryConfigsArePending
 	listenerFactory := bindtest.NewScriptedListenerFactory()
 
 	repo := &mutableRepository{
-		group: controlrepo.GroupRuntime{
-			ID:               1,
-			Name:             "group-a",
-			Enabled:          true,
-			EffectiveIP:      "127.0.0.1",
-			ClientSecretHash: tokenHash,
-			Snapshot: controlrepo.ConfigSnapshot{
-				Version:       1,
-				GeneratedAtMs: 100,
-				Tunnels: []protocol.TunnelEntry{
-					{
-						TunnelID:    7,
-						Protocol:    protocol.ProtocolTCP,
-						TunnelFlags: protocol.TunnelFlagEnabled,
-						RemoteStart: port,
-						RemoteEnd:   port,
-						LocalHost:   host,
-						LocalStart:  2200,
-						LocalEnd:    2200,
-					},
-				},
-			},
-		},
+		group: scenarioGroup(tokenHash, scenarioTCPSnapshot(host, 1, port)),
 	}
 	network := &mutableSnapshotReader{
-		snapshot: networkinfo.Snapshot{
-			AvailableIPs: []networkinfo.IPAddress{
-				{Addr: "127.0.0.1", Family: networkinfo.FamilyIPv4},
-			},
-		},
+		snapshot: localIPv4Snapshot("127.0.0.1"),
 	}
 
 	server := NewServer(
@@ -699,28 +618,9 @@ func TestServerScenarioServesHeartbeatWhileEmptyAndFullRecoveryConfigsArePending
 	}
 
 	repo.group.EffectiveIP = "127.0.0.2"
-	repo.group.Snapshot = controlrepo.ConfigSnapshot{
-		Version:       2,
-		GeneratedAtMs: 200,
-		Tunnels: []protocol.TunnelEntry{
-			{
-				TunnelID:    7,
-				Protocol:    protocol.ProtocolTCP,
-				TunnelFlags: protocol.TunnelFlagEnabled,
-				RemoteStart: port,
-				RemoteEnd:   port,
-				LocalHost:   host,
-				LocalStart:  2200,
-				LocalEnd:    2200,
-			},
-		},
-	}
+	repo.group.Snapshot = scenarioTCPSnapshot(host, 2, port)
 
-	refreshDone := make(chan struct{})
-	go func() {
-		defer close(refreshDone)
-		server.RefreshGroup(repo.group.ID)
-	}()
+	refreshDone := refreshGroupAsync(server, repo.group.ID)
 
 	emptyFrame := readMessage(t, clientConn)
 	if emptyFrame.Type != protocol.TypeConfigPush {
@@ -873,31 +773,7 @@ func TestServerScenarioServesHeartbeatWhileEmptyAndFullRecoveryConfigsArePending
 		t.Fatalf("expected runtime issues to clear after pending-config heartbeat scenario, got %#v", issues)
 	}
 
-	_ = clientConn.Close()
-	select {
-	case <-done:
-	case <-time.After(2 * time.Second):
-		t.Fatal("server connection did not exit")
-	}
-}
-
-func fixedTestToken() ([16]byte, [32]byte) {
-	var tokenID [16]byte
-	copy(tokenID[:], []byte("token-id-1234567"))
-
-	var tokenSecret [32]byte
-	copy(tokenSecret[:], []byte("0123456789abcdef0123456789abcdef"))
-	return tokenID, sha256.Sum256(tokenSecret[:])
-}
-
-func mustParseTestHost(t *testing.T, value string) protocol.Host {
-	t.Helper()
-
-	host, err := protocol.ParseHost(value)
-	if err != nil {
-		t.Fatalf("parse host %q: %v", value, err)
-	}
-	return host
+	closeControlAndWait(t, clientConn, done)
 }
 
 func assertNoListenerHandles(t *testing.T, observed sharedtestsupport.ObservedState, keys ...controlbind.ListenKey) {

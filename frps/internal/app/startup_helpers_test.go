@@ -1,44 +1,10 @@
 package app
 
 import (
-	"context"
 	"net"
 	"testing"
 	"time"
-
-	controlrepo "github.com/zightch/frp/frps/internal/control/repo"
 )
-
-type blockingControlRepository struct {
-	group          controlrepo.GroupRuntime
-	loadAllStarted chan struct{}
-	allowLoadAll   chan struct{}
-}
-
-func (r *blockingControlRepository) LoadGroupRuntimeByClientID(_ context.Context, _ [16]byte) (controlrepo.GroupRuntime, error) {
-	return r.group, nil
-}
-
-func (r *blockingControlRepository) LoadGroupRuntimeByID(_ context.Context, _ int64) (controlrepo.GroupRuntime, error) {
-	return r.group, nil
-}
-
-func (r *blockingControlRepository) ListGroupRuntimes(ctx context.Context) ([]controlrepo.GroupRuntime, error) {
-	if r.loadAllStarted != nil {
-		select {
-		case r.loadAllStarted <- struct{}{}:
-		default:
-		}
-	}
-	if r.allowLoadAll != nil {
-		select {
-		case <-r.allowLoadAll:
-		case <-ctx.Done():
-			return nil, ctx.Err()
-		}
-	}
-	return []controlrepo.GroupRuntime{r.group}, nil
-}
 
 func freeTCPPort(t *testing.T) int {
 	t.Helper()

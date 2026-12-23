@@ -9,8 +9,10 @@
 package streamflow
 
 import (
+	"bytes"
 	"errors"
 	"sync"
+	"time"
 )
 
 // ErrClosed 表示缓冲或闸门已经关闭。
@@ -33,7 +35,10 @@ type Buffer struct {
 	high int
 	low  int
 
-	paused bool
+	paused       bool
+	pauseTimer   *time.Timer
+	pauseTimeout time.Duration
+	onTimeout    func()
 
 	onPause  func()
 	onResume func()
@@ -83,6 +88,18 @@ func (b *Buffer) AppendOwned(payload []byte, release func()) {
 	triggerPause := !b.paused && b.high > 0 && b.size >= b.high
 	if triggerPause {
 		b.paused = true
+		if b.onTimeout != nil {
+			var timer *time.Timer
+			timer = time.AfterFunc(b.pauseTimeout, func() {
+				b.mu.Lock()
+				current := b.pauseTimer == timer
+				b.mu.Unlock()
+				if current {
+					b.onTimeout()
+				}
+			})
+			b.pauseTimer = timer
+		}
 	}
 	b.cond.Signal()
 	b.mu.Unlock()
@@ -96,6 +113,7 @@ func (b *Buffer) AppendOwned(payload []byte, release func()) {
 func (b *Buffer) Read() ([]byte, error) {
 	data, release, err := b.ReadOwned()
 	if release != nil {
+		data = bytes.Clone(data)
 		release()
 	}
 	return data, err
@@ -128,9 +146,9 @@ func (b *Buffer) ReadOwned() ([]byte, func(), error) {
 	chunk := pending.data
 	release := pending.release
 
-	triggerResume := b.paused && b.size <= b.low
+	triggerResume := !b.closed && b.paused && b.size <= b.low
 	if triggerResume {
-		b.paused = false
+		b.stopPauseLocked()
 	}
 	b.mu.Unlock()
 
@@ -171,12 +189,39 @@ func (b *Buffer) CloseWithError(err error) {
 		return
 	}
 	b.closed = true
+	b.stopPauseLocked()
 	if err != nil {
 		b.err = err
 	}
 	// 已入队的数据仍会被消费完，由消费方负责归还缓冲。
 	b.cond.Broadcast()
 	b.mu.Unlock()
+}
+
+func (b *Buffer) stopPauseLocked() {
+	b.paused = false
+	if b.pauseTimer != nil {
+		b.pauseTimer.Stop()
+		b.pauseTimer = nil
+	}
+}
+
+// Abort 放弃未读数据。已经由 ReadOwned 取出的数据仍由读取者归还。
+func (b *Buffer) Abort(err error) {
+	b.mu.Lock()
+	b.closed = true
+	b.err = err
+	b.stopPauseLocked()
+	pending := b.entries
+	b.entries = nil
+	b.size = 0
+	b.cond.Broadcast()
+	b.mu.Unlock()
+	for _, item := range pending {
+		if item.release != nil {
+			item.release()
+		}
+	}
 }
 
 func (b *Buffer) call(fn func()) {

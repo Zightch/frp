@@ -78,14 +78,13 @@ func (s *Supervisor) AttachSession(parent context.Context, initial controlsessio
 		parent = context.Background()
 	}
 
-	var agent *controlsession.Agent
 	observer := func(state controlsession.SessionState) {
 		if runtimeObserver, ok := runtime.(runtimeStateObserver); ok {
 			runtimeObserver.SyncControlState(state)
 		}
 	}
 
-	agent = controlsession.NewAgentWithObserver(initial, s.executor, observer)
+	agent := controlsession.NewAgentWithObserver(initial, s.executor, observer)
 	ctx, cancel := context.WithCancel(parent)
 
 	s.mu.Lock()
@@ -137,6 +136,7 @@ func (s *Supervisor) AttachSession(parent context.Context, initial controlsessio
 	observer(initial)
 
 	go func() {
+		defer cancel()
 		agent.Run(ctx)
 		s.mu.Lock()
 		defer s.mu.Unlock()
@@ -399,21 +399,9 @@ func (s *Supervisor) Shutdown() {
 		return
 	}
 
-	s.mu.Lock()
-	cancels := make([]context.CancelFunc, 0, len(s.cancelByID))
-	agents := make([]*controlsession.Agent, 0, len(s.bySession))
+	s.mu.RLock()
+	defer s.mu.RUnlock()
 	for _, cancel := range s.cancelByID {
-		cancels = append(cancels, cancel)
-	}
-	for _, agent := range s.bySession {
-		agents = append(agents, agent)
-	}
-	s.mu.Unlock()
-
-	for _, agent := range agents {
-		agent.Stop()
-	}
-	for _, cancel := range cancels {
 		cancel()
 	}
 }

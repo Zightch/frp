@@ -355,7 +355,7 @@ func TestSameHost(t *testing.T) {
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
-			if got := SameHost(tc.left, tc.right); got != tc.want {
+			if got := tc.left.Equal(tc.right); got != tc.want {
 				t.Fatalf("结果 = %v, 期望 %v", got, tc.want)
 			}
 		})

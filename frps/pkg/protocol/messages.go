@@ -2,6 +2,7 @@ package protocol
 
 import (
 	"net"
+	"slices"
 	"strings"
 )
 
@@ -63,17 +64,18 @@ type TunnelRatePolicy struct {
 }
 
 type TunnelEntry struct {
-	TunnelName  string
-	TunnelID    uint32
-	Protocol    uint8
-	TunnelFlags uint8
-	RemoteStart uint16
-	RemoteEnd   uint16
-	LocalHost   Host
-	LocalStart  uint16
-	LocalEnd    uint16
-	Revision    uint64
-	RatePolicy  TunnelRatePolicy
+	TunnelName     string
+	TunnelID       uint32
+	Protocol       uint8
+	TunnelFlags    uint8
+	RemoteStart    uint16
+	RemoteEnd      uint16
+	LocalHost      Host
+	LocalStart     uint16
+	LocalEnd       uint16
+	Revision       uint64
+	RatePolicy     TunnelRatePolicy
+	MaxUDPSessions uint32 // frps only, omitted from config.push
 }
 
 type ConfigAck struct {
@@ -141,6 +143,23 @@ type Host struct {
 	Type uint8
 	IP   net.IP
 	Name string
+}
+
+func (h Host) Clone() Host {
+	h.IP = slices.Clone(h.IP)
+	return h
+}
+
+func (h Host) Equal(other Host) bool {
+	if h.Type != other.Type || h.Name != other.Name {
+		return false
+	}
+	switch h.Type {
+	case HostTypeIPv4, HostTypeIPv6:
+		return h.IP.Equal(other.IP)
+	default:
+		return true
+	}
 }
 
 func ParseHost(value string) (Host, error) {

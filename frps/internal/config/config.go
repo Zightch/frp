@@ -82,15 +82,17 @@ func Load(path string) (Config, error) {
 		return Config{}, fmt.Errorf("resolve config file path: %w", err)
 	}
 
-	file, err := os.Open(absPath)
+	data, err := os.ReadFile(absPath)
 	if err != nil {
-		return Config{}, fmt.Errorf("open config file: %w", err)
+		return Config{}, fmt.Errorf("read config file: %w", err)
 	}
-	defer file.Close()
 
-	decoder := json.NewDecoder(file)
-	if err := decoder.Decode(&cfg); err != nil {
+	target := &cfg
+	if err := json.Unmarshal(data, &target); err != nil {
 		return Config{}, fmt.Errorf("decode config file: %w", err)
+	}
+	if target == nil {
+		return Config{}, fmt.Errorf("decode config file: expected a JSON object")
 	}
 
 	cfg.resolveRelativePaths(filepath.Dir(absPath))

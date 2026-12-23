@@ -37,33 +37,15 @@ type captureManager struct {
 }
 
 type activeCapture struct {
-	record       CaptureRecord
-	key          string
-	groupID      int64
-	kind         string
-	connectionID uint32
-
-	sink *captureSink
-	file *os.File
-	gzip *gzip.Writer
-}
-
-type captureTarget struct {
-	record       CaptureRecord
-	key          string
-	groupID      int64
-	kind         string
-	connectionID uint32
-	flow         tap.Flow
+	generation connectionGeneration
+	record     CaptureRecord
+	key        string
+	sink       *captureSink
+	file       *os.File
+	gzip       *gzip.Writer
 }
 
 func newCaptureManager(dir string, store *storage.SQL, runtime Runtime, clockSource clock.Clock, logger *slog.Logger) *captureManager {
-	if clockSource == nil {
-		clockSource = clock.NewRealClock()
-	}
-	if logger == nil {
-		logger = slog.Default()
-	}
 	return &captureManager{
 		dir:      dir,
 		store:    store,
@@ -75,19 +57,17 @@ func newCaptureManager(dir string, store *storage.SQL, runtime Runtime, clockSou
 	}
 }
 
-func (m *captureManager) Start(ctx context.Context, target captureTarget) (CaptureRecord, error) {
-	if target.key != "" {
-		if err := m.reserve(target.key); err != nil {
-			return CaptureRecord{}, err
-		}
-		defer m.release(target.key)
+func (m *captureManager) Start(ctx context.Context, record CaptureRecord, flow tap.Flow, generation connectionGeneration) (CaptureRecord, error) {
+	key := connectionKey(record.GroupID, record.ConnectionKind, record.ConnectionID)
+	if err := m.reserve(key); err != nil {
+		return CaptureRecord{}, err
 	}
+	defer m.release(key)
 
 	if err := os.MkdirAll(m.dir, 0o755); err != nil {
 		return CaptureRecord{}, fmt.Errorf("create capture directory: %w", err)
 	}
 
-	record := target.record
 	record.Status = CaptureStatusActive
 	record.Format = captureFormatPcap
 	record.StartedAtMs = uint64(m.clock.Now().UTC().UnixMilli())
@@ -99,57 +79,51 @@ func (m *captureManager) Start(ctx context.Context, target captureTarget) (Captu
 	record.ID = id
 	record.FileName = captureFileName(record)
 
-	filePath := filepath.Join(m.dir, record.FileName)
+	filePath := m.FilePath(record)
+	fail := func(cause error) (CaptureRecord, error) {
+		record.Status = CaptureStatusFailed
+		record.StoppedAtMs = uint64(m.clock.Now().UTC().UnixMilli())
+		record.FileName = ""
+		record.Error = cause.Error()
+		if err := updateCaptureResult(ctx, m.store, record); err != nil {
+			return record, errors.Join(cause, err)
+		}
+		return record, cause
+	}
 	file, err := os.OpenFile(filePath, os.O_CREATE|os.O_WRONLY|os.O_TRUNC, 0o644)
 	if err != nil {
-		record.Status = CaptureStatusFailed
-		record.Error = err.Error()
-		_ = updateCaptureResult(ctx, m.store, record)
-		return record, fmt.Errorf("create capture file: %w", err)
+		return fail(fmt.Errorf("create capture file: %w", err))
 	}
 
 	gzipWriter := gzip.NewWriter(file)
-	pcap, err := tap.NewPcapWriter(gzipWriter, target.flow)
+	abort := func(cause error) (CaptureRecord, error) {
+		_ = gzipWriter.Close()
+		_ = file.Close()
+		return fail(errors.Join(cause, os.Remove(filePath)))
+	}
+	pcap, err := tap.NewPcapWriter(gzipWriter, flow)
 	if err != nil {
-		_ = gzipWriter.Close()
-		_ = file.Close()
-		_ = os.Remove(filePath)
-		record.Status = CaptureStatusFailed
-		record.Error = err.Error()
-		_ = updateCaptureResult(ctx, m.store, record)
-		return record, fmt.Errorf("start pcap writer: %w", err)
+		return abort(fmt.Errorf("start pcap writer: %w", err))
 	}
-
 	sink := newCaptureSink(pcap)
-	if err := m.runtime.AttachCapture(target.groupID, target.kind, target.connectionID, sink); err != nil {
+	if err := m.runtime.AttachCapture(record.GroupID, record.ConnectionKind, record.ConnectionID, sink); err != nil {
 		sink.Close()
-		_ = gzipWriter.Close()
-		_ = file.Close()
-		_ = os.Remove(filePath)
-		record.Status = CaptureStatusFailed
-		record.Error = err.Error()
-		_ = updateCaptureResult(ctx, m.store, record)
-		return record, err
+		return abort(err)
 	}
-
 	if err := updateCaptureFileName(ctx, m.store, id, record.FileName); err != nil {
-		_ = m.runtime.DetachCapture(target.groupID, target.kind, target.connectionID, sink)
+		detachErr := m.runtime.DetachCapture(record.GroupID, record.ConnectionKind, record.ConnectionID, sink)
 		sink.Close()
-		_ = gzipWriter.Close()
-		_ = file.Close()
-		return record, err
+		return abort(errors.Join(err, detachErr))
 	}
 
 	m.mu.Lock()
 	m.active[id] = &activeCapture{
-		record:       record,
-		key:          target.key,
-		groupID:      target.groupID,
-		kind:         target.kind,
-		connectionID: target.connectionID,
-		sink:         sink,
-		file:         file,
-		gzip:         gzipWriter,
+		generation: generation,
+		record:     record,
+		key:        key,
+		sink:       sink,
+		file:       file,
+		gzip:       gzipWriter,
 	}
 	m.mu.Unlock()
 
@@ -191,7 +165,7 @@ func (m *captureManager) Stop(ctx context.Context, id int64) (CaptureRecord, err
 		return getCaptureRecord(ctx, m.store, id)
 	}
 
-	_ = m.runtime.DetachCapture(active.groupID, active.kind, active.connectionID, active.sink)
+	_ = m.runtime.DetachCapture(active.record.GroupID, active.record.ConnectionKind, active.record.ConnectionID, active.sink)
 	active.sink.Close()
 
 	closeErr := active.gzip.Close()
@@ -213,10 +187,7 @@ func (m *captureManager) Stop(ctx context.Context, id int64) (CaptureRecord, err
 		record.Error = fileErr.Error()
 	}
 
-	if err := updateCaptureResult(ctx, m.store, record); err != nil {
-		return record, err
-	}
-	return record, nil
+	return record, updateCaptureResult(ctx, m.store, record)
 }
 
 // Delete stops a capture if needed, removes its file and deletes the record.
@@ -234,11 +205,11 @@ func (m *captureManager) Delete(ctx context.Context, id int64) error {
 }
 
 // StopStale stops captures whose connection disappeared from the runtime.
-func (m *captureManager) StopStale(ctx context.Context, alive map[string]struct{}) {
+func (m *captureManager) StopStale(ctx context.Context, alive map[string]connectionSample) {
 	m.mu.Lock()
 	stale := make([]int64, 0)
 	for id, active := range m.active {
-		if _, ok := alive[active.key]; !ok {
+		if current := alive[active.key].connection; current == nil || generation(current) != active.generation {
 			stale = append(stale, id)
 		}
 	}

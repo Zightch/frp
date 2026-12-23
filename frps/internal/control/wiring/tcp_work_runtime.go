@@ -9,8 +9,10 @@ import (
 	"sync"
 	"time"
 
+	controltcp "github.com/zightch/frp/frps/internal/control/runtime/serve/tcp"
 	"github.com/zightch/frp/frps/pkg/protocol"
 	"github.com/zightch/frp/frps/pkg/ratepolicy"
+	"github.com/zightch/frp/frps/pkg/streamflow"
 	"github.com/zightch/frp/frps/pkg/tap"
 )
 
@@ -36,79 +38,58 @@ func isTCPListenerClosed(err error) bool {
 }
 
 func (s *Server) handlePublicTCPWorkConnection(serve tunnelRuntimeServeContext, publicConn net.Conn) {
-	openOp, err := serve.session.preparePublicStreamOpen(serve.runtimeIO.configVersion, serve.tunnel, serve.remotePort, publicConn, s.clock.Now().UTC())
-	if err != nil {
-		_ = publicConn.Close()
-		return
-	}
-	if openOp.blocked {
+	openOp, err := controltcp.PreparePublicStreamOpen(serve.session, serve.runtimeIO.configVersion, serve.tunnel, serve.remotePort, publicConn, s.clock.Now().UTC())
+	if err != nil || openOp.Blocked {
 		_ = publicConn.Close()
 		return
 	}
 
 	handle, ok := serve.session.AcquireTCPWorkConnWait(s.tcpWorkAcquireWaitTimeout())
 	if !ok || handle == nil {
-		serve.session.ClosePublicStream(openOp.streamID)
+		serve.session.ClosePublicStream(openOp.StreamID)
 		return
 	}
 
 	stream, err := s.openMuxStream(handle, openOp)
 	if err != nil {
 		if serve.logger != nil {
-			serve.logger.Warn("tcp work stream open failed", "stream_id", openOp.streamID, "tunnel_id", serve.tunnel.TunnelID, "error", err)
+			serve.logger.Warn("tcp work stream open failed", "stream_id", openOp.StreamID, "tunnel_id", serve.tunnel.TunnelID, "error", err)
 		}
-		serve.session.ClosePublicStream(openOp.streamID)
-		var rejected streamOpenRejectedError
-		if errors.As(err, &rejected) {
-			serve.session.ReleaseTCPWorkConn(handle)
-		} else {
-			serve.session.RetireTCPWorkConn(handle)
-		}
+		serve.session.ClosePublicStream(openOp.StreamID)
+		serve.session.ReleaseTCPWorkConn(handle)
 		return
 	}
 
-	go s.relayPublicTCPOverMuxStream(serve.session, openOp, stream, handle)
+	s.relayPublicTCPOverMuxStream(serve.session, openOp, stream, handle)
 }
 
 // openMuxStream 在已有 work 连接上注册一条流并等待 stream.opened。
-func (s *Server) openMuxStream(handle *tcpWorkConnHandle, openOp sessionStreamOpenOperation) (*muxStream, error) {
+func (s *Server) openMuxStream(handle *tcpWorkConnHandle, openOp controltcp.StreamOpenOperation) (*muxStream, error) {
 	mux := handle.Mux()
 	if mux == nil {
 		return nil, fmt.Errorf("work connection has no mux")
 	}
 
-	stream, err := mux.register(openOp.streamID, openOp.openFrame.RequestID)
+	stream, err := mux.register(openOp.StreamID, openOp.OpenFrame.RequestID)
 	if err != nil {
 		return nil, err
 	}
-	if err := mux.writeFrame(openOp.openFrame); err != nil {
-		mux.unregister(openOp.streamID)
+	if err := mux.WriteFrame(openOp.OpenFrame); err != nil {
+		mux.Unregister(stream)
 		return nil, err
 	}
 
 	select {
-	case openErr := <-stream.opened:
+	case openErr := <-stream.State:
 		if openErr != nil {
-			mux.unregister(openOp.streamID)
+			mux.Unregister(stream)
 			return nil, openErr
 		}
 		return stream, nil
 	case <-time.After(s.timeouts().ControlWrite):
-		mux.unregister(openOp.streamID)
+		mux.AbortStream(stream, protocol.CloseReasonIdleTimeout)
 		return nil, fmt.Errorf("stream open timeout")
 	}
-}
-
-type streamOpenRejectedError struct {
-	err error
-}
-
-func (e streamOpenRejectedError) Error() string {
-	return e.err.Error()
-}
-
-func (e streamOpenRejectedError) Unwrap() error {
-	return e.err
 }
 
 // tcpRelayLimiters 返回 TCP 两个中继方向应使用的限速器。
@@ -126,35 +107,22 @@ func tcpRelayLimiters(limiters ratepolicy.TunnelLimiters) (downstream, upstream 
 }
 
 // relayPublicTCPOverMuxStream 双向转发一条流。两个方向都结束后释放槽位。
-func (s *Server) relayPublicTCPOverMuxStream(session *sessionState, openOp sessionStreamOpenOperation, stream *muxStream, handle *tcpWorkConnHandle) {
-	limitCtx, limiters := streamRateLimitForTCPWork(session, openOp.streamID)
+func (s *Server) relayPublicTCPOverMuxStream(session *sessionState, openOp controltcp.StreamOpenOperation, stream *muxStream, handle *tcpWorkConnHandle) {
+	limitCtx, limiters := streamRateLimitForTCPWork(session, openOp.StreamID)
 	downstream, upstream := tcpRelayLimiters(limiters)
 
-	var (
-		waitGroup   sync.WaitGroup
-		downlinkErr error
-		uplinkErr   error
-	)
-	waitGroup.Add(2)
-	go func() {
-		defer waitGroup.Done()
-		// 公网客户端 -> frpc -> 本地服务：下行。
-		downlinkErr = relayPublicToMux(handle, stream, openOp.stream, limitCtx, downstream)
-	}()
-	go func() {
-		defer waitGroup.Done()
-		// 本地服务 -> frpc -> frps -> 公网客户端：上行。
-		uplinkErr = relayMuxToPublic(handle, stream, openOp.stream, limitCtx, upstream)
-	}()
-	waitGroup.Wait()
-
-	session.ClosePublicStream(openOp.streamID)
-	handle.Mux().unregister(openOp.streamID)
-
-	if downlinkErr != nil || uplinkErr != nil {
-		session.RetireTCPWorkConn(handle)
-		return
+	mux := handle.Mux()
+	var wg sync.WaitGroup
+	wg.Go(func() {
+		if err := relayPublicToMux(handle, stream, openOp.Stream, limitCtx, downstream); err != nil {
+			mux.AbortStream(stream, protocol.CloseReasonReadError)
+		}
+	})
+	if err := relayMuxToPublic(stream, openOp.Stream, limitCtx, upstream); err != nil {
+		mux.AbortStream(stream, protocol.CloseReasonWriteError)
 	}
+	wg.Wait()
+	mux.Unregister(stream)
 	session.ReleaseTCPWorkConn(handle)
 }
 
@@ -167,16 +135,16 @@ func relayPublicToMux(handle *tcpWorkConnHandle, stream *muxStream, publicStream
 	buffer := make([]byte, ratepolicy.ChunkSize(limiter, protocol.MaxDataBodyLen))
 
 	for {
-		if err := stream.gate.Wait(); err != nil {
+		if err := stream.Gate.Wait(); err != nil {
 			return err
 		}
 
 		n, err := observed.Read(buffer)
 		if n > 0 {
 			writeErr := ratepolicy.WritePayload(limitCtx, limiter, protocol.MaxDataBodyLen, buffer[:n], func(chunk []byte) error {
-				return mux.writeFrame(protocol.Frame{
+				return mux.WriteFrame(protocol.Frame{
 					Type:     protocol.TypeStreamData,
-					StreamID: stream.id,
+					StreamID: stream.ID,
 					Body:     chunk,
 				})
 			})
@@ -189,48 +157,16 @@ func relayPublicToMux(handle *tcpWorkConnHandle, stream *muxStream, publicStream
 			continue
 		}
 		if errors.Is(err, io.EOF) {
-			return writeMuxClose(mux, stream.id, protocol.CloseReasonEOF, true)
+			return mux.WriteFrame(streamflow.CloseFrame(stream.ID, protocol.CloseReasonEOF))
 		}
-		_ = writeMuxClose(mux, stream.id, protocol.CloseReasonReadError, false)
 		return err
 	}
 }
 
 // relayMuxToPublic 是接收方向：把 work 连接送来的数据写进公网连接。
-func relayMuxToPublic(handle *tcpWorkConnHandle, stream *muxStream, publicStream *publicStream, limitCtx context.Context, limiter ratepolicy.Limiter) error {
-	for {
-		chunk, release, err := stream.inbound.ReadOwned()
-		if err != nil {
-			closeErr := closeTCPWrite(publicStream.Conn)
-			if closeErr != nil && !errors.Is(closeErr, net.ErrClosed) {
-				return closeErr
-			}
-			return stream.peerErr
-		}
-		writeErr := writePublicPayload(publicStream, limitCtx, limiter, chunk)
-		if release != nil {
-			release()
-		}
-		if writeErr != nil {
-			return writeErr
-		}
-	}
-}
-
-func writeMuxClose(mux *workConnMux, streamID uint32, reason uint16, half bool) error {
-	body, err := protocol.MarshalStreamClose(protocol.StreamClose{Reason: reason})
-	if err != nil {
-		return err
-	}
-	flags := uint16(0)
-	if half {
-		flags = protocol.StreamCloseFlagHalf
-	}
-	return mux.writeFrame(protocol.Frame{
-		Type:     protocol.TypeStreamClose,
-		Flags:    flags,
-		StreamID: streamID,
-		Body:     body,
+func relayMuxToPublic(stream *muxStream, publicStream *publicStream, limitCtx context.Context, limiter ratepolicy.Limiter) error {
+	return stream.DrainTo(publicStream.Conn, func(chunk []byte) error {
+		return writePublicPayload(publicStream, limitCtx, limiter, chunk)
 	})
 }
 
@@ -309,13 +245,6 @@ func writeConnFull(conn net.Conn, payload []byte) error {
 		payload = payload[n:]
 	}
 	return nil
-}
-
-func closeTCPWrite(conn net.Conn) error {
-	if closeWriter, ok := conn.(interface{ CloseWrite() error }); ok {
-		return closeWriter.CloseWrite()
-	}
-	return conn.Close()
 }
 
 func (s *Server) tcpWorkAcquireWaitTimeout() time.Duration {

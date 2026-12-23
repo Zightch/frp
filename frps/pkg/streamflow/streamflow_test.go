@@ -198,3 +198,36 @@ func TestGateResumeIsIdempotent(t *testing.T) {
 		t.Fatal("single resume should release a doubly paused gate")
 	}
 }
+
+func TestAbortReleasesOnlyUnreadBuffers(t *testing.T) {
+	b := NewBuffer(0, 0, nil, nil)
+	released := [3]int{}
+	for i := range 2 {
+		b.AppendOwned([]byte("data"), func() { released[i]++ })
+	}
+	_, release, err := b.ReadOwned()
+	if err != nil {
+		t.Fatal(err)
+	}
+	b.CloseWithError(nil)
+	b.Abort(ErrClosed)
+	b.Abort(ErrClosed)
+	b.AppendOwned([]byte("late"), func() { released[2]++ })
+	if b.Size() != 0 || released != [3]int{0, 1, 1} {
+		t.Fatalf("unexpected releases: %v", released)
+	}
+	release()
+	if released != [3]int{1, 1, 1} {
+		t.Fatalf("unexpected releases: %v", released)
+	}
+}
+
+func TestReadCopiesBeforeReturningOwnedBuffer(t *testing.T) {
+	b := NewBuffer(0, 0, nil, nil)
+	data := []byte("abc")
+	b.AppendOwned(data, func() { clear(data) })
+	got, err := b.Read()
+	if err != nil || string(got) != "abc" {
+		t.Fatalf("read %q: %v", got, err)
+	}
+}

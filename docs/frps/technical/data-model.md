@@ -5,7 +5,7 @@
 当前数据明确分成两层：
 
 - 持久化配置
-  - 数据库中的 `proxy_groups`、`tunnels`、`rate_policies`、`rate_policy_bindings`、`certificate_assets`、`certificate_asset_relations`、`certificate_asset_usages`
+  - 数据库中的 `proxy_groups`、`tunnels`、`udp_session_limits`、`rate_policies`、`rate_policy_bindings`、`certificate_assets`、`certificate_asset_relations`、`certificate_asset_usages`
 - 运行时配置
   - `internal/control/repo` 从 SQL row 投影出来的 `GroupRuntime` / `ConfigSnapshot`
   - `internal/control/domain/runtime` 定义运行时模型和 desired/applied snapshot 转换
@@ -73,6 +73,12 @@
 补充语义：
 
 - 如果隧道已经绑定限速策略，则当前不允许直接改成 `remote_type=range`；需要先解绑
+
+## `udp_session_limits`
+
+`id` 为主键，`0` 表示当前 frps 实例的全局设置，正数对应 `tunnels.id`。`max_sessions` 保存正整数上限。缺少记录时使用默认值，全局为 16384，单隧道为 4096。旧库启动时自动补建此表。
+
+单隧道设置与隧道在同一事务中写入。转为 TCP、删除隧道或删除分组时同时删除对应记录。全局上限在事务提交后发布，单隧道上限随分组运行时快照生效。
 
 ## `rate_policies`
 

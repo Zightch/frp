@@ -1,7 +1,6 @@
 package state
 
 import (
-	"errors"
 	"net"
 	"sync"
 	"testing"
@@ -78,7 +77,6 @@ func TestNilReceiversReturnSafeValues(t *testing.T) {
 	}
 
 	var stream *Stream
-	stream.SignalReady(errors.New("ignored"))
 	stream.Touch(time.Now())
 	stream.Close()
 	if got := stream.ObservedConnection(3); got != (ObservedConnection{}) {
@@ -97,6 +95,24 @@ func TestNilReceiversReturnSafeValues(t *testing.T) {
 	}
 }
 
+func TestUDPSessionTransferPinAndEvictionAreExclusive(t *testing.T) {
+	session := &UDPSession{}
+	release, ok := session.TryBeginTransfer()
+	if !ok {
+		t.Fatal("live UDP session should allow a transfer")
+	}
+	if session.TryMarkEvicted() {
+		t.Fatal("session with an active transfer must not be evicted")
+	}
+	release()
+	if !session.TryMarkEvicted() {
+		t.Fatal("idle UDP session should be markable for eviction")
+	}
+	if _, ok := session.TryBeginTransfer(); ok {
+		t.Fatal("evicted UDP session must reject new transfers")
+	}
+}
+
 func TestStreamLifecycle(t *testing.T) {
 	conn := &recordingConn{
 		local:  fakeAddr("127.0.0.1:5555"),
@@ -110,7 +126,6 @@ func TestStreamLifecycle(t *testing.T) {
 		RemotePort:    2000,
 		ClientAddr:    protocol.SockAddr{IP: net.ParseIP("198.51.100.10"), Port: 3000},
 		OpenedAtMs:    1234,
-		Ready:         make(chan error, 1),
 	}
 	stream.BytesToBackend.Store(111)
 	stream.BytesToClient.Store(222)
@@ -119,21 +134,6 @@ func TestStreamLifecycle(t *testing.T) {
 	stream.Touch(now)
 	if got, want := stream.LastActiveUnixMs.Load(), now.UTC().UnixMilli(); got != want {
 		t.Fatalf("Touch 应保存 UTC 毫秒，got %d，want %d", got, want)
-	}
-
-	firstErr := errors.New("first ready")
-	stream.SignalReady(firstErr)
-	stream.SignalReady(errors.New("second ready"))
-	select {
-	case got := <-stream.Ready:
-		if !errors.Is(got, firstErr) {
-			t.Fatalf("SignalReady 应只投递首次结果，got %v", got)
-		}
-	default:
-		t.Fatal("SignalReady 后 Ready 应可读到结果")
-	}
-	if len(stream.Ready) != 0 {
-		t.Fatalf("第二次 SignalReady 不应重复投递，缓冲区剩余 %d", len(stream.Ready))
 	}
 
 	observed := stream.ObservedConnection(5)

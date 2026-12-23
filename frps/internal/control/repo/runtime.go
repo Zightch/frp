@@ -8,6 +8,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/zightch/frp/frps/internal/settings/udplimits"
 	"github.com/zightch/frp/frps/internal/storage"
 	"github.com/zightch/frp/frps/pkg/protocol"
 )
@@ -124,6 +125,7 @@ SELECT
 	t.id,
 	t.name,
 	t.protocol,
+	ul.max_sessions,
 	t.remote_type,
 	t.remote_start,
 	t.remote_end,
@@ -139,6 +141,7 @@ SELECT
 	rp.uplink_bps AS rate_policy_uplink_bps,
 	rp.updated_at AS rate_policy_updated_at
 FROM tunnels t
+LEFT JOIN udp_session_limits ul ON ul.id = t.id
 LEFT JOIN rate_policy_bindings rpb ON rpb.tunnel_id = t.id
 LEFT JOIN rate_policies rp ON rp.id = rpb.rate_policy_id
 WHERE t.group_id = ?
@@ -241,6 +244,11 @@ func (r *SQLRepository) decodeTunnelRow(row storage.Row) (protocol.TunnelEntry, 
 		RatePolicy:  ratePolicy,
 	}
 
+	if proto == protocol.ProtocolUDP {
+		if tunnel.MaxUDPSessions, err = udplimits.Tunnel(row); err != nil {
+			return tunnel, err
+		}
+	}
 	return tunnel, nil
 }
 

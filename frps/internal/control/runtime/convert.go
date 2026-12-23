@@ -89,8 +89,3 @@ func SameTunnelEntries(left, right []protocol.TunnelEntry) bool {
 func SameTunnelEntry(left, right protocol.TunnelEntry) bool {
 	return controldomainruntime.SameTunnelEntry(left, right)
 }
-
-// SameHost checks if two host values are the same.
-func SameHost(left, right protocol.Host) bool {
-	return controldomainruntime.SameHost(left, right)
-}

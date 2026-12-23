@@ -95,10 +95,7 @@ type tunnelTarget struct {
 }
 
 func connectionTargetAddr(target tunnelTarget, remotePort uint16) string {
-	port := target.localStart
-	if remotePort >= target.remoteStart {
-		port = target.localStart + (remotePort - target.remoteStart)
-	}
+	port := targetPort(target.localStart, target.remoteStart, remotePort)
 	return net.JoinHostPort(target.host, strconv.Itoa(int(port)))
 }
 
@@ -131,4 +128,15 @@ type CaptureRecord struct {
 	Error          string
 	StartedAtMs    uint64
 	StoppedAtMs    uint64
+}
+
+func targetPort(localStart, remoteStart, remotePort uint16) uint16 {
+	if remotePort < remoteStart {
+		return localStart
+	}
+	port := uint32(localStart) + uint32(remotePort-remoteStart)
+	if port > 65535 {
+		return localStart
+	}
+	return uint16(port)
 }

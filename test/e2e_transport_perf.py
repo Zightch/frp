@@ -5,20 +5,33 @@ import argparse
 import datetime
 import json
 import math
-import os
 import socket
 import sqlite3
-import subprocess
 import sys
 import threading
 import time
 from collections import Counter
-from dataclasses import asdict, dataclass
+from contextlib import closing
+from dataclasses import asdict, dataclass, field
 from pathlib import Path
-from dataclasses import field
 from socketserver import BaseRequestHandler, TCPServer, ThreadingMixIn
 
-import e2e_tcp_perf as perf
+import e2e_perf as perf
+
+from e2e_common import (
+    ManagedProcess,
+    TokenMaterial,
+    build_token_material,
+    dump_process_logs,
+    init_sqlite_db,
+    reserve_port_numbers,
+    start_process,
+    timestamp_now,
+    wait_http_ready,
+    wait_log_contains,
+    wait_sqlite_schema,
+)
+from e2e_workspace import build_or_resolve_binaries
 
 
 DEFAULT_TIMEOUT_SECONDS = 45.0
@@ -51,23 +64,6 @@ class RuntimePaths:
     frpc_log_path: Path
     report_json_path: Path
     report_md_path: Path
-
-
-@dataclass(frozen=True)
-class TokenMaterial:
-    token_id: str
-    token_hash: str
-    token_value: str
-
-
-@dataclass
-class ManagedProcess:
-    name: str
-    command: list[str]
-    cwd: Path
-    log_path: Path
-    log_handle: object
-    popen: subprocess.Popen[str]
 
 
 @dataclass
@@ -194,7 +190,7 @@ def main() -> int:
         token = build_token_material()
 
         print("[stage] create sqlite and frps config")
-        perf.init_sqlite_db(paths.db_path)
+        init_sqlite_db(paths.db_path)
         perf.write_frps_config(paths.frps_config_path, paths.db_path, perf_ports(proxy_ports), args.frps_log_level)
 
         print("[stage] start direct echo servers")
@@ -204,7 +200,7 @@ def main() -> int:
         direct_results = run_direct_benchmarks(proxy_ports, args)
 
         print("[stage] start frps")
-        frps_process = perf.start_process(
+        frps_process = start_process(
             name="frps",
             command=[str(binaries["frps"])],
             cwd=paths.output_dir,
@@ -213,24 +209,24 @@ def main() -> int:
         processes.append(frps_process)
 
         print("[stage] wait for frps readiness")
-        perf.wait_http_ready(
+        wait_http_ready(
             url=f"http://127.0.0.1:{proxy_ports.management}/readyz",
             timeout_seconds=args.timeout,
             processes=processes,
         )
-        perf.wait_log_contains(paths.frps_log_path, "frpc control listener ready", args.timeout, processes)
-        perf.wait_sqlite_schema(paths.db_path, min(args.timeout, 15.0))
+        wait_log_contains(paths.frps_log_path, "frpc control listener ready", args.timeout, processes)
+        wait_sqlite_schema(paths.db_path, min(args.timeout, 15.0))
         seed_runtime_data(paths.db_path, token, proxy_ports)
 
         print("[stage] start frpc")
-        frpc_process = perf.start_process(
+        frpc_process = start_process(
             name="frpc",
             command=[
                 str(binaries["frpc"]),
                 "--server",
                 f"127.0.0.1:{proxy_ports.control}",
                 "--key",
-                token.token_value,
+                token.frpc_token,
             ],
             cwd=paths.output_dir,
             log_path=paths.frpc_log_path,
@@ -239,12 +235,12 @@ def main() -> int:
         processes.append(frpc_process)
 
         print("[stage] wait for proxy listeners")
-        perf.wait_log_contains(paths.frps_log_path, "frpc control login succeeded", args.timeout, processes)
-        perf.wait_log_contains(paths.frps_log_path, "config acknowledged", args.timeout, processes)
-        perf.wait_log_contains(paths.frps_log_path, "tcp tunnel listener ready", args.timeout, processes)
-        perf.wait_log_contains(paths.frps_log_path, "udp tunnel listener ready", args.timeout, processes)
-        perf.wait_log_contains(paths.frpc_log_path, "登录成功", args.timeout, processes)
-        perf.wait_log_contains(paths.frpc_log_path, "领取配置", args.timeout, processes)
+        wait_log_contains(paths.frps_log_path, "frpc control login succeeded", args.timeout, processes)
+        wait_log_contains(paths.frps_log_path, "config acknowledged", args.timeout, processes)
+        wait_log_contains(paths.frps_log_path, "tcp tunnel listener ready", args.timeout, processes)
+        wait_log_contains(paths.frps_log_path, "udp tunnel listener ready", args.timeout, processes)
+        wait_log_contains(paths.frpc_log_path, "登录成功", args.timeout, processes)
+        wait_log_contains(paths.frpc_log_path, "领取配置", args.timeout, processes)
 
         proxy_results = run_proxy_benchmarks(proxy_ports, args)
         report = build_report(paths, args, proxy_ports, direct_results, proxy_results)
@@ -274,7 +270,7 @@ def main() -> int:
             stop_udp_echo_server(udp_server)
         if tcp_server is not None:
             stop_tcp_echo_server(tcp_server)
-        perf.cleanup(processes, None)
+        perf.cleanup(processes)
 
 
 def validate_args(args: argparse.Namespace) -> None:
@@ -301,7 +297,7 @@ def resolve_output_dir(args: argparse.Namespace, repo_root: Path) -> Path:
 
 def allocate_ports() -> Ports:
     tcp_ports = perf.allocate_ports()
-    udp_ports = reserve_ports(socket.SOCK_DGRAM, 2)
+    udp_ports = reserve_port_numbers(socket.SOCK_DGRAM, 2)
     return Ports(
         control=tcp_ports.control,
         management=tcp_ports.management,
@@ -321,50 +317,9 @@ def perf_ports(ports: Ports) -> perf.Ports:
     )
 
 
-def reserve_ports(sock_type: int, count: int) -> list[int]:
-    reserved: list[socket.socket] = []
-    numbers: list[int] = []
-    try:
-        for _ in range(count):
-            probe = socket.socket(socket.AF_INET, sock_type)
-            probe.bind(("127.0.0.1", 0))
-            if sock_type == socket.SOCK_STREAM:
-                probe.listen(1)
-            reserved.append(probe)
-            numbers.append(probe.getsockname()[1])
-    finally:
-        for probe in reserved:
-            probe.close()
-    return numbers
-
-
-def build_or_resolve_binaries(args: argparse.Namespace, repo_root: Path, output_dir: Path) -> dict[str, Path]:
-    suffix = ".exe" if os.name == "nt" else ""
-    binaries: dict[str, Path] = {}
-    if args.frps_bin:
-        binaries["frps"] = Path(args.frps_bin).resolve()
-    else:
-        binaries["frps"] = output_dir / f"frps{suffix}"
-        perf.build_go_binary(repo_root / "frps", "./cmd/frps", binaries["frps"])
-    if args.frpc_bin:
-        binaries["frpc"] = Path(args.frpc_bin).resolve()
-    else:
-        binaries["frpc"] = output_dir / f"frpc{suffix}"
-        perf.build_go_binary(repo_root / "frpc", "./cmd/frpc", binaries["frpc"])
-    for name, path in binaries.items():
-        if not path.exists():
-            raise RuntimeError(f"{name} binary does not exist: {path}")
-    return binaries
-
-
-def build_token_material() -> TokenMaterial:
-    token = perf.build_token_material()
-    return TokenMaterial(token_id=token.token_id, token_hash=token.token_hash, token_value=token.token_value)
-
-
 def seed_runtime_data(db_path: Path, token: TokenMaterial, ports: Ports) -> None:
     created_at = timestamp_now()
-    with sqlite3.connect(db_path, timeout=5.0) as conn:
+    with closing(sqlite3.connect(db_path, timeout=5.0)) as conn:
         conn.execute("PRAGMA busy_timeout = 5000")
         cursor = conn.execute(
             """
@@ -848,24 +803,6 @@ def render_markdown_report(report: dict[str, object]) -> str:
         lines.append(f"- {note}")
     lines.append("")
     return "\n".join(lines)
-
-
-def dump_process_logs(processes: list[ManagedProcess]) -> None:
-    for process in processes:
-        print(f"===== {process.name} log: {process.log_path} =====", file=sys.stderr)
-        try:
-            content = process.log_path.read_text(encoding="utf-8", errors="replace")
-        except OSError as exc:
-            print(f"<unable to read log: {exc}>", file=sys.stderr)
-            continue
-        if content:
-            print(content, file=sys.stderr, end="" if content.endswith("\n") else "\n")
-        else:
-            print("<empty>", file=sys.stderr)
-
-
-def timestamp_now() -> str:
-    return datetime.datetime.now(datetime.timezone.utc).strftime("%Y-%m-%d %H:%M:%S.%f")
 
 
 if __name__ == "__main__":

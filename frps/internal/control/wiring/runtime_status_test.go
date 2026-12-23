@@ -167,7 +167,6 @@ func TestServerEnsureTunnelListenersRecordsCrossGroupBindConflict(t *testing.T) 
 	attachProjectedRuntimeSessionForTest(context.Background(), server.supervisor, server.logger, otherServerConn, otherSession)
 	defer func() {
 		server.supervisor.DetachRuntime(otherSession.ID)
-		otherSession.ApplyControlEvent(controlsession.ControlConnClosed{Reason: "runtime unregistered"})
 		server.supervisor.DispatchBySessionID(otherSession.ID, controlsession.ControlConnClosed{Reason: "runtime unregistered"})
 	}()
 
@@ -390,7 +389,6 @@ func TestServerScanNonListeningTunnelRuntimeIssuesScansActivePartialGroupAndReco
 	attachProjectedRuntimeSessionForTest(context.Background(), server.supervisor, server.logger, serverConn, session)
 	defer func() {
 		server.supervisor.DetachRuntime(session.ID)
-		session.ApplyControlEvent(controlsession.ControlConnClosed{Reason: "runtime unregistered"})
 		server.supervisor.DispatchBySessionID(session.ID, controlsession.ControlConnClosed{Reason: "runtime unregistered"})
 	}()
 
@@ -542,7 +540,6 @@ func TestServerScanBacksOffRepeatedTunnelRecoveryAttempts(t *testing.T) {
 	attachProjectedRuntimeSessionForTest(context.Background(), server.supervisor, server.logger, serverConn, session)
 	defer func() {
 		server.supervisor.DetachRuntime(session.ID)
-		session.ApplyControlEvent(controlsession.ControlConnClosed{Reason: "runtime unregistered"})
 		server.supervisor.DispatchBySessionID(session.ID, controlsession.ControlConnClosed{Reason: "runtime unregistered"})
 	}()
 

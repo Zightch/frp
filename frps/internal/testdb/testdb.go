@@ -20,6 +20,7 @@ var mysqlSuiteMu sync.Mutex
 
 var FRPSTableNames = []string{
 	"capture_records",
+	"udp_session_limits",
 	"timeout_settings_history",
 	"timeout_settings",
 	"certificate_asset_usages",
@@ -75,7 +76,9 @@ func Open(t *testing.T, fileName string) (*sql.DB, string) {
 	return db, "sqlite"
 }
 
-func NewStore(t *testing.T, objectID, fileName string) (*storage.SQL, string) {
+// NewIsolatedStore 为每个用例提供空库。SQLite 使用临时文件，MySQL
+// 在持有套件锁期间清理专用测试库中的项目表，跨包测试须使用 -p 1。
+func NewIsolatedStore(t *testing.T, objectID, fileName string) (*storage.SQL, string) {
 	t.Helper()
 
 	db, dbType := Open(t, fileName)
@@ -84,10 +87,15 @@ func NewStore(t *testing.T, objectID, fileName string) (*storage.SQL, string) {
 		t.Fatalf("create store: %v", err)
 	}
 	t.Cleanup(store.Close)
+	if dbType == "mysql" {
+		reset := func() { resetTables(t, store, dbType, FRPSTableNames...) }
+		reset()
+		t.Cleanup(reset)
+	}
 	return store, dbType
 }
 
-func ResetTables(t *testing.T, conn storage.Conn, dbType string, tableNames ...string) {
+func resetTables(t *testing.T, conn storage.Conn, dbType string, tableNames ...string) {
 	t.Helper()
 
 	for index := len(tableNames) - 1; index >= 0; index-- {

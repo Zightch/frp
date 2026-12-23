@@ -53,6 +53,38 @@ func TestPrepareDatagramForwardCreatesAndReusesSession(t *testing.T) {
 	}
 }
 
+func TestPrepareDatagramForwardPreservesMaximumUDPBody(t *testing.T) {
+	session := newFakeSession()
+	listener := &fakeUDPListener{}
+	clientAddr := &net.UDPAddr{IP: net.ParseIP("198.51.100.10"), Port: 53000}
+	if protocol.MaxDataBodyLen != 64*1024 {
+		t.Fatalf("UDP body capacity changed: %d", protocol.MaxDataBodyLen)
+	}
+	payload := make([]byte, protocol.MaxDataBodyLen)
+	for index := range payload {
+		payload[index] = byte(index)
+	}
+
+	op, err := PrepareDatagramForward(session, 30*time.Second, 7, protocol.TunnelEntry{
+		TunnelID: 9,
+		Protocol: protocol.ProtocolUDP,
+	}, 22000, listener, clientAddr, payload, time.Unix(10, 0))
+	if err != nil {
+		t.Fatalf("prepare max-size datagram: %v", err)
+	}
+	if len(op.Frames) != 2 {
+		t.Fatalf("expected two frames, got %d", len(op.Frames))
+	}
+	if len(op.Frames[1].Body) != protocol.MaxDataBodyLen {
+		t.Fatalf("max-size datagram was not preserved: frames=%d body=%d", len(op.Frames), len(op.Frames[1].Body))
+	}
+	for index := range payload {
+		if op.Frames[1].Body[index] != payload[index] {
+			t.Fatalf("payload changed at byte %d", index)
+		}
+	}
+}
+
 func TestHandleUDPDataWritesToPublicListener(t *testing.T) {
 	session := newFakeSession()
 	listener := &fakeUDPListener{}

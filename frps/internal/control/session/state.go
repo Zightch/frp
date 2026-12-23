@@ -1,6 +1,10 @@
 package session
 
-import "github.com/zightch/frp/frps/pkg/protocol"
+import (
+	"slices"
+
+	"github.com/zightch/frp/frps/pkg/protocol"
+)
 
 type SessionPhase uint8
 
@@ -68,6 +72,7 @@ type DesiredTunnelRuntime struct {
 	RatePolicyMode        uint8
 	RatePolicyDownlinkBPS uint64
 	RatePolicyUplinkBPS   uint64
+	MaxUDPSessions        uint32
 }
 
 type DesiredRuntimeSnapshot struct {
@@ -130,23 +135,28 @@ func NewState(groupID int64, sessionID uint64) SessionState {
 	}
 }
 
-func cloneState(state SessionState) SessionState {
+func (s DesiredRuntimeSnapshot) clone() DesiredRuntimeSnapshot {
+	s.Tunnels = slices.Clone(s.Tunnels)
+	for i := range s.Tunnels {
+		s.Tunnels[i].LocalHost = s.Tunnels[i].LocalHost.Clone()
+	}
+	return s
+}
+
+func Clone(state SessionState) SessionState {
 	next := state
 
 	if state.Desired != nil {
-		desired := *state.Desired
-		desired.Tunnels = append([]DesiredTunnelRuntime(nil), state.Desired.Tunnels...)
+		desired := state.Desired.clone()
 		next.Desired = &desired
 	}
 	if state.Pending != nil {
 		pending := *state.Pending
-		pending.Snapshot.Tunnels = append([]DesiredTunnelRuntime(nil), state.Pending.Snapshot.Tunnels...)
+		pending.Snapshot = pending.Snapshot.clone()
 		next.Pending = &pending
 	}
 	if state.Applied != nil {
-		applied := *state.Applied
-		applied.Snapshot.Tunnels = append([]DesiredTunnelRuntime(nil), state.Applied.Snapshot.Tunnels...)
-		next.Applied = &applied
+		next.Applied = &AppliedRuntimeSnapshot{Snapshot: state.Applied.Snapshot.clone()}
 	}
 
 	next.Bindings = make(map[BindingKey]BindingState, len(state.Bindings))
@@ -155,32 +165,6 @@ func cloneState(state SessionState) SessionState {
 	}
 
 	return next
-}
-
-func Clone(state SessionState) SessionState {
-	return cloneState(state)
-}
-
-func Advance(state SessionState, event Event) SessionState {
-	current := cloneState(state)
-	queue := []Event{event}
-
-	for len(queue) > 0 {
-		nextEvent := queue[0]
-		queue = queue[1:]
-
-		next, actions := Reduce(current, nextEvent)
-		current = next
-		for _, action := range actions {
-			request, ok := action.(ActionRequestReconcile)
-			if !ok {
-				continue
-			}
-			queue = append(queue, ReconcileRequested{Reason: request.Reason})
-		}
-	}
-
-	return current
 }
 
 func nextRequestID(state *SessionState) uint32 {
@@ -235,25 +219,14 @@ func desiredTunnelsEqual(left, right DesiredTunnelRuntime) bool {
 		left.Enabled == right.Enabled &&
 		left.RemoteStart == right.RemoteStart &&
 		left.RemoteEnd == right.RemoteEnd &&
-		sameHost(left.LocalHost, right.LocalHost) &&
+		left.LocalHost.Equal(right.LocalHost) &&
 		left.LocalStart == right.LocalStart &&
 		left.LocalEnd == right.LocalEnd &&
+		left.MaxUDPSessions == right.MaxUDPSessions &&
 		left.RatePolicyID == right.RatePolicyID &&
 		left.RatePolicyMode == right.RatePolicyMode &&
 		left.RatePolicyDownlinkBPS == right.RatePolicyDownlinkBPS &&
 		left.RatePolicyUplinkBPS == right.RatePolicyUplinkBPS
-}
-
-func sameHost(left, right protocol.Host) bool {
-	if left.Type != right.Type || left.Name != right.Name {
-		return false
-	}
-	switch left.Type {
-	case protocol.HostTypeIPv4, protocol.HostTypeIPv6:
-		return left.IP.Equal(right.IP)
-	default:
-		return true
-	}
 }
 
 func allBindingsActive(bindings map[BindingKey]BindingState) bool {

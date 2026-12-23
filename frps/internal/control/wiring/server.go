@@ -50,8 +50,9 @@ type Server struct {
 
 	nextSessionID atomic.Uint64
 
-	controlTLS *controlhandshake.ControlTLSStore
-	sharedRate *sharedRateLimitStore
+	controlTLS   *controlhandshake.ControlTLSStore
+	sharedRate   *sharedRateLimitStore
+	udpAdmission *udpSessionAdmission
 
 	supervisor *Supervisor
 }
@@ -104,8 +105,9 @@ func NewServer(options Options, logger *slog.Logger, version string) *Server {
 			TTLFunc: func() time.Duration { return options.Timeouts.Current().ControlChallengeTTL },
 			Key:     tokenKey,
 		}),
-		controlTLS: controlhandshake.NewControlTLSStore(),
-		sharedRate: newSharedRateLimitStore(),
+		controlTLS:   controlhandshake.NewControlTLSStore(),
+		sharedRate:   newSharedRateLimitStore(),
+		udpAdmission: newUDPSessionAdmission(options.UDPLimits.Current),
 	}
 	server.supervisor = NewSupervisor(newServerActionExecutor(server))
 	return server

@@ -40,7 +40,7 @@ func newTCPWorkConnHandle(conn net.Conn, mux *workConnMux) (*tcpWorkConnHandle, 
 		done: make(chan struct{}),
 	}
 	if mux != nil {
-		mux.onClose = func() { handle.closeConn() }
+		mux.OnClose = handle.closeConn
 	}
 	return handle, nil
 }
@@ -131,6 +131,12 @@ func (p *tcpWorkConnPool) Register(handle *tcpWorkConnHandle) error {
 	}
 	if _, exists := p.conns[handle.id]; exists {
 		return fmt.Errorf("tcp work connection %s already registered", handle.id)
+	}
+	if handle.mux != nil {
+		handle.mux.OnClose = func() {
+			p.detach(handle)
+			handle.closeConn()
+		}
 	}
 	p.conns[handle.id] = handle
 	p.order = append(p.order, handle.id)
@@ -227,25 +233,30 @@ func (p *tcpWorkConnPool) Release(handle *tcpWorkConnHandle) bool {
 
 // Remove 从池中摘除一条失效连接。
 func (p *tcpWorkConnPool) Remove(handle *tcpWorkConnHandle) bool {
-	if handle == nil {
+	if handle == nil || !p.detach(handle) {
 		return false
 	}
-	p.mu.Lock()
-	_, exists := p.conns[handle.id]
-	if exists {
-		delete(p.conns, handle.id)
-		p.order = removeID(p.order, handle.id)
-	}
-	p.mu.Unlock()
-
-	if !exists {
-		return false
-	}
-	if handle.mux != nil {
-		handle.mux.closeWithError(errTCPWorkPoolClosed)
-	}
-	handle.closeConn()
+	handle.close()
 	return true
+}
+
+func (p *tcpWorkConnPool) detach(handle *tcpWorkConnHandle) bool {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	if p.conns[handle.id] != handle {
+		return false
+	}
+	delete(p.conns, handle.id)
+	p.order = removeID(p.order, handle.id)
+	return true
+}
+
+func (h *tcpWorkConnHandle) close() {
+	if h.mux != nil {
+		h.mux.Close(errTCPWorkPoolClosed)
+	} else {
+		h.closeConn()
+	}
 }
 
 func removeID(order []string, id string) []string {
@@ -260,7 +271,7 @@ func removeID(order []string, id string) []string {
 func (p *tcpWorkConnPool) CloseAll() {
 	handles := p.takeAll(func(*tcpWorkConnHandle) bool { return true })
 	for _, handle := range handles {
-		handle.closeConn()
+		handle.close()
 	}
 }
 
@@ -270,7 +281,7 @@ func (p *tcpWorkConnPool) CloseBusy() {
 		return handle.ActiveStreams() > 0
 	})
 	for _, handle := range handles {
-		handle.closeConn()
+		handle.close()
 	}
 }
 

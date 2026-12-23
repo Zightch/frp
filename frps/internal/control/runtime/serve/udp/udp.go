@@ -112,9 +112,11 @@ func (h Handler) HandlePublicDatagram(serve ServeContext, listener UDPListener, 
 	if !ok || limitCtx == nil {
 		limitCtx = context.Background()
 	}
-	release := forwardOp.UDPSession.BeginTransfer()
+	release, acquired := forwardOp.UDPSession.TryBeginTransfer()
+	if !acquired {
+		return nil
+	}
 	defer release()
-	forwardOp.UDPSession.Touch(h.now())
 	if limiters.Downlink != nil {
 		if err := limiters.Downlink.WaitN(limitCtx, len(payload)); err != nil {
 			if errors.Is(err, context.Canceled) {
@@ -166,9 +168,11 @@ func (h Handler) HandleUDPData(writer FrameWriter, session SessionState, frame p
 	if !ok || limitCtx == nil {
 		limitCtx = context.Background()
 	}
-	release := udpSession.BeginTransfer()
+	release, acquired := udpSession.TryBeginTransfer()
+	if !acquired {
+		return SendUDPClose(writer, frame.StreamID, protocol.CloseReasonAdminTerminated, "udp session evicted")
+	}
 	defer release()
-	udpSession.Touch(h.now())
 	if limiters.Uplink != nil {
 		if err := limiters.Uplink.WaitN(limitCtx, len(frame.Body)); err != nil {
 			if errors.Is(err, context.Canceled) {

@@ -108,16 +108,13 @@ func (c *Client) openAndServeTCPWorkConn(ctx context.Context, state *sessionStat
 }
 
 func (c *Client) serveTCPWorkConn(ctx context.Context, state *sessionState, conn net.Conn, wakeCh chan struct{}, health *workPoolHealth) {
-	defer func() {
-		_ = conn.Close()
-	}()
-
 	mux := newWorkConnMux(c, state, func(frame protocol.Frame) error {
 		return c.writeWorkFrame(conn, frame)
 	})
+	mux.OnClose = func() { _ = conn.Close() }
 	mux.onStreamServed = func() { health.recordSuccess() }
 
-	err := mux.run(func() ([]byte, func(), error) {
+	err := mux.Run(func() ([]byte, func(), error) {
 		return c.readWorkFrameOwned(conn, state)
 	})
 	removed := state.removeTCPWorkConn(conn)

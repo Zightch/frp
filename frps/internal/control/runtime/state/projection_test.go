@@ -3,6 +3,7 @@ package state
 import (
 	"net"
 	"testing"
+	"testing/synctest"
 
 	controldomainruntime "github.com/zightch/frp/frps/internal/control/domain/runtime"
 	controlsession "github.com/zightch/frp/frps/internal/control/session"
@@ -271,71 +272,86 @@ func TestControlStateReturnsClonedState(t *testing.T) {
 	}
 }
 
-// TestApplyControlEventPendingLifecycle 覆盖真实的 attach -> pending -> ack -> 新 desired 流程。
-func TestApplyControlEventPendingLifecycle(t *testing.T) {
-	snapshot := ConfigSnapshot{
-		Version:       1,
-		GeneratedAtMs: 100,
-		Tunnels:       []protocol.TunnelEntry{testTCPEntry(10, 3000, 3000)},
-	}
-	base := testGroup(7, "127.0.0.1", snapshot)
-	session := NewConcreteSessionState(42, base, snapshot, 1)
+func TestAgentPendingLifecycle(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		snapshot := ConfigSnapshot{
+			Version:       1,
+			GeneratedAtMs: 100,
+			Tunnels:       []protocol.TunnelEntry{testTCPEntry(10, 3000, 3000)},
+		}
+		base := testGroup(7, "127.0.0.1", snapshot)
+		session := NewConcreteSessionState(42, base, snapshot, 1)
 
-	attached := session.ApplyControlEvent(controlsession.SessionAttached{ConnID: "conn-1"})
-	if attached.Pending == nil || attached.Pending.RequestID != 1 {
-		t.Fatalf("attach 后应生成 requestID=1 的 pending，got %#v", attached.Pending)
-	}
-	if !session.HasPendingConfig() {
-		t.Fatal("attach 后会话应报告存在 pending")
-	}
-	if requestID, version := session.ConfigAckState(); requestID != 1 || version != 1 {
-		t.Fatalf("attach 后 ConfigAckState 不符：got (%d,%d)", requestID, version)
-	}
-	if config := session.ControlState(); !config.Conn.Attached || config.Conn.ConnID != "conn-1" {
-		t.Fatalf("attach 后控制连接状态不符：%#v", config.Conn)
-	}
+		agent := controlsession.NewAgentWithObserver(session.ControlState(), nil, session.SyncControlState)
+		go agent.Run(t.Context())
+		defer func() {
+			agent.Enqueue(controlsession.ControlConnClosed{})
+			<-agent.Done()
+		}()
+		apply := func(event controlsession.Event) controlsession.SessionState {
+			t.Helper()
+			if !agent.Enqueue(event) {
+				t.Fatal("agent rejected event")
+			}
+			synctest.Wait()
+			return session.ControlState()
+		}
+		attached := apply(controlsession.SessionAttached{ConnID: "conn-1"})
+		if attached.Pending == nil || attached.Pending.RequestID != 1 {
+			t.Fatalf("attach 后应生成 requestID=1 的 pending，got %#v", attached.Pending)
+		}
+		if !session.HasPendingConfig() {
+			t.Fatal("attach 后会话应报告存在 pending")
+		}
+		if requestID, version := session.ConfigAckState(); requestID != 1 || version != 1 {
+			t.Fatalf("attach 后 ConfigAckState 不符：got (%d,%d)", requestID, version)
+		}
+		if config := session.ControlState(); !config.Conn.Attached || config.Conn.ConnID != "conn-1" {
+			t.Fatalf("attach 后控制连接状态不符：%#v", config.Conn)
+		}
 
-	appliedState := session.ApplyControlEvent(controlsession.ConfigAckReceived{RequestID: 1, ConfigVersion: 1})
-	if appliedState.Pending != nil {
-		t.Fatalf("ack 后 pending 应清空，got %#v", appliedState.Pending)
-	}
-	if appliedState.Applied == nil || appliedState.Applied.Snapshot.Version != 1 {
-		t.Fatalf("ack 后 applied 版本不符：%#v", appliedState.Applied)
-	}
-	if appliedState.Phase != controlsession.SessionPhaseOnline {
-		t.Fatalf("ack 后阶段应为 online，got %d", appliedState.Phase)
-	}
-	if session.HasPendingConfig() {
-		t.Fatal("ack 后不应再报告 pending")
-	}
-	if got := session.LastAckedConfigVersion(); got != 1 {
-		t.Fatalf("ack 后 last acked 版本不符：got %d", got)
-	}
-	if got := session.RecoveryModeValue(); got != observe.RecoveryModeRunning {
-		t.Fatalf("ack 后恢复模式应为 running，got %q", got)
-	}
+		appliedState := apply(controlsession.ConfigAckReceived{RequestID: 1, ConfigVersion: 1})
+		if appliedState.Pending != nil {
+			t.Fatalf("ack 后 pending 应清空，got %#v", appliedState.Pending)
+		}
+		if appliedState.Applied == nil || appliedState.Applied.Snapshot.Version != 1 {
+			t.Fatalf("ack 后 applied 版本不符：%#v", appliedState.Applied)
+		}
+		if appliedState.Phase != controlsession.SessionPhaseOnline {
+			t.Fatalf("ack 后阶段应为 online，got %d", appliedState.Phase)
+		}
+		if session.HasPendingConfig() {
+			t.Fatal("ack 后不应再报告 pending")
+		}
+		if got := session.LastAckedConfigVersion(); got != 1 {
+			t.Fatalf("ack 后 last acked 版本不符：got %d", got)
+		}
+		if got := session.RecoveryModeValue(); got != observe.RecoveryModeRunning {
+			t.Fatalf("ack 后恢复模式应为 running，got %q", got)
+		}
 
-	d2 := testDesiredRuntime(2, 200, "127.0.0.1",
-		testDesiredTunnel(10, "tcp", true, 3000, 3000),
-		testDesiredTunnel(11, "tcp", true, 3100, 3100),
-	)
-	updated := session.ApplyControlEvent(controlsession.DesiredRuntimeUpdated{Snapshot: d2})
-	if updated.Pending == nil || updated.Pending.RequestID != 2 || updated.Pending.Snapshot.Version != 2 {
-		t.Fatalf("新 desired 后应生成 requestID=2 的 pending，got %#v", updated.Pending)
-	}
-	if updated.Applied == nil || updated.Applied.Snapshot.Version != 1 {
-		t.Fatalf("新 desired 未确认前 applied 应保持 v1，got %#v", updated.Applied)
-	}
-	configState, _ := session.ObserveState()
-	if configState.Group.Snapshot.Version != 1 {
-		t.Fatalf("新 desired 未确认前 Group 应保持 applied v1，got %d", configState.Group.Snapshot.Version)
-	}
-	if configState.PendingGroup.Snapshot.Version != 2 {
-		t.Fatalf("新 desired 后 PendingGroup 应为 v2，got %d", configState.PendingGroup.Snapshot.Version)
-	}
-	if got := session.RecoveryModeValue(); got != observe.RecoveryModePendingFullConfig {
-		t.Fatalf("新 desired 待确认时恢复模式不符：got %q", got)
-	}
+		d2 := testDesiredRuntime(2, 200, "127.0.0.1",
+			testDesiredTunnel(10, "tcp", true, 3000, 3000),
+			testDesiredTunnel(11, "tcp", true, 3100, 3100),
+		)
+		updated := apply(controlsession.DesiredRuntimeUpdated{Snapshot: d2})
+		if updated.Pending == nil || updated.Pending.RequestID != 2 || updated.Pending.Snapshot.Version != 2 {
+			t.Fatalf("新 desired 后应生成 requestID=2 的 pending，got %#v", updated.Pending)
+		}
+		if updated.Applied == nil || updated.Applied.Snapshot.Version != 1 {
+			t.Fatalf("新 desired 未确认前 applied 应保持 v1，got %#v", updated.Applied)
+		}
+		configState, _ := session.ObserveState()
+		if configState.Group.Snapshot.Version != 1 {
+			t.Fatalf("新 desired 未确认前 Group 应保持 applied v1，got %d", configState.Group.Snapshot.Version)
+		}
+		if configState.PendingGroup.Snapshot.Version != 2 {
+			t.Fatalf("新 desired 后 PendingGroup 应为 v2，got %d", configState.PendingGroup.Snapshot.Version)
+		}
+		if got := session.RecoveryModeValue(); got != observe.RecoveryModePendingFullConfig {
+			t.Fatalf("新 desired 待确认时恢复模式不符：got %q", got)
+		}
+	})
 }
 
 // TestRuntimeObservedConfigUsesPendingGroupAndFallback 覆盖 PendingGroup 有值与非零 ID 回退两条分支。

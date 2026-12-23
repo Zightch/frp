@@ -13,11 +13,7 @@ import (
 func newTimeoutTestStore(t *testing.T) *storage.SQL {
 	t.Helper()
 
-	store, dbType := testdb.NewStore(t, t.Name(), "timeouts.sqlite")
-	testdb.ResetTables(t, store, dbType, testdb.FRPSTableNames...)
-	t.Cleanup(func() {
-		testdb.ResetTables(t, store, dbType, testdb.FRPSTableNames...)
-	})
+	store, dbType := testdb.NewIsolatedStore(t, t.Name(), "timeouts.sqlite")
 	if err := dbschema.Ensure(context.Background(), store, dbType); err != nil {
 		t.Fatalf("bootstrap timeout test schema: %v", err)
 	}

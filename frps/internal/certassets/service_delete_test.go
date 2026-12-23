@@ -2,6 +2,7 @@ package certassets
 
 import (
 	"crypto/x509"
+	"errors"
 	"testing"
 	"time"
 )
@@ -105,6 +106,15 @@ func TestBuildDeleteImpactIncludesUploadedAssetsThatLoseDatabaseBackedChain(t *t
 	if _, exists := affectedByID[3]; !exists {
 		t.Fatalf("expected leaf to be affected: %#v", impact)
 	}
+
+	assets = append(assets, Asset{ID: 4, Name: "broken", CRT: "invalid"})
+	impact, err = buildDeleteImpact(assets, 1, options)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(impact.Affected) != 2 || impact.Affected[0].Item.ID != 2 || impact.Affected[1].Item.ID != 3 {
+		t.Fatalf("unrelated invalid asset masked affected assets: %#v", impact.Affected)
+	}
 }
 
 func TestBuildDeleteImpactIgnoresBaselineExpiredAsset(t *testing.T) {
@@ -169,5 +179,43 @@ func TestBuildDeleteImpactIgnoresBaselineExpiredAsset(t *testing.T) {
 	}
 	if len(impact.Affected) != 0 {
 		t.Fatalf("unexpected affected items: %#v", impact.Affected)
+	}
+}
+
+func TestDeleteImpactIssuerLevelsAndCycle(t *testing.T) {
+	root, middle, leaf := int64(1), int64(2), int64(3)
+	assets := []Asset{
+		{ID: leaf, IssuerAssetID: &middle},
+		{ID: middle, IssuerAssetID: &root},
+		{ID: root},
+	}
+	impact, err := buildDeleteImpact(assets, root, PrepareOptions{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(impact.Affected) != 2 || impact.Affected[0].Item.ID != middle || impact.Affected[0].Depth != 1 || impact.Affected[1].Item.ID != leaf || impact.Affected[1].Depth != 2 {
+		t.Fatalf("unexpected issuer levels: %#v", impact.Affected)
+	}
+	assets[2].IssuerAssetID = &leaf
+	if _, err := buildDeleteImpact(assets, root, PrepareOptions{}); err == nil {
+		t.Fatal("accepted cyclic issuer chain")
+	}
+}
+
+func TestDeleteImpactReportsSystemPoolError(t *testing.T) {
+	failure := errors.New("unavailable")
+	_, err := buildDeleteImpact([]Asset{{ID: 1}, {ID: 2}}, 1, PrepareOptions{
+		LoadSystemCertPool: func() (*x509.CertPool, error) { return nil, failure },
+	})
+	if !errors.Is(err, failure) {
+		t.Fatalf("unexpected error: %v", err)
+	}
+}
+
+func TestValidateAssetChainMissingIssuer(t *testing.T) {
+	missing := int64(42)
+	item := PreparedAsset{Asset: Asset{ID: 1, IssuerAssetID: &missing}, Certificates: []*x509.Certificate{{}}}
+	if err := validateAssetChain(item, nil, nil, time.Now(), false); err == nil {
+		t.Fatal("missing issuer was accepted")
 	}
 }

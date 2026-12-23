@@ -65,6 +65,12 @@ func (s *Server) authenticate(conn net.Conn, expectedClientID [16]byte, logger *
 	)
 	session.SetTCPWorkConfig(defaultTCPWorkPoolSize, workSecret)
 	session.SetSharedRateLimitStore(s.sharedRate)
+	session.udpAdmission = s.udpAdmission
+	session.notifyUDPEviction = func(id uint32) {
+		if err := s.sendUDPClose(conn, session, id, protocol.CloseReasonAdminTerminated, "udp session capacity reached"); err != nil && logger != nil {
+			logger.Warn("notify UDP session eviction failed", "session_id", id, "error", err)
+		}
+	}
 	initial := controlsession.NewState(group.ID, session.ID)
 	desired := controlruntime.DesiredRuntimeFromGroup(group)
 	initial.Desired = &desired

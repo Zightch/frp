@@ -4,7 +4,6 @@ import (
 	"archive/zip"
 	"bytes"
 	"context"
-	"database/sql"
 	"fmt"
 	"strings"
 )
@@ -29,28 +28,11 @@ type downloadFile struct {
 }
 
 func (s *Service) Download(ctx context.Context, id int64, request DownloadRequest) (DownloadArtifact, error) {
-	if s == nil || s.store == nil {
-		return DownloadArtifact{}, fmt.Errorf("certificate asset service store is nil")
-	}
-
-	assets, err := ListAssetsWithConn(ctx, s.store)
+	options, err := s.DownloadOptions(ctx, id)
 	if err != nil {
 		return DownloadArtifact{}, err
 	}
-	return buildDownloadArtifactFromAssets(assets, id, request)
-}
-
-func buildDownloadArtifactFromAssets(assets []Asset, id int64, request DownloadRequest) (DownloadArtifact, error) {
-	target, ok := findAssetByID(assets, id)
-	if !ok {
-		return DownloadArtifact{}, sql.ErrNoRows
-	}
-
-	options, err := buildDownloadOptionsFromAssets(assets, id)
-	if err != nil {
-		return DownloadArtifact{}, err
-	}
-
+	target := options.Target.Asset
 	mode, err := resolveDownloadMode(options, request)
 	if err != nil {
 		return DownloadArtifact{}, err
@@ -59,24 +41,17 @@ func buildDownloadArtifactFromAssets(assets []Asset, id int64, request DownloadR
 		return DownloadArtifact{}, err
 	}
 
-	assetsByID := make(map[int64]Asset, len(assets))
-	for _, item := range assets {
-		assetsByID[item.ID] = item
-	}
-
 	var files []downloadFile
 	switch mode {
-	case DownloadModeOriginal:
+	case DownloadModeOriginal, DownloadModeSingle:
 		files = buildAssetMaterialFiles(target, "")
-	case DownloadModeSingle:
-		files = buildSingleDownloadFiles(target)
 	case DownloadModeChain:
-		files, err = buildChainDownloadFiles(target, options, assetsByID, request.AncestorAssetID)
+		files, err = buildChainDownloadFiles(target, options, request.AncestorAssetID)
 		if err != nil {
 			return DownloadArtifact{}, err
 		}
 	case DownloadModeTree:
-		files, err = buildTreeDownloadFiles(options, assetsByID, request.AssetIDs)
+		files, err = buildTreeDownloadFiles(options, request.AssetIDs)
 		if err != nil {
 			return DownloadArtifact{}, err
 		}
@@ -158,21 +133,6 @@ func validateDownloadRequestShape(mode DownloadMode, request DownloadRequest) er
 	return nil
 }
 
-func buildSingleDownloadFiles(target Asset) []downloadFile {
-	files := make([]downloadFile, 0, 2)
-	files = append(files, downloadFile{
-		Name:    downloadCRTFileName(target, ""),
-		Content: []byte(target.CRT),
-	})
-	if target.HasKey() {
-		files = append(files, downloadFile{
-			Name:    downloadKeyFileName(target),
-			Content: []byte(target.Key),
-		})
-	}
-	return files
-}
-
 func buildAssetMaterialFiles(target Asset, crtSuffix string) []downloadFile {
 	files := make([]downloadFile, 0, 2)
 	files = append(files, downloadFile{
@@ -188,15 +148,12 @@ func buildAssetMaterialFiles(target Asset, crtSuffix string) []downloadFile {
 	return files
 }
 
-func buildChainDownloadFiles(target Asset, options DownloadOptions, assetsByID map[int64]Asset, ancestorAssetID *int64) ([]downloadFile, error) {
+func buildChainDownloadFiles(target Asset, options DownloadOptions, ancestorAssetID *int64) ([]downloadFile, error) {
 	var chain bytes.Buffer
 	foundAncestor := ancestorAssetID == nil
 
 	for _, item := range options.ChainItems {
-		asset, exists := assetsByID[item.Item.ID]
-		if !exists {
-			return nil, fmt.Errorf("asset %d not found for download", item.Item.ID)
-		}
+		asset := item.Item.Asset
 		chain.WriteString(asset.CRT)
 		if ancestorAssetID != nil && item.Item.ID == *ancestorAssetID {
 			foundAncestor = true
@@ -212,21 +169,12 @@ func buildChainDownloadFiles(target Asset, options DownloadOptions, assetsByID m
 		})
 	}
 
-	files := make([]downloadFile, 0, 2)
-	files = append(files, downloadFile{
-		Name:    downloadCRTFileName(target, "chain"),
-		Content: []byte(normalizePEMText(chain.String())),
-	})
-	if target.HasKey() {
-		files = append(files, downloadFile{
-			Name:    downloadKeyFileName(target),
-			Content: []byte(target.Key),
-		})
-	}
+	target.CRT = normalizePEMText(chain.String())
+	files := buildAssetMaterialFiles(target, "chain")
 	return files, nil
 }
 
-func buildTreeDownloadFiles(options DownloadOptions, assetsByID map[int64]Asset, requestedIDs []int64) ([]downloadFile, error) {
+func buildTreeDownloadFiles(options DownloadOptions, requestedIDs []int64) ([]downloadFile, error) {
 	available := make(map[int64]struct{}, len(options.TreeItems))
 	for _, item := range options.TreeItems {
 		available[item.Item.ID] = struct{}{}
@@ -252,10 +200,7 @@ func buildTreeDownloadFiles(options DownloadOptions, assetsByID map[int64]Asset,
 			}
 		}
 
-		asset, exists := assetsByID[item.Item.ID]
-		if !exists {
-			return nil, fmt.Errorf("asset %d not found for download", item.Item.ID)
-		}
+		asset := item.Item.Asset
 		files = append(files, buildAssetMaterialFiles(asset, "")...)
 	}
 

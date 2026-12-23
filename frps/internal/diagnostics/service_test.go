@@ -5,6 +5,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/zightch/frp/frps/internal/clock"
 	"github.com/zightch/frp/frps/internal/dbschema"
 	"github.com/zightch/frp/frps/internal/system/stats"
 	"github.com/zightch/frp/frps/internal/testdb"
@@ -81,7 +82,7 @@ func (f *fakeStats) Collect() (stats.Stats, error) {
 func newTestService(t *testing.T, runtime Runtime, captureDir string) *Service {
 	t.Helper()
 
-	store, dbType := testdb.NewStore(t, "frps", "frps.db")
+	store, dbType := testdb.NewIsolatedStore(t, "frps", "frps.db")
 	if err := dbschema.Ensure(context.Background(), store, dbType); err != nil {
 		t.Fatalf("ensure schema: %v", err)
 	}
@@ -90,6 +91,32 @@ func newTestService(t *testing.T, runtime Runtime, captureDir string) *Service {
 		Store:      store,
 		CaptureDir: captureDir,
 	})
+}
+
+func TestServiceRepeatedStartAndShutdown(t *testing.T) {
+	service := newTestService(t, newFakeRuntime(), t.TempDir())
+	manual := clock.NewManual(time.Now())
+	service.clock, service.scheduler, service.stats = manual, manual, &fakeStats{}
+	ctx, cancel := context.WithCancel(t.Context())
+	defer cancel()
+	for range 2 {
+		if err := service.Start(ctx); err != nil {
+			t.Fatal(err)
+		}
+	}
+	manual.Advance(sampleInterval)
+	if got := len(service.SystemView().History); got != 2 {
+		t.Fatalf("expected one initial and one scheduled sample, got %d", got)
+	}
+	for range 2 {
+		if err := service.Shutdown(ctx); err != nil {
+			t.Fatal(err)
+		}
+	}
+	manual.Advance(sampleInterval)
+	if got := len(service.SystemView().History); got != 2 {
+		t.Fatalf("sampling continued after shutdown, got %d samples", got)
+	}
 }
 
 func TestApplyRuntimeSampleComputesPerConnectionAndGroupRates(t *testing.T) {
@@ -109,11 +136,10 @@ func TestApplyRuntimeSampleComputesPerConnectionAndGroupRates(t *testing.T) {
 		},
 	}, now.Add(time.Second))
 
-	service.mu.RLock()
-	rate := service.rates[connectionKey(1, "tcp_stream", 5)]
-	groupRate := service.groupRates[1]
-	tunnelRate := service.tunnelRates[tunnelKey{groupID: 1, tunnelID: 7}]
-	service.mu.RUnlock()
+	sample := service.runtimeSample()
+	rate := sample.connections[connectionKey(1, "tcp_stream", 5)].rate
+	groupRate := sample.groups[1]
+	tunnelRate := sample.tunnels[tunnelKey{groupID: 1, tunnelID: 7}]
 
 	if rate.toBackend != 2000 {
 		t.Fatalf("unexpected connection rate: %f", rate.toBackend)
@@ -253,6 +279,12 @@ func TestConnectionTargetAddr(t *testing.T) {
 			want:       "10.0.0.5:9000",
 		},
 		{
+			name:       "overflow falls back to local start",
+			target:     tunnelTarget{host: "127.0.0.1", localStart: 65535, remoteStart: 20000},
+			remotePort: 20001,
+			want:       "127.0.0.1:65535",
+		},
+		{
 			name:       "IPv6 主机按方括号拼接",
 			target:     tunnelTarget{host: "::1", localStart: 8080, remoteStart: 20000},
 			remotePort: 20000,
@@ -315,6 +347,24 @@ func TestConnectionsResolvesTargetAddrForTCPAndUDP(t *testing.T) {
 	for key, wantAddr := range want {
 		if targets[key] != wantAddr {
 			t.Fatalf("连接 %s 的 target_addr = %q，期望 %q", key, targets[key], wantAddr)
+		}
+	}
+}
+
+func TestRuntimeSampleResetsRateOnConnectionReplacement(t *testing.T) {
+	service := NewService(Options{})
+	now := time.Unix(1700000000, 0)
+	for i, c := range []observe.ConnectionObservedState{
+		{SessionID: 1, OpenedAtMs: 10},
+		{SessionID: 2, OpenedAtMs: 10},
+		{SessionID: 2, OpenedAtMs: 11},
+	} {
+		c.Kind, c.GroupID, c.TunnelID, c.ConnectionID = "tcp_stream", 1, 7, 5
+		c.BytesToBackend = int64(i+1) * 1000
+		c.BytesToClient = int64(i+1) * 2000
+		sample := service.applyRuntimeSample(observe.RuntimeConnectionObservedState{Connections: []observe.ConnectionObservedState{c}}, now.Add(time.Duration(i)*time.Second))
+		if sample.total.count != 1 || sample.total.directionRate != (directionRate{}) {
+			t.Fatalf("sample %d carried over old traffic: %+v", i, sample.total)
 		}
 	}
 }
